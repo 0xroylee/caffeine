@@ -1,13 +1,15 @@
 import { loadHostSnapshot } from "../routes/host.ts";
-import { resolveRoutes, billingFor } from "../routes/resolve.ts";
+import { billingFor } from "../routes/resolve.ts";
 import type { ResolvedRoute, RoleId, RouteSettings } from "../routes/resolve.ts";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { Data, Effect } from "effect";
+import { execFileSync } from "node:child_process";
 import { pinSync } from "../shared/files.ts";
 import { exec } from "../shared/process.ts";
 import { runLegacy } from "./compat.ts";
 import { intakeSkillDir } from "./resources.ts";
+import { readFactorySettings, resolveFactoryRoutes } from "./factory-settings.ts";
 
 type Rule = {
   $ref?: string;
@@ -23,7 +25,7 @@ type Rule = {
 type Schema = Rule & { $defs: Record<string, Rule>; properties: Record<string, Rule> };
 type Settings = RouteSettings & { schemaVersion?: number; requiredChecks?: string[] };
 export type Task = RouteSettings & { requiredChecks: string[] };
-const configPath = ".coffee-bean/config.json";
+
 
 function validate(value: unknown, rule: Rule, where: string, schema: Schema): void {
   if (rule.$ref?.startsWith("#/$defs/")) return validate(value, schema.$defs[rule.$ref.slice(8)]!, where, schema);
@@ -85,17 +87,21 @@ function gitEnv() {
   return env;
 }
 function git(repo: string, ...args: string[]) {
+  if (args[0] === "cat-file" && args[1] === "blob") return Effect.try({
+    try: () => new TextDecoder("utf-8", { fatal: true }).decode(execFileSync("git", ["-C", repo, ...args], { env: gitEnv() })),
+    catch: io,
+  });
   return exec("git", ["-C", repo, ...args], { env: gitEnv() }).pipe(
     Effect.map((value) => value.trimEnd()),
     Effect.mapError((error) => io(error.cause ?? error)),
   );
 }
-export const resolveConfigEffect = (repo: string, base: string, task: Task, runGit = git) =>
+const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = git) =>
   Effect.gen(function* () {
     const schema = yield* Effect.try({
       try: () =>
         JSON.parse(
-          readFileSync(join(intakeSkillDir(), "references/repo-config.schema.json"), "utf8"),
+          readFileSync(join(intakeSkillDir(), "references/task-settings.schema.json"), "utf8"),
         ) as Schema,
       catch: io,
     });
@@ -105,104 +111,35 @@ export const resolveConfigEffect = (repo: string, base: string, task: Task, runG
     ) {
       return yield* Effect.fail(invalid(new Error("Supply the full baseline commit SHA.")));
     }
-    // Reading Git blobs binds settings to the confirmed revision and never follows worktree
-    // symlinks.
-    const parent = yield* runGit(repo, "ls-tree", base, "--", ".coffee-bean");
-    if (parent && !parent.startsWith("040000 tree ")) {
-      return yield* Effect.fail(
-        invalid(new Error(".coffee-bean must be a directory at the baseline.")),
-      );
-    }
-    const entry = yield* runGit(repo, "ls-tree", base, "--", configPath);
-    let config: Settings = { schemaVersion: 1 };
-    let blob: string | null = null;
-    if (entry) {
-      const match = /^100(?:644|755) blob ([0-9a-f]{40})\t\.coffee-bean\/config\.json$/.exec(entry);
-      if (!match)
-        return yield* Effect.fail(
-          invalid(new Error(`${configPath} must be a regular file at the baseline.`)),
-        );
-      blob = match[1]!;
-      const contents = yield* runGit(repo, "cat-file", "blob", blob);
-      config = yield* Effect.try({ try: () => JSON.parse(contents) as Settings, catch: invalid });
-      const selectedSchema = yield* Effect.try({
-        try: () =>
-          config.schemaVersion === 2
-            ? (JSON.parse(
-                readFileSync(
-                  join(intakeSkillDir(), "references/repo-config.v2.schema.json"),
-                  "utf8",
-                ),
-              ) as Schema)
-            : schema,
-        catch: io,
-      });
-      yield* Effect.try({
-        try: () => validate(config, selectedSchema, configPath, selectedSchema),
-        catch: invalid,
-      });
-    }
+    const factorySettings = yield* readFactorySettings(
+      runGit(repo, "ls-tree", "-r", "-t", "-z", base, "--", ".coffee-bean"),
+      (id, path) => runGit(repo, "cat-file", "blob", id).pipe(Effect.mapError((error) => io(new Error(`${path}: ${(error as Error).message}`)))),
+    ).pipe(Effect.mapError((error) => invalid(error)));
+    const config: Settings = factorySettings ? { routes: factorySettings.routes, requiredChecks: factorySettings.requiredChecks } : {};
     yield* Effect.try({
       try: () =>
-        validate(
-          task,
-          {
-            type: "object",
-            required: ["requiredChecks"],
-            properties: {
-              requiredChecks: schema.properties.requiredChecks!,
-              models: schema.properties.models!,
-              routes: {
-                type: "object",
-                properties: Object.fromEntries(
-                  [
-                    "coordinator-short",
-                    "coordinator-long",
-                    "plan",
-                    "plan-specialist",
-                    "build",
-                    "build-mechanical",
-                    "review",
-                  ].map((id) => [
-                    id,
-                    {
-                      type: "object",
-                      properties: {
-                        provider: { type: "string", pattern: "^\\S+$" },
-                        model: { type: "string", pattern: "^\\S+$" },
-                        effort: { enum: ["low", "medium", "high", "xhigh", "max", "none"] },
-                        mode: { type: "string", pattern: "^\\S+$" },
-                        fast: { type: "boolean" },
-                        ...(!id.startsWith("coordinator-") ? { fallback: { type: "array", items: { type: "object", required: ["provider", "model"], properties: { provider: {type: "string", pattern: "^\\S+$"}, model: {type: "string", pattern: "^\\S+$"}, effort: {enum: ["low", "medium", "high", "xhigh", "max", "none"]}, mode: {type: "string", pattern: "^\\S+$"}, fast: {type: "boolean"} } } }, effortDowngrade: {type: "boolean"} } : {}),
-                      },
-                    },
-                  ]),
-                ),
-              },
-            },
-          },
-          "task",
-          schema,
-        ),
+        validate(task, schema, "task", schema),
       catch: invalid,
     });
     yield* Effect.try({
       try: () => {
-        if (config.routes || task.routes) resolveRoutes({ repo: config, brief: task });
+        if (config.routes || task.routes) resolveFactoryRoutes({ repo: config, brief: task });
       },
       catch: invalid,
     });
     const models = { ...config.models };
     for (const [role, settings] of Object.entries(task.models ?? {}))
       models[role] = { ...models[role], ...settings };
-    return {
-      schemaVersion: 1,
-      baseline_commit: base,
-      config_blob: blob,
+    return { pin: {
+      ...(factorySettings ? { schemaVersion: 2, baseline_commit: base, settings_tree: factorySettings.settingsTree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
       required_checks: [...new Set([...(config.requiredChecks ?? []), ...task.requiredChecks])],
       models,
-    };
+    }, config };
+
   });
+
+export const resolveConfigEffect = (repo: string, base: string, task: Task, runGit = git) =>
+  resolveSettingsEffect(repo, base, task, runGit).pipe(Effect.map(({ pin }) => pin));
 
 export const resolveConfigAsyncEffect = (repo: string, base: string, task: Task) =>
   resolveConfigEffect(repo, base, task);
@@ -254,19 +191,14 @@ export const repoRootEffect = (repo: string) =>
 // Route snapshots share the same committed-blob validation as repo-config.
 export const resolveRouteSnapshotEffect = (repo: string, base: string, task: Task) =>
   Effect.gen(function* () {
-    const config = yield* resolveConfigEffect(repo, base, task);
-    const settings = config.config_blob
-      ? (JSON.parse(yield* git(repo, "cat-file", "blob", config.config_blob)) as Settings)
-      : {};
+    const { pin: config, config: settings } = yield* resolveSettingsEffect(repo, base, task);
     const host = yield* Effect.try({ try: () => loadHostSnapshot(), catch: invalid });
     const routes = yield* Effect.try({
-      try: () => resolveRoutes({ host: host?.roles, repo: settings, brief: task }),
+      try: () => resolveFactoryRoutes({ host: host?.roles, repo: settings, brief: task }),
       catch: invalid,
     });
     return {
-      schemaVersion: 1,
-      baseline_commit: base,
-      config_blob: config.config_blob,
+      ...("settings_tree" in config ? { schemaVersion: 2, baseline_commit: base, settings_tree: config.settings_tree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
       host_file: host ? { path: host.path, sha256: host.sha256 } : null,
       routes: Object.fromEntries(Object.entries(routes).map(([id, item]) => [id, { ...item, candidates: item.candidates ?? [{route: item.route, billing: billingFor(item.route)}], effortDowngrade: item.effortDowngrade ?? false }])) as Record<RoleId, ResolvedRoute>,
     };

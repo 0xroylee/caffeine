@@ -1,6 +1,6 @@
 # Route settings
 
-Routes layer defaults, host, repository and task, in that order. Each field records its source. Set provider and model together. Effort accepts `low`, `medium`, `high`, `xhigh`, `max`, or `none`. A provider change clears inherited mode and fast. The coordinator remains on Claude and does not support a fast setting (#74).
+Routes layer defaults, host, repository and task, in that order. Each field records its source. Host and task routes set provider and model together. Factory workers may set a model alone to inherit the earlier provider; a provider requires a model. Effort accepts `low`, `medium`, `high`, `xhigh`, `max`, or `none`. A provider change clears inherited mode and fast. The coordinator remains on Claude and does not support a fast setting (#74).
 
 The optional host file is `$XDG_CONFIG_HOME/coffee-bean/routes.json`, or `~/.config/coffee-bean/routes.json` when unset. For example:
 

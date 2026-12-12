@@ -1,5 +1,5 @@
 {
-  "stdout": "{\n  \"schemaVersion\": 1,\n  \"baseline_commit\": \"139f2a88a67bd71ff49b1d79eed87c34758935ec\",\n  \"config_blob\": \"ad34facc3e548c58204004afcc2e6467b79027e7\",\n  \"required_checks\": [\n    \"unit\",\n    \"docs\"\n  ],\n  \"models\": {\n    \"build\": {\n      \"effort\": \"high\"\n    }\n  }\n}\n",
-  "exitCode": 0,
-  "stderr": ""
+  "stdout": "",
+  "exitCode": 1,
+  "stderr": "Invalid brief.models.build.effort.\n"
 }

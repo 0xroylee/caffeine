@@ -33,3 +33,5 @@ column order, except where the suffixes are listed explicitly.
 - `L`: cases in `test/lark/process-parity.test.ts`. `T` is tracker; `D` is delivery for all
   three of Paseo, Git and gh. Suffixes are `silent`, `newline`, `stderr`, `stdout`,
   `stderrOverflow`, `missing`, `signal`, `timeout`, respectively. Both Node and Bun run them.
+
+Repo settings scenarios use `factory.yaml` and worker frontmatter. They cover the legacy `config.json` hard stop, validation, pin reuse, conflicts, and copied task schemas.

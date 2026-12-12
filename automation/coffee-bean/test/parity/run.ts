@@ -34,19 +34,27 @@ function repoArgs(scenario: Scenario, dir: string, root: string): string[] {
   if (kind === "parent-file") writeFileSync(join(repo, ".coffee-bean"), "file");
   else if (!["defaults", "bad-base"].includes(kind)) {
     mkdirSync(join(repo, ".coffee-bean"));
-    const config = join(repo, ".coffee-bean/config.json");
-    if (kind === "non-regular") symlinkSync("elsewhere", config);
-    else writeFileSync(config, JSON.stringify(kind === "unknown-field" ?
-      { schemaVersion: 1, extra: true } : kind === "bad-enum" ?
-      { schemaVersion: 1, models: { build: { effort: "turbo" } } } :
-      { schemaVersion: 1, requiredChecks: ["unit"], models: { build: { model: "fixture" } } }));
+    const config = join(repo, ".coffee-bean/factory.yaml");
+    if (kind === "legacy-config") writeFileSync(join(repo, ".coffee-bean/config.json"), "{}");
+    else if (kind === "non-regular") symlinkSync("elsewhere", config);
+    else {
+      writeFileSync(config, `schemaVersion: "0.1"\nname: fixture\nrepositories: []\nworkerDefaults: {model: auto}\nx-coffee-bean: {requiredChecks: [unit]}\n${kind === "unknown-field" ? "extra: true\n" : ""}`);
+      const lead = join(repo, ".coffee-bean/workers/coordinator-long");
+      mkdirSync(lead, { recursive: true });
+      writeFileSync(join(lead, "worker.md"), "---\nworkerRole: foreman\n---\n");
+      if (kind === "bad-enum") {
+        const build = join(repo, ".coffee-bean/workers/build");
+        mkdirSync(build, {recursive: true});
+        writeFileSync(join(build, "worker.md"), "---\nharness: {reasoningLevel: turbo}\n---\n");
+      }
+    }
   }
   git("add", "-A");
   git("commit", "-qm", "fixture", "--allow-empty");
   const sha = git("rev-parse", "HEAD");
   const task = join(dir, "task.json");
   writeFileSync(task, JSON.stringify({ requiredChecks: ["unit", "docs"],
-    models: { build: { effort: "high" } } }));
+    models: { build: { effort: kind === "resource-schema" ? "turbo" : "high" } } }));
   const out = kind === "inside" ? join(repo, "pin") : join(dir, "pin");
   const args = ["--repo", repo, "--base", kind === "bad-base" ? "bad" : sha, "--task", task];
   if (["pin", "repin", "conflict", "inside"].includes(kind)) args.push("--out", out);
@@ -82,7 +90,7 @@ function setup(scenario: Scenario, dir: string): void {
 
 function normalize(text: string, root: string, dir: string): string {
   // Node warning PIDs and generated UUIDs vary; delivery hashes include the random token.
-  return text.split(dir).join("<TMP>").split(root).join("<ROOT>")
+  return text.split(realpathSync(dir)).join("<TMP>").split(dir).join("<TMP>").split(root).join("<ROOT>")
     .replace(/\(node:\d+\)/g, "(node:<PID>)")
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "<UUID>")
     .replace(/("sha256":")[0-9a-f]{64}("\})/g, "$1<DIGEST>$2");
@@ -141,7 +149,7 @@ export function execute(
       policy.sources["skill-mono"].files["fixture-skill"] = "skills/fixture-skill/SKILL.md";
       policy.defaults.builder.push("fixture-skill");
       writeFileSync(policyFile, JSON.stringify(policy));
-      const schemaFile = join(copy, "references/repo-config.schema.json");
+      const schemaFile = join(copy, "references/task-settings.schema.json");
       const schema = JSON.parse(readFileSync(schemaFile, "utf8"));
       schema.$defs.role.properties.effort.enum.push("turbo");
       writeFileSync(schemaFile, JSON.stringify(schema));
@@ -149,7 +157,7 @@ export function execute(
       if (skillDir !== copy) symlinkSync(copy, skillDir, "dir");
       entryPath = join(skillDir, "scripts", scenario.entry.split("/").at(-1)!);
       if (scenario.id.endsWith("-schema")) {
-        args = repoArgs({ ...scenario, id: "repo-bad-enum" }, dir, root);
+        args = repoArgs({ ...scenario, id: "repo-resource-schema" }, dir, root);
       }
     }
     if (scenario.setup === "repo") {

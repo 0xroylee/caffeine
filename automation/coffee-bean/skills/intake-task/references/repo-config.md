@@ -1,35 +1,55 @@
 # Per-repo settings
 
-Commit `.coffee-bean/config.json` at the root of a product repo. The fixed Coffee Bean flow accepts the fields in the [v1 schema](repo-config.schema.json). A repo without the file uses the ordinary confirmed brief and role defaults.
+Commit these files at the product repo root using the [Open Factory Spec at the pinned commit](https://github.com/warpdotdev/open-factory-spec/tree/a2e08ab586c0c962b19a74cec89781c8bd6f88fa), `schemaVersion: "0.1"`:
 
-```json
-{
-  "schemaVersion": 1,
-  "requiredChecks": ["unit-tests", "cli-compatibility"],
-  "models": {
-    "build": {"model": "gpt-6.1-terra", "effort": "high"},
-    "review": {"model": "openai-codex/gpt-6.2-sol", "effort": "high"}
-  }
-}
+`.coffee-bean/factory.yaml`:
+
+```yaml factory
+schemaVersion: "0.1"
+name: storefront
+repositories: [{owner: acme, name: storefront}]
+workerDefaults: {model: auto}
+x-coffee-bean: {requiredChecks: [unit-tests]}
 ```
 
-1. Select the task baseline. Map each required check ID to a project check from the repo's scripts, CI or confirmed test plan. IDs label receipts. If an ID has no known check, record the evidence gap. Model and effort may be set independently for `coordinator`, `plan`, `build` and `review`. Match them to an authorized provider route. An unavailable model or effort needs resolution before launching that role.
-2. Save the task-specific checks and any explicit role choices outside the checkout, for example `{"requiredChecks":["docs-links"],"models":{"build":{"effort":"high"}}}`. Supply `[]` when the brief adds zero checks. Intake adds repo and task checks once per ID. Task model and effort fields take precedence individually. Missing fields use the normal workflow selection. The confirmed brief governs tools, billing and publication.
-3. Pin the result in the run's existing state directory under a path unique to the scope revision. Show the effective checks and role overrides when confirming the brief. Use the same baseline and task input for a repeated delivery. A differing pin at that path stops the retry.
+`.coffee-bean/workers/coordinator-long/worker.md`:
+
+```markdown worker
+---
+workerRole: foreman
+---
+```
+
+`.coffee-bean/workers/build/worker.md`:
+
+```markdown worker
+---
+harness: {type: opencode, model: opencode-go/deepseek-v4-pro, reasoningLevel: high}
+---
+```
+
+The worker body must be empty. The required lead is `coordinator-long` with `workerRole: foreman`; no other worker may set `foreman`. Other worker folders are `coordinator-short`, `plan`, `plan-specialist`, `build`, `build-mechanical`, and `review`. `grill` has no folder; it stays a host setting.
+
+YAML anchors, aliases, tags, directives and non-printable source characters are not accepted in factory settings or worker files.
+
+`harness.type`, `model`, and `reasoningLevel` map to provider, model, and effort. A model may be set alone to inherit the earlier provider; a type requires a model. Worker `x-coffee-bean` accepts `mode`, `fast`, `fallback`, and `effortDowngrade`. Factory `x-coffee-bean.requiredChecks` lists check IDs. `workerDefaults: {model: auto}` keeps each role's built-in or host default.
+
+| Spec fields | Coffee Bean behavior |
+| --- | --- |
+| `harness`, worker `x-coffee-bean`, factory `x-coffee-bean.requiredChecks` | Applied to routes or checks. |
+| `schemaVersion`, `name`, `description`, `repositories`, `codeForges`, `workerRole` | Validated, but repository and forge descriptions are not checked against the product. |
+| `workerDefaults: {model: auto}` | Keeps role defaults. |
+| Worker body, `skills`, stages, automations, runners, webhooks, scorers, benchmarks, and other execution fields such as secrets and network policy | Stop intake because Coffee Bean does not act on them. |
+
+Other `x-*` namespaces are ignored. Unknown fields outside them stop intake. See [routes](routes.md) for precedence and route pins.
+
+Save task-specific settings using the [task settings schema](task-settings.schema.json). Supply `requiredChecks: []` when the brief adds none. Repo and task check IDs are combined once, with repo IDs first. Map each required check ID to a project check from scripts, CI, or the confirmed test plan. Record an evidence gap when no check is known. Show the effective checks and role overrides when confirming the brief. Pin under a path unique to the scope revision and store the pin with the handoff.
 
 ```sh
 node "$intake_skill/scripts/repo-config.mjs" --repo "$product_repo" --base "$baseline_sha" \
   --task "$task_settings" --out "$run_dir/required-checks.json"
 ```
 
-The same command accepts `bun` in place of `node`. Omit `--out` to preview. The helper reads the committed Git blob and records its ID, the baseline, the combined checks and model overrides. Store the pin with the handoff. Resume using those saved bytes even if the product config changes. If the pin is lost, recover it from the confirmed baseline and original brief. Reverting a config change in Git applies to runs based on the revert.
+Bun works in place of Node; omit `--out` to preview. The helper reads Git objects at the confirmed baseline. A configured pin records `settings_tree`, the Git tree ID for `.coffee-bean`. Without settings it keeps the v1 bytes with `config_blob: null`. Reusing identical bytes is allowed; different bytes at the same pin path stop. Resume with saved pins. If a pin is lost, recover it from the confirmed baseline and original brief. A Git revert applies to runs based on the revert. Before dispatch, if no route pin or claim exists, resume builds the route snapshot from the baseline. An existing `config.json` stops intake and names `factory.yaml`; there is no fallback or migration command.
 
-## Explicit routes (v2)
-
-A v2 config uses [the v2 schema](repo-config.v2.schema.json) and `routes` in place of `models`:
-
-```json
-{"schemaVersion":2,"routes":{"build":{"provider":"opencode","model":"opencode-go/deepseek-v4-pro","effort":"high"}}}
-```
-
-Set provider and model together. Effort, mode and fast can each be set alone. The `grill` role is not a repository or task setting. See [routes](routes.md) for host settings, precedence and route pins.
+Compatibility with Warp's product is untested. Warp's published examples use `schemaVersion: v1alpha1` and extra fields and do not validate against the 0.1 schemas. `harness.type` is passed through as the Coffee Bean provider ID, such as `claude`; availability is checked later. `claude-code` is not an alias for `claude`. The spec repository was created on 2026-12-09 and may change.

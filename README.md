@@ -45,7 +45,7 @@ curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean/main/install.s
 
 - A feature map links each outcome in your product to its entry point and checks. Planners read it to see what a request touches, and a map worker keeps it in sync. [Set up a product project](#set-up-a-product-project)
 - The bug FAQ records recurring symptoms with their cause and a prevention check. [bug-faq skill](skills/bug-faq/SKILL.md)
-- An optional `.coffee-bean/config.json` in your repo sets required checks and the model and effort for each role. [Repo settings](automation/coffee-bean/skills/intake-task/references/repo-config.md)
+- An optional `.coffee-bean/factory.yaml` in your repo sets required checks and the model and effort for each role. [Repo settings](automation/coffee-bean/skills/intake-task/references/repo-config.md)
 
 <a id="default-delivery-path"></a>
 

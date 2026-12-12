@@ -44,8 +44,18 @@ test("CLI layers, pins, and validates routes", () => {
         { encoding: "utf8" },
       ).trim();
     git("init", "-q", "--template=");
-    const commit = (value: unknown) => {
-      writeFileSync(join(config, "config.json"), JSON.stringify(value));
+    const commit = (value: any) => {
+      writeFileSync(join(config, "factory.yaml"), 'schemaVersion: "0.1"\nname: fixture\nrepositories: []\nworkerDefaults: {model: auto}\n');
+      const workers = join(config, "workers");
+      rmSync(workers, {recursive: true, force: true});
+      const routes = value.routes ?? {};
+      for (const role of new Set(["coordinator-long", ...Object.keys(routes)])) {
+        const dir = join(workers, role); mkdirSync(dir, {recursive: true});
+        const item = routes[role] ?? {};
+        const harness = Object.fromEntries(Object.entries({type: item.provider, model: item.model, reasoningLevel: item.effort}).filter(([,v]) => v !== undefined));
+        const front = {...(role === "coordinator-long" ? {workerRole: "foreman"} : {}), ...(Object.keys(harness).length ? {harness} : {})};
+        writeFileSync(join(dir, "worker.md"), `---\n${JSON.stringify(front)}\n---\n`);
+      }
       git("add", "-A");
       git("commit", "-qm", "test", "--allow-empty");
       return git("rev-parse", "HEAD");
@@ -77,6 +87,27 @@ test("CLI layers, pins, and validates routes", () => {
     assert.equal(table.review.route.model, "openai-codex/gpt-6.2-sol");
     assert.equal(table.review.sources.effort, "host");
     assert.equal(table.review.route.effort, "xhigh");
+    const geminiBase = commit({ routes: { build: { provider: "gemini", model: "g-1" } } });
+    const gemini = run("ls", "--repo", repo, "--base", geminiBase, "--json");
+    assert.equal(gemini.status, 0, gemini.stderr);
+    const geminiBuild = JSON.parse(gemini.stdout).build;
+    assert.equal(geminiBuild.route.provider, "gemini");
+    assert.equal(geminiBuild.route.model, "g-1");
+    assert.equal(geminiBuild.sources.provider, "repo");
+    assert.equal(geminiBuild.sources.model, "repo");
+    const modelOnlyBase = commit({ routes: { build: { model: "alternate" } } });
+    const modelOnly = run("ls", "--repo", repo, "--base", modelOnlyBase, "--json");
+    assert.equal(modelOnly.status, 0, modelOnly.stderr);
+    const partial = JSON.parse(modelOnly.stdout).build;
+    assert.equal(partial.route.model, "alternate");
+    assert.equal(partial.route.provider, resolveRoutes().build.route.provider);
+    assert.equal(partial.sources.model, "repo");
+    assert.equal(partial.sources.provider, "default");
+    writeFileSync(task, JSON.stringify({ requiredChecks: [], routes: { build: { model: "task-only" } } }));
+    assert.equal(run("ls", "--repo", repo, "--base", modelOnlyBase, "--task", task).status, 1);
+    writeFileSync(join(host, "routes.json"), JSON.stringify({schemaVersion: 1, roles: {build: {model: "host-only"}}}));
+    assert.equal(run("ls", "--repo", repo, "--base", modelOnlyBase).status, 1);
+    writeFileSync(join(host, "routes.json"), JSON.stringify({ schemaVersion: 1, roles: { review: { effort: "xhigh" } } }));
     const bin = join(dir, "bin");
     mkdirSync(bin);
     writeFileSync(
@@ -122,10 +153,10 @@ if [ "$2" = diagnostic ]; then echo '{"available":true}'; else echo '[{"id":"ope
     const conflict = run("pin", "--repo", repo, "--base", base, "--task", task, "--out", pin);
     assert.equal(conflict.status, 1);
     assert.match(conflict.stderr, /different run configuration is already pinned/);
-    base = commit({ schemaVersion: 2, routes: { build: { model: "bad" } } });
+    base = commit({ schemaVersion: 2, routes: { build: { provider: "codex" } } });
     res = run("ls", "--repo", repo, "--base", base);
     assert.equal(res.status, 1);
-    assert.match(res.stderr, /routes.build: set provider and model together/);
+    assert.match(res.stderr, /set harness.type and harness.model together/);
     const badPin = join(dir, "bad-routes.json");
     assert.equal(run("pin", "--repo", repo, "--base", base, "--out", badPin).status, 1);
     assert.equal(existsSync(badPin), false);
@@ -141,6 +172,12 @@ if [ "$2" = diagnostic ]; then echo '{"available":true}'; else echo '[{"id":"ope
     res = run("ls", "--repo", repo, "--base", base);
     assert.equal(res.status, 1);
     assert.match(res.stderr, /routes.json/);
+    const legacyPin = join(dir, "legacy-v1.json");
+    const { settings_tree: _tree, ...legacy } = snapshot;
+    writeFileSync(legacyPin, JSON.stringify({ ...legacy, schemaVersion: 1, config_blob: "e".repeat(40) }));
+    const legacyView = run("ls", "--pin", legacyPin, "--repo", join(dir, "missing"), "--json");
+    assert.equal(legacyView.status, 0, legacyView.stderr);
+    assert.equal(JSON.parse(legacyView.stdout).review.route.effort, "none");
     const pinnedAfterCorruption = run("ls", "--pin", pin, "--json");
     assert.equal(pinnedAfterCorruption.status, 0, pinnedAfterCorruption.stderr);
     assert.equal(JSON.parse(pinnedAfterCorruption.stdout).review.route.effort, "none");
