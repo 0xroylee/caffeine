@@ -10,28 +10,20 @@ OpenAI described the split that most agent products now make. Applications "cont
 
 ```mermaid
 flowchart TB
-    subgraph L5["5. Entry and output"]
-        In["Claude Code or Codex chat, Lark, GitHub issue"]
-        Out["GitHub pull request"]
-    end
-    subgraph L4["4. Coffee Bean: the delivery process"]
-        Bean["Brief, confirmation, routes, one handoff,<br>frozen review, round limits, budgets, publish gate"]
-    end
-    subgraph L3["3. Runtime"]
-        Runtime["Paseo: hosts, workspaces, worktrees, agent sessions, timelines<br>Herdr: terminal sessions for local jobs"]
-    end
-    subgraph L2["2. Harness"]
-        Harness["Claude Code, Codex, Pi, OpenCode"]
-    end
-    subgraph L1["1. Model"]
-        Model["Claude, GPT through Codex or Pi, DeepSeek and GLM through OpenCode"]
-    end
-    Knowledge["Project knowledge<br>AGENTS.md, feature map, bug FAQ, repo settings"]
-    In --> Bean --> Runtime --> Harness --> Model
-    Bean --> Out
-    Knowledge -.-> Bean
-    Knowledge -.-> Harness
+    L5["5. Entry and output<br>In: Claude Code or Codex chat, Lark, GitHub issue<br>Out: GitHub pull request"]
+    L4["4. Coffee Bean: the delivery process<br>Brief, confirmation, routes, one handoff,<br>frozen review, round limits, budgets, publish gate"]
+    L3["3. Runtime<br>Paseo: hosts, workspaces, worktrees, agent sessions, timelines<br>Herdr: terminal sessions for local jobs"]
+    L2["2. Harness<br>Claude Code, Codex, Pi, OpenCode"]
+    L1["1. Model<br>Claude, GPT through Codex or Pi, DeepSeek and GLM through OpenCode"]
+    L5 -->|"request"| L4
+    L4 -->|"paseo run, send, logs"| L3
+    L3 -->|"starts agent sessions"| L2
+    L2 -->|"model calls"| L1
+    classDef bean stroke-width:3px
+    class L4 bean
 ```
+
+Project knowledge such as `AGENTS.md` and the feature map sits beside the stack. See [Beside the layers](#beside-the-layers).
 
 Bean owns layer 4 and the Lark listener in layer 5. It drives the other layers through their own CLIs and reads back what happened. No Bean code calls a model API. Even the Lark intake interview runs as a `pi` subprocess. [Lark interview model](../automation/coffee-bean/src/lark/grill-model.ts)
 
