@@ -49,3 +49,22 @@ try {
     } else console.log(`PASS score ${mode}`);
   }
 } finally { rmSync(scoreDir, { recursive: true, force: true }); }
+
+const harvestDir = mkdtempSync(join(tmpdir(), "harvest-parity-"));
+try {
+  const { chmodSync, readFileSync, writeFileSync } = await import("node:fs");
+  const bin = join(harvestDir, "bin"); mkdirSync(bin);
+  const gh = join(bin, "gh");
+  writeFileSync(gh, `#!/bin/sh\nexec '${process.execPath}' '${join(root, "test/parity/fake-harvest-gh.ts")}' "$@"\n`); chmodSync(gh, 0o755);
+  const results = [], tasks = [];
+  for (const runtime of ["node", "bun"] as const) {
+    const repo = join(harvestDir, runtime); mkdirSync(join(repo, ".coffee-bean"), { recursive: true });
+    writeFileSync(join(repo, ".coffee-bean/factory.yaml"), "name: Fixture\n");
+    const entry = runtime === "node" ? join(root, "bench/cli.mjs") : join(root, "src/bench/cli-main.ts");
+    const result = spawnSync(runtime === "node" ? process.execPath : bun, [entry, "harvest", "--pr", "12", "--repo", repo], { encoding: "utf8", env: { ...process.env, PATH: bin } });
+    results.push([result.status, result.stdout, result.stderr]);
+    if (result.status === 0) tasks.push(readFileSync(join(repo, ".coffee-bean/benchmarks/past-deliveries/tasks/pr-12-fix-things.yaml"), "utf8"));
+  }
+  if (results[0]?.[0] !== 0 || JSON.stringify(results[0]) !== JSON.stringify(results[1]) || tasks[0] !== tasks[1]) { console.error("FAIL bench harvest", results); process.exitCode = 1; }
+  else console.log("PASS bench harvest");
+} finally { rmSync(harvestDir, { recursive: true, force: true }); }

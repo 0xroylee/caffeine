@@ -4,22 +4,32 @@ import { parseArgs } from "node:util";
 import taskCompliance from "../../scorers/task-compliance/scorer.md" with { type: "text" };
 import reviewQuality from "../../scorers/review-quality/scorer.md" with { type: "text" };
 import { describeValue, evalRoot, readEvalFiles } from "./eval-files.ts";
+import { Gh } from "../score/github.ts";
+import { harvest, HarvestError } from "./harvest.ts";
 import { factoryName } from "./factory-name.ts";
 
-const usage = "Usage: bean bench check|init [--repo DIR]";
+const usage = "Usage: bean bench check|init|harvest [--repo DIR]";
 let checking = false;
+const harvesting = process.argv.slice(2).includes("harvest");
 const printLine = (value: unknown, error = false) => {
   const line = describeValue(value, 4096);
   if (error) console.error(line); else console.log(line);
 };
 function main() {
   let args: ReturnType<typeof parseArgs>;
-  try { args = parseArgs({ allowPositionals: true, options: { repo: { type: "string" }, help: { type: "boolean", short: "h" } }, strict: true }); }
-  catch { printLine(usage, true); return 2; }
+  try { args = parseArgs({ allowPositionals: true, options: { repo: { type: "string" }, pr: { type: "string" }, suite: { type: "string" }, issue: { type: "string" }, slug: { type: "string" }, "prompt-file": { type: "string" }, "criteria-file": { type: "string" }, help: { type: "boolean", short: "h" } }, strict: true }); }
+  catch { printLine(harvesting ? `bean bench harvest: ${usage}` : usage, true); return 2; }
   if (args.values.help && !args.positionals.length) { printLine(usage); return 0; }
-  if (args.positionals.length !== 1 || !["init", "check"].includes(args.positionals[0]!) || args.values.help) { printLine(usage, true); return 2; }
+  if (args.positionals.length !== 1 || !["init", "check", "harvest"].includes(args.positionals[0]!) || args.values.help) { printLine(harvesting ? `bean bench harvest: ${usage}` : usage, true); return 2; }
   checking = args.positionals[0] === "check";
   const repo = resolve(typeof args.values.repo === "string" ? args.values.repo : ".");
+  if (args.positionals[0] === "harvest") {
+    const number = (value: unknown) => typeof value === "string" && /^[1-9]\d*$/.test(value) ? Number(value) : NaN;
+    const options = { repo, pr: number(args.values.pr), ...(args.values.issue !== undefined ? { issue: number(args.values.issue) } : {}), ...(typeof args.values.suite === "string" ? { suite: args.values.suite } : {}), ...(typeof args.values.slug === "string" ? { slug: args.values.slug } : {}), ...(typeof args.values["prompt-file"] === "string" ? { promptFile: args.values["prompt-file"] } : {}), ...(typeof args.values["criteria-file"] === "string" ? { criteriaFile: args.values["criteria-file"] } : {}) };
+    for (const line of harvest(options, new Gh(repo))) printLine(line);
+    return 0;
+  }
+  if (["pr", "suite", "issue", "slug", "prompt-file", "criteria-file"].some(key => args.values[key] !== undefined)) { printLine(usage, true); return 2; }
   if (args.positionals[0] === "check") {
     const { problems, problemDetails, scorers, suites } = readEvalFiles(repo);
     for (const problem of problemDetails) printLine(`${describeValue(problem.path, 2048)}: ${describeValue(problem.message, 2048)}`, true);
@@ -57,4 +67,4 @@ function main() {
   }
   return 0;
 }
-try { process.exitCode = main(); } catch (e) { const message = describeValue(e instanceof Error ? e.message : e); printLine(checking && !message.startsWith(".coffee-bean:") && !message.startsWith(".coffee-bean/") ? `bean bench check: ${message}` : message, true); process.exitCode = 1; }
+try { process.exitCode = main(); } catch (e) { const message = describeValue(e instanceof Error ? e.message : e); if (harvesting && e instanceof HarvestError && e.message.includes("\n")) { for (const line of e.message.split("\n")) printLine(line.startsWith("bean bench harvest:") ? line : `bean bench harvest: ${line}`, true); process.exitCode = e.code; } else { printLine(harvesting ? `bean bench harvest: ${message}` : checking && !message.startsWith(".coffee-bean:") && !message.startsWith(".coffee-bean/") ? `bean bench check: ${message}` : message, true); process.exitCode = e instanceof HarvestError ? e.code : 1; } }

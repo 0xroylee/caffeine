@@ -1,9 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { Github } from "./github.ts";
+import type { Github, Issue } from "./github.ts";
 import type { Judge } from "./judge.ts";
 import { answer } from "./judge.ts";
 import { hash, read, save, type RecordScore } from "./store.ts";
+export function isConfirmedBrief(firstLine: string): boolean { return firstLine.includes("Confirmed brief"); }
+export function trustedBriefComments(issue: Issue) {
+  return issue.comments.filter(comment => {
+    const firstLine = comment.body.split(/\r?\n/, 1)[0] ?? "";
+    return ["OWNER", "MEMBER", "COLLABORATOR"].includes(comment.association) && (isConfirmedBrief(firstLine) || /Brief correction|Brief amendment/.test(firstLine));
+  });
+}
 export type Scorer = { slug: string; name: string; body: string; labels: { value: string; score: number; description?: string }[]; passingScore: number; model: string; hash: string; builtin: boolean };
 export type RunOptions = { repo: string; pr: number; scorer: Scorer; briefFile?: string | undefined; maxChars: number; fresh: boolean; state: string };
 export function score(options: RunOptions, github: Github, judge: Judge): { record: RecordScore; reused: boolean } {
@@ -30,9 +37,7 @@ export function score(options: RunOptions, github: Github, judge: Judge): { reco
     for (const number of issues) {
       const issue = github.issue(repo, number);
       parts.push(`# ${issue.title}\n\n${issue.body}`);
-      for (const comment of issue.comments) {
-        if (["OWNER", "MEMBER", "COLLABORATOR"].includes(comment.association) && /Confirmed brief|Brief correction|Brief amendment/.test(comment.body.split(/\r?\n/, 1)[0] ?? "")) { parts.push(comment.body); comments.push(comment.id); }
-      }
+      for (const comment of trustedBriefComments(issue)) { parts.push(comment.body); comments.push(comment.id); }
     }
     brief = parts.join("\n\n");
     record.briefSource = { issues, comments };

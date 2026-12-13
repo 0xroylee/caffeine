@@ -53,7 +53,7 @@ case ${1:-} in
         echo "       bean route ls|verify|pick [options]"
         echo "       bean board [options] (see bean board --help)"
         echo "       bean job [command] (see bean job --help)"
-        echo "       bean bench check|init [--repo DIR]"
+        echo "       bean bench check|init|harvest [--repo DIR] (harvest: --pr N [options])"
         echo "       bean score --pr N [--pr N ...] [options] | report [--repo DIR] [--json]"
         echo "       bean where    print the Coffee Bean checkout path"
         ;;
