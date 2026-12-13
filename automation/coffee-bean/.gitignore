@@ -14,3 +14,5 @@ node_modules/
 /skills/intake-task/scripts/initial-delivery.mjs
 /bench/initial-delivery.mjs
 /.node-runtime
+
+/bench/cli.mjs
