@@ -5,7 +5,7 @@ import type { RoleId, RouteLayer, RouteOverride, RouteLayers } from "../routes/r
 
 const root = ".coffee-bean";
 const roles = ["coordinator-short", "coordinator-long", "plan", "plan-specialist", "build", "build-mechanical", "review"] as const;
-const specPaths = ["workers", "skills", "stages", "automations", "runners", "webhooks", "scorers", "benchmarks"];
+const specPaths = ["workers", "skills", "stages", "automations", "runners", "webhooks"];
 type Entry = { mode: string; type: string; id: string };
 type Obj = Record<string, unknown>;
 const fail = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
@@ -205,7 +205,7 @@ function factory(text: string, p: string): string[] {
   if (!Array.isArray(checks) || new Set(checks).size !== checks.length || checks.some(x => typeof x !== "string" || !/^\S(?:[\s\S]*\S)?(?![\s\S])/u.test(x))) fail(p, "invalid x-coffee-bean.requiredChecks.");
   return checks as string[];
 }
-function worker(text: string, p: string, role: RoleId): RouteOverride | undefined {
+export function splitFrontmatter(text: string, p: string): { settings: string; body: string } {
   const normalized = canonicalYamlFile(text, p);
   if (!normalized.startsWith("---\n")) fail(p, "worker.md needs frontmatter fences.");
   let end = 4;
@@ -217,8 +217,12 @@ function worker(text: string, p: string, role: RoleId): RouteOverride | undefine
   }
   if (end >= normalized.length) fail(p, "worker.md needs frontmatter fences.");
   const bodyStart = end + 3 + (normalized[end + 3] === "\n" ? 1 : 0);
-  if (/[^ \t\n]/.test(normalized.slice(bodyStart))) fail(p, "Coffee Bean does not act on the worker body; remove it.");
-  const w = yaml(normalized.slice(4, end), p);
+  return { settings: normalized.slice(4, end), body: normalized.slice(bodyStart) };
+}
+function worker(text: string, p: string, role: RoleId): RouteOverride | undefined {
+  const { settings, body } = splitFrontmatter(text, p);
+  if (/[^ \t\n]/.test(body)) fail(p, "Coffee Bean does not act on the worker body; remove it.");
+  const w = yaml(settings, p);
   for (const [k, value] of Object.entries(w)) if (k !== "x-coffee-bean") noNestedNamespace(value, p);
   fields(w, ["description", "workerRole", "model", "harness", "x-coffee-bean"], ["spawnableBy", "runner", "secrets", "mcpServers", "requiredRepos", "networkPolicy"], p);
   if (w.description != null && typeof w.description !== "string") fail(p, "invalid description.");

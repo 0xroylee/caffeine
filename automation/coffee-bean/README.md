@@ -108,3 +108,7 @@ node automation/coffee-bean/skills/intake-task/scripts/skill-scope.mjs --catalog
 ```
 
 [Worker launch controls](../../skills/run-paseo-workflow/references/worker-context.md) explain how to load just the selected files and verify a hard host limit. The host may still advertise other installed skills.
+
+### Scorers and benchmarks
+
+Run `bean bench init` to add starter scorers and `bean bench check` to validate scorer and benchmark files. Both accept `--repo DIR`. Grades are report only; intake does not read these files. See [repository settings](skills/intake-task/references/repo-config.md#scorers-and-benchmarks).

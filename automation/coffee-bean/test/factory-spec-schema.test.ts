@@ -11,8 +11,8 @@ import { canonicalYamlFile, parseYamlDocument, sourceTokens, readFactorySettings
 
 const here = dirname(fileURLToPath(import.meta.url));
 const schemaDir = join(here, "fixtures/open-factory-spec/a2e08ab/schemas");
-const files = ["common", "factory", "worker"] as const;
-const hashes = ["77ca7b0d4ea893adf5a063f88fcd2f35a5eb89abc5cca7331c205d61db6ea2eb", "836d74e5044362fec82924f6daa0a4f833989e32b9c1155ccd0ada5a6bc9f055", "02e9e1b3ddac777af89c391b5e7acb3e76c97611fd5ea49ef5ddc33855d19a85"];
+const files = ["common", "factory", "worker", "scorer", "benchmark-suite", "benchmark-task"] as const;
+const hashes = ["77ca7b0d4ea893adf5a063f88fcd2f35a5eb89abc5cca7331c205d61db6ea2eb", "836d74e5044362fec82924f6daa0a4f833989e32b9c1155ccd0ada5a6bc9f055", "02e9e1b3ddac777af89c391b5e7acb3e76c97611fd5ea49ef5ddc33855d19a85", "6af7ccd3c90ae26cfc002a3b8e54a2baf9638fca9b944e77eb78a15b6a1ef23a", "ef4b29f21bce74b49e14ec7ce99810e2ac2a72672034926edb502370004748ac", "1f8dc601132dfc98ed430d9947306998ddb8ba9ba062d7cd6c53d5f197fa6bde"];
 const schemas = files.map(name => JSON.parse(readFileSync(join(schemaDir, name + ".schema.json"), "utf8")));
 const ajv = new Ajv2020({allErrors:true, strict:true, strictRequired:false, strictTypes:false});
 ajv.addSchema(schemas[0], "common.schema.json");
@@ -85,7 +85,7 @@ test("all unenforced fields stop at their source", () => {
 });
 test("unsupported spec paths and malformed role fields stop", () => {
   const valid = {"factory.yaml":factory,"workers/coordinator-long/worker.md":lead};
-  for (const path of ["skills", "stages", "automations", "runners", "webhooks", "scorers", "benchmarks"]) {
+  for (const path of ["skills", "stages", "automations", "runners", "webhooks"]) {
     expect(() => read({...valid, [`${path}/file`]:"x"})).toThrow("does not act on");
     expect(() => read({[`${path}/file`]:"x"})).toThrow("factory.yaml");
   }
@@ -175,4 +175,25 @@ test("parsed directives are rejected even if token scanning misses them", () => 
   for (const prefix of ["%YAML 1.1\n", "%YAML 1.2\n", "%TAG !e! tag:example.com,2020:\n", "# note\n\uFEFF%YAML 1.1\n"]) {
     expect(() => parseYamlDocument(`${prefix}---\nx-note: value\n`, "fixture.yaml", () => {})).toThrow("directives");
   }
+});
+
+test("scorer starters and documented benchmark examples match pinned schemas", () => {
+  const validators = schemas.slice(3).map(schema => ajv.compile(schema));
+  const doc = readFileSync(join(here, "../skills/intake-task/references/repo-config.md"), "utf8");
+  for (const slug of ["task-compliance", "review-quality"]) {
+    const content = readFileSync(join(here, `../scorers/${slug}/scorer.md`), "utf8");
+    expect(validators[0]!(parse(content.split("---")[1]!))).toBe(true);
+  }
+  for (const [index, label] of [[1, "yaml suite"], [2, "yaml task"]] as const) {
+    const content = doc.split(`\`\`\`${label}\n`)[1]!.split("```", 1)[0]!;
+    expect(validators[index]!(parse(content))).toBe(true);
+  }
+});
+test("intake ignores scorer and benchmark contents and preserves routes and checks", () => {
+  const base = {"factory.yaml":factory,"workers/coordinator-long/worker.md":lead,"workers/build/worker.md":build};
+  const before = read(base)!;
+  const after = read({...base,"scorers/broken/scorer.md":"not yaml: [","benchmarks/broken/suite.yaml":"not yaml: ["}, {"scorers/broken/scorer.md":"120000"})!;
+  expect(after.routes).toEqual(before.routes); expect(after.requiredChecks).toEqual(before.requiredChecks);
+  expect(read({"scorers/broken/scorer.md":"bad", "benchmarks/broken/suite.yaml":"bad"})).toBeNull();
+  expect(read({...base, "scorers":"bad"}, {"scorers":"120000"})?.routes).toEqual(before.routes);
 });

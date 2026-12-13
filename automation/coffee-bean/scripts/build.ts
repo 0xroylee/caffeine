@@ -13,6 +13,7 @@ const entries = [
   ...["coordinator-route", "initial-delivery"].map(name => [`src/intake-task/${name}.ts`, `skills/intake-task/scripts/${name}.mjs`]),
   ["src/routes/cli-main.ts", "skills/intake-task/scripts/routes.mjs"],
   ["src/bench/initial-delivery.ts", "bench/initial-delivery.mjs"],
+  ["src/bench/cli-main.ts", "bench/cli.mjs"],
 ] as const;
 const check = process.argv.includes("--check");
 const manifest = resolve(root, ".node-runtime");
