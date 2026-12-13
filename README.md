@@ -65,7 +65,7 @@ flowchart LR
 
 Intake runs in your assistant or in the Lark bot. It reads the code, asks about the decisions only you can make, and hands the confirmed brief over exactly once. The coordinator and its workers run as agents on a [Paseo](https://paseo.sh) host. The reviewer is a separate agent that didn't write the change, and it judges one frozen version. The coordinator's model depends on the task. [Coordinator selection](automation/coffee-bean/skills/intake-task/references/handoff.md#choose-the-coordinator)
 
-The [delivery handbook](docs/delivery-handbook.md#from-request-to-pr) has the full flow with every route, plus how to check progress and resume a run.
+[How Coffee Bean works](docs/architecture.md) explains each layer and what Bean leaves to Claude Code, Codex, Pi, Paseo and Herdr. The [delivery handbook](docs/delivery-handbook.md#from-request-to-pr) has the full flow with every route, plus how to check progress and resume a run.
 
 ## Components
 

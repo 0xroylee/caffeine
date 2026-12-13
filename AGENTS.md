@@ -8,6 +8,7 @@ Open a doc below only when the task needs it.
 
 | Doc | What it covers |
 |---|---|
+| [architecture](docs/architecture.md) | Layers Bean owns, and the harnesses and runtimes it uses instead of replacing |
 | [feature-map](docs/feature-map.md) | Outcomes, entry points and checks, one row each |
 | [bug-faq](docs/bug-faq.md) | Recurring symptoms with causes and prevention checks |
 | [delivery-handbook](docs/delivery-handbook.md) | First-change walkthrough from issue to reviewed PR |
