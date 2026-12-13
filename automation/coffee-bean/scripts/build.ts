@@ -14,6 +14,7 @@ const entries = [
   ["src/routes/cli-main.ts", "skills/intake-task/scripts/routes.mjs"],
   ["src/bench/initial-delivery.ts", "bench/initial-delivery.mjs"],
   ["src/bench/cli-main.ts", "bench/cli.mjs"],
+  ["src/score/cli-main.ts", "score/cli.mjs"],
 ] as const;
 const check = process.argv.includes("--check");
 const manifest = resolve(root, ".node-runtime");

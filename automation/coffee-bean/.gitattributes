@@ -7,3 +7,5 @@ skills/intake-task/scripts/coordinator-route.mjs linguist-generated=true
 skills/intake-task/scripts/initial-delivery.mjs linguist-generated=true
 bench/initial-delivery.mjs linguist-generated=true
 lark/delivery-worker.mjs linguist-generated=true
+
+score/cli.mjs linguist-generated=true

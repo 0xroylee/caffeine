@@ -1,5 +1,6 @@
 import { accessSync, constants, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { canonicalYamlFile, splitFrontmatter, yaml } from "../intake-task/factory-settings.ts";
 import { roleIds } from "../routes/resolve.ts";
 
@@ -29,7 +30,7 @@ export function describeValue(value: unknown, limit = 160): string {
 }
 
 type Problem = { path: string; owner: string | null; message: string };
-export function readEvalFiles(repo: string, inspectItem?: (path: string) => void) {
+export function readEvalFiles(repo: string, inspectItem?: (path: string) => void, scorerCapture?: { slug: string; raw?: string; parsed?: { value: Obj; body: string } }) {
   const records: Problem[] = [], scorers: Summary[] = [], suites: Summary[] = [];
   const ownerOf = (p: string): string | null => {
     const parts = p.split("/");
@@ -109,13 +110,7 @@ export function readEvalFiles(repo: string, inspectItem?: (path: string) => void
     readDirectory(evalRoot); if (ioErrors.has(evalRoot)) return result();
   }
   for (const kind of ["scorers", "benchmarks"]) { const p = `${evalRoot}/${kind}`; scan(p); }
-  for (const name of list(`${evalRoot}/scorers`)) {
-    const dir = `${evalRoot}/scorers/${name}`;
-    guard(dir, () => {
-    if (!slugPattern.test(name)) problem(dir, "invalid folder name.");
-    if (!safe(dir, "directory")) return;
-    const p = `${dir}/scorer.md`, parsed = parse(p, true); if (!parsed) return;
-    if (text(parsed.value.name)) names.push({ kind: "scorers", slug: name, name: parsed.value.name, path: p });
+  const validateScorer = (parsed: { value: Obj; body: string }, p: string) => {
     const v = parsed.value; keys(v, ["name", "description", "workers", "scopeMode", "output", "labels", "passingScore", "samplingRate", "model"], ["stages", "runner", "secrets", "mcpServers"], p);
     required(v.name, "name", p); if (v.description != null && typeof v.description !== "string") problem(p, "invalid description.");
     target(v, "workers", p);
@@ -133,8 +128,33 @@ export function readEvalFiles(repo: string, inspectItem?: (path: string) => void
       const passing = labels.filter(l => (l.score as number) >= (v.passingScore as number)).length;
       if (!passing || passing === labels.length) problem(p, "At least one label has to pass and at least one has to fail.");
     }
+  };
+  for (const name of list(`${evalRoot}/scorers`)) {
+    if (scorerCapture?.raw !== undefined && scorerCapture.slug === name) continue;
+    const dir = `${evalRoot}/scorers/${name}`;
+    guard(dir, () => {
+    if (!slugPattern.test(name)) problem(dir, "invalid folder name.");
+    if (!safe(dir, "directory")) return;
+    const p = `${dir}/scorer.md`, parsed = parse(p, true); if (!parsed) return;
+    if (text(parsed.value.name)) names.push({ kind: "scorers", slug: name, name: parsed.value.name, path: p });
+    validateScorer(parsed, p);
+    if (scorerCapture?.slug === name && scorerCapture.raw === undefined) scorerCapture.parsed = parsed;
+    const v = parsed.value;
+    const labels = Array.isArray(v.labels) ? v.labels.filter(mapping) : [];
     if (text(v.name)) scorers.push({ slug: name, name: v.name, target: Array.isArray(v.workers) ? v.workers.filter((x): x is string => typeof x === "string" && roles.includes(x)).join(", ") : "whole task", count: labels.length });
     });
+  }
+  if (scorerCapture?.raw !== undefined) {
+    const p = `${evalRoot}/scorers/${scorerCapture.slug}/scorer.md`;
+    try {
+      const split = splitFrontmatter(scorerCapture.raw, p);
+      const parsed = { value: yaml(split.settings, p), body: split.body };
+      validateScorer(parsed, p);
+      scorerCapture.parsed = parsed;
+    } catch (e) {
+      const message = (e as Error).message;
+      problem(p, message.startsWith(`${p}:`) ? message.slice(p.length + 1).trimStart() : message);
+    }
   }
   for (const name of list(`${evalRoot}/benchmarks`)) {
     const dir = `${evalRoot}/benchmarks/${name}`;
@@ -200,4 +220,19 @@ export function readEvalFiles(repo: string, inspectItem?: (path: string) => void
     if (names.filter(x => x.kind === item.kind && x.name === item.name).length > 1) problem(item.path, `name ${describeValue(item.name)} is not unique.`);
   }
   return result();
+}
+
+/** Validate the selected scorer with the same rules as bench check. */
+export function readScorer(repo: string, slug: string, starter?: string) {
+  const path = `${evalRoot}/scorers/${slug}/scorer.md`;
+  let bytes: Buffer | undefined, missing = false;
+  try { bytes = readFileSync(join(repo, path)); }
+  catch (error) { missing = (error as NodeJS.ErrnoException).code === "ENOENT"; }
+  const builtin = missing && starter !== undefined;
+  if (builtin) bytes = Buffer.from(starter!);
+  const capture: { slug: string; raw?: string; parsed?: { value: Obj; body: string } } = { slug, ...(builtin ? { raw: starter } : {}) };
+  const check = readEvalFiles(repo, undefined, capture);
+  const owner = `${evalRoot}/scorers/${slug}`;
+  const problems = check.problemDetails.filter(p => p.owner === null || p.owner === owner).map(p => `${describeValue(p.path, 2048)}: ${describeValue(p.message, 2048)}`);
+  return { parsed: capture.parsed, problems, builtin, hash: bytes && createHash("sha256").update(bytes).digest("hex"), exists: !!bytes };
 }

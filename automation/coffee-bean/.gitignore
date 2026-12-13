@@ -16,3 +16,5 @@ node_modules/
 /.node-runtime
 
 /bench/cli.mjs
+
+/score/cli.mjs

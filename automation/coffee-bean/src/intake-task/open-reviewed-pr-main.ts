@@ -41,9 +41,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
       catch: (error) => new CliError({ message: (error as Error).message }),
     });
     const strings = values as Record<string, string | undefined>;
+    let reviewBytes: Buffer | undefined;
+    try { if (strings.review) reviewBytes = readFileSync(strings.review); } catch { /* Gate reports missing review. */ }
     const inputs = {
       tree: strings.tree,
-      review: readGateFile(strings.review),
+      review: reviewBytes?.toString("utf8"),
       required: readGateFile(strings["required-checks"], "json"),
       receipts: readGateFile(strings.receipts, "json"),
     };
@@ -58,6 +60,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
       });
       const url = yield* openReviewedPrEffect({
         ...inputs,
+        reviewBytes,
         repo: strings.repo!,
         base: strings.base!,
         head: strings.head!,

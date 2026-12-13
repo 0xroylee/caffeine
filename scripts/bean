@@ -31,6 +31,14 @@ case ${1:-} in
         fi
         exec node "$repo/automation/coffee-bean/workers/job.mjs" "$@"
         ;;
+    score)
+        shift
+        if ! command -v node >/dev/null 2>&1; then
+            echo "bean score requires Node.js 24 or later." >&2
+            exit 1
+        fi
+        exec node "$repo/automation/coffee-bean/score/cli.mjs" "$@"
+        ;;
     bench)
         shift
         if ! command -v node >/dev/null 2>&1; then
@@ -46,6 +54,7 @@ case ${1:-} in
         echo "       bean board [options] (see bean board --help)"
         echo "       bean job [command] (see bean job --help)"
         echo "       bean bench check|init [--repo DIR]"
+        echo "       bean score --pr N [--pr N ...] [options] | report [--repo DIR] [--json]"
         echo "       bean where    print the Coffee Bean checkout path"
         ;;
     *) echo "Unknown command: $1. Run bean --help." >&2; exit 2 ;;
