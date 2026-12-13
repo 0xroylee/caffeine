@@ -8,6 +8,8 @@ The owner needs the unit's goal, why it matters, the workspace and baseline, fil
 
 A delegated implementer follows [the implementer boundaries](safety-boundaries.md#3-the-implementer). Give it the report token and any exclusions specific to the unit. A sandboxed worker returns its evidence between `=====BEGIN IMPL REPORT <token>=====` and `=====END IMPL REPORT <token>=====` with `STATUS: SUCCESS <token>` or `STATUS: FAILURE <token>`. Extract the report from the rollout if the closing marker is truncated. The coordinator handles authorized checks and Git operations outside the worker's permissions. For direct work the diff and check results go straight in the unit record.
 
+For [bounded output](../SKILL.md#bounded-output), include each check's result and evidence location in the unit record or marked worker report.
+
 ## Correction assignment
 
 For a reported bug, check the target repo's troubleshooting guide for a matching trigger. When a confirmed incident has a reusable diagnosis, include its FAQ entry in the unit's ownership before freeze and use `bug-faq` to record the evidence, fix and prevention check. Review-only assignments report findings without editing the FAQ.

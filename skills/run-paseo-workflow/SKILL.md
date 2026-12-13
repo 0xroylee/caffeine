@@ -25,6 +25,14 @@ The coordinator chooses whether to do the work or use a subagent. Delegate when 
 
 Honor explicit role and model choices. When the brief or publication route promises independent review, the verdict must come from someone who did not write the candidate and must cover its current identity. Reuse qualifying evidence. For a local change that calls only for verification, report the checks actually run.
 
+## Bounded output
+
+When the brief asks for bounded output, carry that choice through resume and include this guidance in build, correction and review assignments.
+
+Return short results directly. For long test, build, trace or CI output, keep the original accessible within the role's permissions. Reuse an existing artifact or job link. If capture needs a new file outside the worker's scope, the coordinator handles it. Preserve the command's exit status.
+
+Before bringing a long log into context, search by test name, request ID or error. Start with the result, a path or link for this attempt and up to 2,000 tokens of relevant lines. Mark omissions. Read surrounding lines or the full original to resolve uncertainty. If required evidence remains unavailable, report the gap. A missing match cannot establish a pass.
+
 ## Roles
 
 Worker entries give the defaults for delegated work. An explicit role override also applies when the coordinator performs that role directly.

@@ -25,7 +25,7 @@ A host can archive the run's remaining agents, including the coordinator, after 
 
 For a confirmed Coffee Bean implementation-to-PR run, follow the [reviewed PR handoff](../../intake-task/references/review-to-pr.md). Advance to publication when the review and the confirmed checks pass on the same candidate. Record the verified PR URL and reviewed head before reporting completion.
 
-For CI failures, inspect the affected job's steps, logs, annotations and documented timeout. Record the observed cause or mark it unknown. Retry a confirmed transient failure only within the run's existing authorization and retry limit.
+For CI failures, inspect the affected job's steps, logs, annotations and documented timeout. With [bounded output](../SKILL.md#bounded-output), link the job attempt and cite the failing step. Record the observed cause or mark it unknown. Retry a confirmed transient failure only within the run's existing authorization and retry limit.
 
 ### Delivery PR body
 

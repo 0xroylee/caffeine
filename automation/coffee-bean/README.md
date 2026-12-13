@@ -76,7 +76,7 @@ Commit an optional [`.coffee-bean/factory.yaml`](skills/intake-task/references/r
 | A new issue without requester confirmation | Intake can prepare the brief. Zero Paseo runs. |
 | The requester confirms the design route | One design handoff for that repo, issue and scope revision. Zero builds or deployments. |
 | The same confirmation arrives twice | The [managed handoff](skills/intake-task/references/handoff.md) returns the same coordinator ID to both deliveries. One caller owns the initial assignment. |
-| The initial assignment reaches the coordinator but the send receipt is lost | Reconcile the exact user message from the recorded coordinator’s activity. Missing evidence leaves delivery pending. |
+| The initial assignment reaches the coordinator but the send receipt is lost | Match the exact packet once in the recorded coordinator’s activity, as a user message or a completed agent message. Missing or ambiguous evidence leaves delivery pending. |
 | A launch succeeds but its receipt is lost | Reconcile with the existing worker before dispatching again. |
 | A staging-only price editor changes calculation, storage and display | Confirm rounding and unreadable-price handling. For example, edit, save and reopen one USD invoice. Rounding a total of 2.005 half up once gives 201 stored cents and a displayed $2.01. Resolve any mismatch before extending the editor. Then check the one-time migration of retained staging data, including an unreadable total shown as “Needs review” with the raw value removed. Rerun the original invoice check. |
 | A typo changes only help text | Confirm the corrected wording and check the displayed text. |

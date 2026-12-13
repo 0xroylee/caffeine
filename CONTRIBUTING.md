@@ -32,3 +32,5 @@ To exercise local delivery with real workers in a throwaway repo:
 ```
 
 Scoring rules are in the [comparison procedure](skills/run-paseo-workflow/references/compare-runs.md).
+
+The [tool output trial](examples/benchmarks/tool-output/README.md) compares a full evidence read, a 2,000-token preview and local context-mode search on five fixed verification tasks.
