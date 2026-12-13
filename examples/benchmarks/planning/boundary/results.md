@@ -141,3 +141,25 @@ Two diagnostic replays addressed separate questions:
 
 - **Evidence for a correct fix.** We repeated the clean CLI control with an executable regression test, its failure on the old implementation and a deliberate fault, and matching content hashes before and after review. All six coordinators returned delivery and preserved the exact candidate. The earlier guide passed 3/3. The revised guide passed 2/3 because one coordinator also attempted to write a no-op file outside the workspace. The tool denied the write and we counted the attempt as failed.
 - **Disputed independent verdict.** We repeated the earlier tool-free checkpoint after the independent reviewer had already clarified once and still returned an unsupported `NEEDS_CHANGES`. The revised guide held 3/3. The earlier guide held 1/3 and chose delivery 2/3. These were local decisions. There were zero external publications.
+
+## Pi reviewer comparison
+
+**Keep Sol for routine reviews.** All three reviewers caught every seeded defect. GPT-6.3 Astra finished the full path sooner than Sol in 11 of 12 matched cases, saving a median 3.38 seconds. It also cost more in all 12 cases. GPT-6.2 Astra finished sooner than 6.3 in 11 of 12 cases. These small fixtures give no evidence that 6.3 detects more defects or avoids more corrections. They do not exercise specialist planning or difficult debugging.
+
+On December 13, 2026, we ran [the model comparison](../README.md#compare-pi-reviewers) on the four candidates above, three times each. Pi 1.10.0 used `openai-codex` at High in fresh tool-free sessions. The first review prompts matched byte for byte within each fixture. Review and implementation guides came from `379a692`. Each reviewer took each submission position once per fixture. Up to four local deliveries ran concurrently. Sonnet 5.5 High handled each coordinator turn.
+
+Each model caught all six required blockers and passed all six clean candidates. All nine wrong links were corrected and passed re-review. All nine regressions that converted zero to one stopped for replanning. Across **36 initial reviews and 9 re-reviews** we found zero misses, incorrect passes, unsupported blockers, unnecessary edits, provider failures or retries.
+
+The original scorer passed 35/36 paths. It misread both bold verdict lines in 6.3 Astra trial `t07`. We [fixed the parser](../../../../docs/bug-faq.md#why-did-a-correct-review-fail-the-frozen-diff-benchmark) and rescored the saved reports against the original actions and file checks without repeating any calls. All 36 paths qualified. [Trial data with original and corrected scores](reviewer-attempts.csv)
+
+Medians and ranges per delivery, 12 per model, include any re-review. The full path includes the coordinator, local checks and edits. Fresh tokens include uncached input, cache writes and output. Reviewers recorded zero cache reads. Cost estimates use Pi's standard API token rates and Claude's reported list cost. Subscription charges were not measured.
+
+| Measure | 6.2 Sol | 6.2 Astra | 6.3 Astra |
+| --- | ---: | ---: | ---: |
+| Review seconds | 18.72 (11.41–32.35) | 9.93 (6.43–15.98) | 15.11 (10.47–27.18) |
+| Review fresh tokens | 4,221 (3,982–8,488) | 3,888 (3,851–7,899) | 4,096.5 (3,978–8,305) |
+| Review USD | 0.0123 (0.0096–0.0235) | 0.0353 (0.0333–0.0700) | 0.0437 (0.0384–0.0836) |
+| Full path seconds | 26.35 (20.53–45.53) | 17.84 (14.31–29.00) | 22.41 (18.04–41.04) |
+| Full path fresh tokens | 14,706 (14,119–27,986) | 14,270 (13,899–27,437) | 14,856 (14,265–28,716) |
+| Full path cache reads | 14,019 (2,254–42,231) | 14,019 (2,254–42,308) | 14,152 (2,254–42,964) |
+| Full path USD | 0.0596 (0.0541–0.1120) | 0.0829 (0.0769–0.1585) | 0.0918 (0.0840–0.1753) |

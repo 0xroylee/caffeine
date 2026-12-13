@@ -194,6 +194,18 @@ The first command runs three pairs for each of four candidates. The Pi reviewer 
 
 The second command repeats the clean round-two CLI control with executable regression tests, mutation results and a controller-verified snapshot identity. The third repeats the previously disputed verdict with the original tool-free coordinator. Each command prints a fresh evidence directory. [Results on editable candidates](boundary/results.md#repeated-reviews-on-editable-candidates)
 
+### Compare Pi reviewers
+
+The comparison needs a signed-in Claude CLI and Pi 1.10.0 or later with all three models available through `openai-codex`.
+
+```sh
+python3 -B examples/benchmarks/planning/review_diffs.py --compare-models
+```
+
+This runs 36 initial reviews plus re-reviews of first-round edits. Each of the four [editable candidates](#repeat-the-review-on-editable-candidates) gets three trials per model. GPT-6.2 Sol, GPT-6.2 Astra and GPT-6.3 Astra rotate through each position at High effort with the same working-tree guides and Sonnet coordinator. Each trial starts fresh. The runner returns nonzero if any model misses an expected path.
+
+Use `manifest.json` to match cases by project, defect and repetition. Check the reports against the known defects, compare final bytes and count unwanted corrections. The trial's `result.json` records review and delivery times. Each round has Pi usage and estimated cost in `audit/response.jsonl` and Claude usage and cost in `coordinator/response.json`. [Results and scoring](boundary/results.md#pi-reviewer-comparison)
+
 ## Try a pre-build probe
 
 The [planning research and stock-import demo](pre-build-probes.md) compares the product's rejection rule with the actual ledger state after a failed import. Run `python3 -B examples/benchmarks/planning/stock_atomicity_probe.py` from the repo root to try both transaction choices in disposable SQLite databases.

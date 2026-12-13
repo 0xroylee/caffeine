@@ -15,7 +15,7 @@ Honor an explicit short or long choice. Apply the [confirmed model and effort ov
 
 ## Claim a managed coordinator
 
-For a new managed GitHub handoff, pin routes on the controller before the first dispatch, using the same repo, baseline and task settings as the repo settings pin. Keep the route pin in the persistent controller run directory beside `required-checks.json`:
+For a new managed GitHub handoff, [record any selected alternatives](routes.md#select-an-alternative-before-pinning) in the task settings. Pin routes on the controller before the first dispatch, using the same repo, baseline and task settings as the repo settings pin. Keep the route pin in the persistent controller run directory beside `required-checks.json`.
 
 ```sh
 node "$intake_skill/scripts/routes.mjs" pin --repo "$product_repo" --base "$baseline_sha" \

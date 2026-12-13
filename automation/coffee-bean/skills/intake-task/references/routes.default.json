@@ -41,7 +41,7 @@
           "when": "Specialist planner selected for Pi",
           "route": {
             "provider": "pi",
-            "model": "openai-codex/gpt-6.2-astra",
+            "model": "openai-codex/gpt-6.3-astra",
             "effort": "high"
           }
         }
@@ -64,6 +64,16 @@
             "model": "claude-sonnet-5-5",
             "effort": "high",
             "mode": "auto"
+          }
+        },
+        {
+          "when": "Requester explicitly selects Astra for difficult debugging",
+          "route": {
+            "provider": "codex",
+            "model": "gpt-6.3-astra",
+            "effort": "high",
+            "mode": "auto-review",
+            "fast": false
           }
         }
       ]
@@ -90,7 +100,7 @@
           "when": "for consequential trade-offs",
           "route": {
             "provider": "pi",
-            "model": "openai-codex/gpt-6.2-astra",
+            "model": "openai-codex/gpt-6.3-astra",
             "effort": "high"
           }
         },
