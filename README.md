@@ -124,10 +124,19 @@ New to all this? The [delivery handbook](docs/delivery-handbook.md) walks a smal
 | `bean board` | Opens the delivery blueprint in the terminal. Needs Node.js 24 or later. [More](automation/coffee-bean/lark/README.md#open-the-terminal-board) |
 | `bean job` | Starts and continues a local job through Paseo or a dedicated Herdr session. The board's Workers page shows each job's backend, receipt and actions. [More](docs/runtime-adapter-plan.md#run-local-jobs) |
 | `bean bench init` / `bean bench check` | Add starter scorers or validate scorer and benchmark files. [More](automation/coffee-bean/skills/intake-task/references/repo-config.md#scorers-and-benchmarks) |
+| `bean bench harvest --pr N` | Copy a merged pull request's issue brief into a draft benchmark task. [More](#harvest-a-benchmark-task) |
 | `bean route ls` | Shows each role's effective route (provider, model, effort) and where each field came from. Add `--check` to check the routes against local Paseo. [More](automation/coffee-bean/skills/intake-task/references/routes.md) |
 | `bean route pick` | Selects an available pinned worker route and records fallback and approval decisions. [More](automation/coffee-bean/skills/intake-task/references/routes.md#fallback-and-selection) |
 | `bean where` | Prints where Coffee Bean is installed. |
 | `/intake-task` or `$intake-task` | Turns a request or issue into a confirmed brief, then delivers it. |
+
+### Harvest a benchmark task
+
+Use `bean bench harvest --pr N [--suite slug] [--issue M] [--slug task-slug] [--prompt-file FILE] [--criteria-file FILE] [--repo DIR]` after `bean bench init`. Harvest reads GitHub and writes a draft under `.coffee-bean/benchmarks/`; read the task before committing it. When a PR closes several issues, select the task issue with `--issue`.
+
+Harvest never overwrites an existing task. In an existing suite, write each `tasks` entry on its own line.
+
+The brief's success criteria section can be headed `How will we know it worked`, `How we'll know it worked`, `Acceptance`, or `Acceptance criteria`. Harvest omits those criteria and delivery-only sections from the prompt. The delivery-only headings are `Checks for the PR`, `Checks for the pull request`, `Routes`, `Coordinator`, `Delivery`, `Authorization`, `Pointers`, and `Left to the planner`. Headings can be Markdown headings or bold labels. Use the file options to supply either field directly.
 
 <a id="install-on-a-paseo-host"></a>
 

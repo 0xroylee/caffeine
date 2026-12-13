@@ -1,5 +1,7 @@
 # Child-process failure coverage
 
+The bench harvest parity scenario uses a read-only fake GitHub executable and compares both command output and generated task bytes between Bun and Node.
+
 The CLI cells name baseline-recorded scenarios. Library cells name cases in the indicated test.
 `N/A — masked` means Pi returns the same refusal; `G:nonzero` verifies that refusal and state.
 
