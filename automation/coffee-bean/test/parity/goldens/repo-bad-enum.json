@@ -1,5 +1,5 @@
 {
   "stdout": "",
   "exitCode": 1,
-  "stderr": "Invalid .coffee-bean/config.json.models.build.effort; expected low, medium, high, xhigh, max.\n"
+  "stderr": ".coffee-bean/workers/build/worker.md: Invalid routes.build.effort.\n"
 }

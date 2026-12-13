@@ -22,9 +22,9 @@ test("coordinator fast is rejected in every layer while build fast remains valid
   assert.equal(resolveRoutes({ host: { build: { fast: true } } }).build.route.fast, true);
 });
 
-test("v2 role schema declares both provider model dependencies", () => {
-  const schema = JSON.parse(readFileSync(resolve(import.meta.dir, "../skills/intake-task/references/repo-config.v2.schema.json"), "utf8"));
-  assert.deepEqual(schema.$defs.role.dependentRequired, { provider: ["model"], model: ["provider"] });
+test("task route schema declares both provider model dependencies", () => {
+  const schema = JSON.parse(readFileSync(resolve(import.meta.dir, "../skills/intake-task/references/task-settings.schema.json"), "utf8"));
+  assert.deepEqual(schema.properties.routes.properties.build.dependentRequired, { provider: ["model"], model: ["provider"] });
 });
 
 for (const pinShape of ["phase2", "phase4"]) test(`managed ${pinShape} pin survives host change and coordinator fast fails before launch`, () => {

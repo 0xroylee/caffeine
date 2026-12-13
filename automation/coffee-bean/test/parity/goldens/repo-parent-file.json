@@ -1,5 +1,5 @@
 {
   "stdout": "",
   "exitCode": 1,
-  "stderr": ".coffee-bean must be a directory at the baseline.\n"
+  "stderr": ".coffee-bean: must be a directory at the baseline.\n"
 }

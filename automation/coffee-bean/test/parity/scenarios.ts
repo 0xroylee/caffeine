@@ -30,7 +30,7 @@ export const scenarios: Scenario[] = [
   })),
   ...["stdout-enobufs", "stderr-enobufs", "stderr-no-newline-failure", "signal-failure"]
     .map(kind => ({ id: `repo-config-${kind}`, entry: config, setup: "repo" as const, args: [] })),
-  ...["defaults", "unknown-field", "bad-enum", "non-regular", "parent-file", "merge",
+  ...["defaults", "legacy-config", "unknown-field", "bad-enum", "non-regular", "parent-file", "merge",
     "pin", "repin", "conflict", "inside", "bad-base"].map(kind => ({
     id: `repo-${kind}`,
     entry: config,

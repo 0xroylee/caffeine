@@ -9,6 +9,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveRoutes } from "../../src/routes/resolve.ts";
+import { appendEvents } from "../../src/routes/pick.ts";
 import { createPaseoDelivery } from "../../src/lark/paseo-delivery.ts";
 
 test("rejects untrusted issue URLs before accessing the host", async () => {
@@ -243,6 +245,40 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
       runId,
       prUrl: "https://github.com/owner/repo/pull/12",
     });
+    const routesPath = join(jobDir, "routes.json");
+    const pinnedRoutes = resolveRoutes();
+    const reviewRoute = pinnedRoutes.review;
+    reviewRoute.route.model = "claude-opus-5-5";
+    reviewRoute.sources.model = "repo";
+    writeFileSync(routesPath, JSON.stringify({routes: pinnedRoutes}));
+    assert.equal((await d.advance(job)).state, "blocked", "repo model mismatch");
+    reviewRoute.route.model = "claude-sonnet-5-5";
+    writeFileSync(routesPath, JSON.stringify({routes: pinnedRoutes}));
+    assert.equal((await d.advance(job)).state, "review-ready", "repo model matches");
+    pinnedRoutes.build.sources.model = "repo";
+    pinnedRoutes.build.route.model = "claude-opus-5-5";
+    writeFileSync(routesPath, JSON.stringify({routes: pinnedRoutes}));
+    assert.equal((await d.advance(job)).state, "blocked", "build repo model mismatch");
+    pinnedRoutes.build.route.model = "claude-sonnet-5-5";
+    writeFileSync(routesPath, JSON.stringify({routes: pinnedRoutes}));
+    assert.equal((await d.advance(job)).state, "review-ready", "build repo model matches");
+    reviewRoute.route.effort = "medium";
+    reviewRoute.sources.effort = "repo";
+    writeFileSync(routesPath, JSON.stringify({routes: pinnedRoutes}));
+    assert.equal((await d.advance(job)).state, "blocked", "repo effort mismatch");
+    reviewRoute.sources.model = "default";
+    reviewRoute.sources.effort = "default";
+    reviewRoute.route.model = "claude-opus-5-5";
+    writeFileSync(routesPath, JSON.stringify({routes: pinnedRoutes}));
+    assert.equal((await d.advance(job)).state, "review-ready", "default fields are not enforced");
+    reviewRoute.sources.model = "repo";
+    const fallback = {...reviewRoute.route, model: "claude-sonnet-5-5", effort: "high" as const};
+    reviewRoute.candidates = [{route: reviewRoute.route, billing: "subscription"}, {route: fallback, billing: "subscription"}];
+    writeFileSync(routesPath, JSON.stringify({routes: pinnedRoutes}));
+    appendEvents(routesPath, pinnedRoutes, "pick", [{role: "review", kind: "selected", candidate: 1, route: fallback}]);
+    assert.equal((await d.advance(job)).state, "review-ready", "selected fallback is enforced");
+    rmSync(join(jobDir, "route-events.jsonl"));
+    rmSync(routesPath);
     const releasePath = join(jobDir, "release.json");
     const release = JSON.parse(readFileSync(releasePath, "utf8"));
     writeFileSync(releasePath, JSON.stringify({ ...release, implementerRunId: runId }));
@@ -325,7 +361,7 @@ test("new job provisions one checkout, workspace and coordinator and resumes it"
       JSON.stringify(home)
     }, c=${
       JSON.stringify(checkout)
-    }; let result;\nif(n==='gh') { if(a[0]==='api') result={default_branch:'main'}; else {fs.mkdirSync(c,{recursive:true});fs.writeFileSync(h+'/branch','main');fs.appendFileSync(h+'/clones','x');result='';} }\nif(n==='git') { if(a[0]==='-C' && a[2]==='cat-file' && a[3]==='-t') result='commit'; else if(a[0]==='-C' && a[2]==='cat-file' && a[3]==='blob') result=JSON.stringify({schemaVersion:1,requiredChecks:['unit-tests'],models:{review:{model:'pi/sol',effort:'high'}}}); else if(a[0]==='-C' && a[2]==='ls-tree') result=a[5]==='.coffee-bean'?'040000 tree '+ 'd'.repeat(40)+'\\t.coffee-bean':'100644 blob '+ 'e'.repeat(40)+'\\t.coffee-bean/config.json'; else if(a[0]==='remote') result='https://github.com/owner/repo.git'; else if(a[0]==='branch') result=fs.readFileSync(h+'/branch','utf8'); else if(a[0]==='status') result=''; else if(a[0]==='switch') {fs.writeFileSync(h+'/branch',a[2]);result='';} else if(a[1]==='--show-toplevel') result=c; else result='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; }\nif(n==='paseo') { if(a[0]==='workspace'&&a[1]==='ls') result=fs.existsSync(h+'/malformed')?[null,{workspaceId:42,cwd:c,isolation:'local'}]:fs.existsSync(h+'/workspace')?[{workspaceId:'w',cwd:c,isolation:'local'}]:[]; else if(a[0]==='workspace'&&a[1]==='create') {fs.writeFileSync(h+'/workspace','x');result={workspaceId:'w'};} else if(a[0]==='run') {fs.appendFileSync(h+'/launches','x');fs.writeFileSync(h+'/model',a[a.indexOf('--model')+1]);result={agentId:'new-agent'};} else if(a[0]==='inspect') result={Cwd:c,Provider:'claude',Model:fs.readFileSync(h+'/model','utf8'),Thinking:'high',Mode:'auto'}; else if(a[0]==='logs') result={agentId:'new-agent',items:[]}; else throw Error(a); }\nconsole.log(typeof result==='string'?result:JSON.stringify(result));`;
+    }; let result;\nif(n==='gh') { if(a[0]==='api') result={default_branch:'main'}; else {fs.mkdirSync(c,{recursive:true});fs.writeFileSync(h+'/branch','main');fs.appendFileSync(h+'/clones','x');result='';} }\nif(n==='git') { if(a[0]==='-C' && a[2]==='cat-file' && a[3]==='-t') result='commit'; else if(a[0]==='-C' && a[2]==='cat-file' && a[3]==='blob') { if(a[4]==='e'.repeat(40)) result='schemaVersion: "0.1"\\nname: repo\\nrepositories: []\\nworkerDefaults: {model: auto}\\nx-coffee-bean: {requiredChecks: [unit-tests]}\\n'; else if(a[4]==='b'.repeat(40)) result=fs.existsSync(h+'/bad-effort')?'---\\nworkerRole: foreman\\nharness: {reasoningLevel: none}\\n---\\n':'---\\nworkerRole: foreman\\n---\\n'; else result='---\\nharness: {type: pi, model: pi/sol, reasoningLevel: high}\\n---\\n'; } else if(a[0]==='-C' && a[2]==='ls-tree') { fs.appendFileSync(h+'/repo-reads','x'); result=fs.existsSync(h+'/old-config') ? ['040000 tree '+ 'd'.repeat(40)+'\\t.coffee-bean','100644 blob '+ 'e'.repeat(40)+'\\t.coffee-bean/config.json'].join('\\0')+'\\0' : [['040000','tree','d','.coffee-bean'],['100644','blob','e','.coffee-bean/factory.yaml'],['040000','tree','f','.coffee-bean/workers'],['040000','tree','a','.coffee-bean/workers/coordinator-long'],['100644','blob','b','.coffee-bean/workers/coordinator-long/worker.md'],['040000','tree','c','.coffee-bean/workers/review'],['100644','blob','1','.coffee-bean/workers/review/worker.md']].map(x=>x[0]+' '+x[1]+' '+x[2].repeat(40)+'\\t'+x[3]).join('\\0')+'\\0'; } else if(a[0]==='remote') result='https://github.com/owner/repo.git'; else if(a[0]==='branch') result=fs.readFileSync(h+'/branch','utf8'); else if(a[0]==='status') result=''; else if(a[0]==='switch') {fs.writeFileSync(h+'/branch',a[2]);result='';} else if(a[1]==='--show-toplevel') result=c; else result='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; }\nif(n==='paseo') { if(a[0]==='workspace'&&a[1]==='ls') result=fs.existsSync(h+'/malformed')?[null,{workspaceId:42,cwd:c,isolation:'local'}]:fs.existsSync(h+'/workspace')?[{workspaceId:'w',cwd:c,isolation:'local'}]:[]; else if(a[0]==='workspace'&&a[1]==='create') {fs.writeFileSync(h+'/workspace','x');result={workspaceId:'w'};} else if(a[0]==='run') {fs.appendFileSync(h+'/launches','x');fs.writeFileSync(h+'/model',a[a.indexOf('--model')+1]);result={agentId:'new-agent'};} else if(a[0]==='inspect') result={Cwd:c,Provider:'claude',Model:fs.readFileSync(h+'/model','utf8'),Thinking:'high',Mode:'auto'}; else if(a[0]==='logs') result={agentId:'new-agent',items:[]}; else throw Error(a); }\nprocess.stdout.write(typeof result==='string'?result:JSON.stringify(result));`;
   for (const name of ["git", "gh", "paseo"]) {
     writeFileSync(join(bin, name), fake, { mode: 0o755 });
   }
@@ -366,7 +402,7 @@ test("new job provisions one checkout, workspace and coordinator and resumes it"
       "unit-tests",
       "confirmed-acceptance",
     ]);
-    assert.deepEqual(pin.models.review, { model: "pi/sol", effort: "high" });
+    assert.deepEqual(pin.models, {});
   } finally {
     Object.assign(process.env, saved);
     rmSync(dir, { recursive: true, force: true });

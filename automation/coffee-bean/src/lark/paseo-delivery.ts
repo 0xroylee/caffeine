@@ -331,45 +331,38 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           : yield* command("git", ["rev-parse", "refs/remotes/origin/" + base], checkout);
         const config = { repo, number, revision, base, baseline, branch };
         yield* once(join(dir, "job.json"), JSON.stringify(config) + "\n");
-        const { resolveConfigAsyncEffect } = yield* Effect.promise(
-          () => import("../intake-task/repo-config.ts"),
-        );
-        const settings = yield* resolveConfigAsyncEffect(checkout, baseline, {
-          requiredChecks: ["confirmed-acceptance"],
-        }).pipe(Effect.mapError((error) => failure(error.cause)));
         const settingsFile = join(dir, "settings.json");
-        yield* once(settingsFile, JSON.stringify(settings) + "\n");
         const requiredFile = join(dir, "required-checks.json");
-        if (existsSync(requiredFile)) {
-          const pinned = parse(requiredFile);
-          if (
-            pinned.baseline_commit !== baseline ||
-            JSON.stringify(pinned.required_checks) !== JSON.stringify(settings.required_checks) ||
-            (pinned.config_blob !== undefined && pinned.config_blob !== settings.config_blob)
-          ) {
-            return {
-              state: "blocked",
-              reason: "Pinned project checks differ from the baseline configuration.",
-            };
-          }
-          if (pinned.models === undefined && Object.keys(settings.models).length) {
-            return {
-              state: "blocked",
-              reason: "Pinned project role settings need reconciliation.",
-            };
-          }
-          if (
-            pinned.models !== undefined &&
-            JSON.stringify(pinned.models) !== JSON.stringify(settings.models)
-          ) {
-            return {
-              state: "blocked",
-              reason: "Pinned project role settings differ from the baseline configuration.",
-            };
-          }
-        } else {
-          yield* once(requiredFile, JSON.stringify(settings) + "\n");
+        let settings;
+        if (existsSync(settingsFile)) settings = parse(settingsFile);
+        else if (existsSync(requiredFile)) settings = parse(requiredFile);
+        else {
+          const { resolveConfigAsyncEffect } = yield* Effect.promise(
+            () => import("../intake-task/repo-config.ts"),
+          );
+          settings = yield* resolveConfigAsyncEffect(checkout, baseline, {
+            requiredChecks: ["confirmed-acceptance"],
+          }).pipe(Effect.mapError((error) => failure(error.cause)));
         }
+        if (settings.baseline_commit !== baseline) return { state: "blocked", reason: "Pinned project checks differ from the baseline configuration." };
+        if (!existsSync(settingsFile)) yield* once(settingsFile, JSON.stringify(settings) + "\n");
+        if (existsSync(requiredFile)) {
+          const required = parse(requiredFile);
+          if (
+            required.baseline_commit !== baseline ||
+            JSON.stringify(required.required_checks) !== JSON.stringify(settings.required_checks) ||
+            (required.config_blob !== undefined && required.config_blob !== settings.config_blob)
+          ) {
+            return { state: "blocked", reason: "Pinned project checks differ from the baseline configuration." };
+          }
+          if (required.models === undefined && Object.keys(settings.models ?? {}).length) {
+            return { state: "blocked", reason: "Pinned project role settings need reconciliation." };
+          }
+          if (required.models !== undefined && JSON.stringify(required.models) !== JSON.stringify(settings.models)) {
+            return { state: "blocked", reason: "Pinned project role settings differ from the baseline configuration." };
+          }
+
+        } else yield* once(requiredFile, JSON.stringify(settings) + "\n");
         const pinned = existsSync(claimFile) ? parse(claimFile) : undefined;
         // Replay old launch arguments when resuming a claim from before run-length routing.
         const confirmedLength = /(?:^|\n)Run length: (short|long)\s*$/.exec(job.accepted)?.[1];
@@ -378,7 +371,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
         const routesFile = join(dir, "routes.json");
         let routes;
         if (existsSync(routesFile)) routes = parse(routesFile).routes;
-        else if (pinned) routes = resolveRoutes({ repo: { models: settings.models } });
+        else if (pinned) routes = resolveRoutes({ repo: { models: settings.models ?? {} } });
         else {
           const { resolveRouteSnapshotEffect } = yield* Effect.promise(
             () => import("../intake-task/repo-config.ts"),
@@ -730,6 +723,11 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             runId,
           };
         }
+        const savedRoutes = existsSync(routesFile) ? parse(routesFile).routes : undefined;
+        const routeEvents = savedRoutes
+          ? (yield* Effect.promise(() => import("../routes/pick.ts"))).readEvents(routesFile, savedRoutes)
+          : undefined;
+        const { selection } = yield* Effect.promise(() => import("../routes/pick.ts"));
         for (const [id, role, namePattern] of [
           [release.reviewerRunId, "review", /(?:^|[\s/_-])review(?:er)?(?:[\s/_-]|$)/i],
           [
@@ -742,14 +740,20 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           const actor = response.agent ?? response;
           const title = actor.Name ?? actor.name ?? actor.title ?? "";
           const actualId = actor.Id ?? actor.id ?? actor.agentId;
-          const roleSettings = settings.models[role] ?? {};
+          const roleSettings = settings.models?.[role] ?? {};
+          const pinnedRole = savedRoutes?.[role];
+          const applicable = pinnedRole && routeEvents
+            ? selection(pinnedRole, role as "build" | "review", routeEvents)?.route
+            : pinnedRole?.route;
           if (
             actualId !== id ||
             resolve(actor.Cwd ?? actor.cwd ?? "") !== checkout ||
             (id !== runId && !namePattern.test(title)) ||
             (roleSettings.model && (actor.Model ?? actor.model) !== roleSettings.model) ||
             (roleSettings.effort &&
-              (actor.Thinking ?? actor.thinking ?? actor.thinkingOptionId) !== roleSettings.effort)
+              (actor.Thinking ?? actor.thinking ?? actor.thinkingOptionId) !== roleSettings.effort) ||
+            (pinnedRole?.sources?.model === "repo" && (!applicable || (actor.Model ?? actor.model) !== applicable.model)) ||
+            (pinnedRole?.sources?.effort === "repo" && (!applicable || (actor.Thinking ?? actor.thinking ?? actor.thinkingOptionId) !== applicable.effort))
           ) {
             return {
               state: "blocked",

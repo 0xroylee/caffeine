@@ -1,5 +1,5 @@
 {
   "stdout": "",
   "exitCode": 1,
-  "stderr": "Unknown field .coffee-bean/config.json.extra.\n"
+  "stderr": ".coffee-bean/factory.yaml: unknown field extra.\n"
 }

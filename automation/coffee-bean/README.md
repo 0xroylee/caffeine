@@ -67,7 +67,7 @@ Browse [pstack on GitHub](https://github.com/cursor/plugins/tree/main/pstack) fo
 
 ## Configure a product repo
 
-Commit an optional [`.coffee-bean/config.json`](skills/intake-task/references/repo-config.md) in the product repo to set required checks and role models or effort. Intake pins the effective settings at the confirmed baseline. Run the settings helper with Bun or Node.
+Commit an optional [`.coffee-bean/factory.yaml`](skills/intake-task/references/repo-config.md) in the product repo to set required checks and role models or effort. Intake pins the effective settings at the confirmed baseline. Run the settings helper with Bun or Node.
 
 ## Check a handoff
 

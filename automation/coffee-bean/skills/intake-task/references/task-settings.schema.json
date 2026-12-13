@@ -1,0 +1,530 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Coffee Bean task settings",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "requiredChecks"
+  ],
+  "properties": {
+    "requiredChecks": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^\\S(?:[\\s\\S]*\\S)?(?![\\s\\S])"
+      }
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "coordinator": {
+          "$ref": "#/$defs/role"
+        },
+        "plan": {
+          "$ref": "#/$defs/role"
+        },
+        "build": {
+          "$ref": "#/$defs/role"
+        },
+        "review": {
+          "$ref": "#/$defs/role"
+        }
+      }
+    },
+    "routes": {
+      "type": "object",
+      "properties": {
+        "coordinator-short": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "model": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "none"
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "fast": {
+              "type": "boolean"
+            }
+          },
+          "dependentRequired": {
+            "provider": [
+              "model"
+            ],
+            "model": [
+              "provider"
+            ]
+          }
+        },
+        "coordinator-long": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "model": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "none"
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "fast": {
+              "type": "boolean"
+            }
+          },
+          "dependentRequired": {
+            "provider": [
+              "model"
+            ],
+            "model": [
+              "provider"
+            ]
+          }
+        },
+        "plan": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "model": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "none"
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "fast": {
+              "type": "boolean"
+            },
+            "fallback": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "provider",
+                  "model"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "model": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "effort": {
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max",
+                      "none"
+                    ]
+                  },
+                  "mode": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "fast": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "effortDowngrade": {
+              "type": "boolean"
+            }
+          },
+          "dependentRequired": {
+            "provider": [
+              "model"
+            ],
+            "model": [
+              "provider"
+            ]
+          }
+        },
+        "plan-specialist": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "model": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "none"
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "fast": {
+              "type": "boolean"
+            },
+            "fallback": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "provider",
+                  "model"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "model": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "effort": {
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max",
+                      "none"
+                    ]
+                  },
+                  "mode": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "fast": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "effortDowngrade": {
+              "type": "boolean"
+            }
+          },
+          "dependentRequired": {
+            "provider": [
+              "model"
+            ],
+            "model": [
+              "provider"
+            ]
+          }
+        },
+        "build": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "model": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "none"
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "fast": {
+              "type": "boolean"
+            },
+            "fallback": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "provider",
+                  "model"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "model": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "effort": {
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max",
+                      "none"
+                    ]
+                  },
+                  "mode": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "fast": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "effortDowngrade": {
+              "type": "boolean"
+            }
+          },
+          "dependentRequired": {
+            "provider": [
+              "model"
+            ],
+            "model": [
+              "provider"
+            ]
+          }
+        },
+        "build-mechanical": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "model": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "none"
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "fast": {
+              "type": "boolean"
+            },
+            "fallback": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "provider",
+                  "model"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "model": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "effort": {
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max",
+                      "none"
+                    ]
+                  },
+                  "mode": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "fast": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "effortDowngrade": {
+              "type": "boolean"
+            }
+          },
+          "dependentRequired": {
+            "provider": [
+              "model"
+            ],
+            "model": [
+              "provider"
+            ]
+          }
+        },
+        "review": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "model": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "none"
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "pattern": "^\\S+$"
+            },
+            "fast": {
+              "type": "boolean"
+            },
+            "fallback": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "provider",
+                  "model"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "model": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "effort": {
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max",
+                      "none"
+                    ]
+                  },
+                  "mode": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                  },
+                  "fast": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "effortDowngrade": {
+              "type": "boolean"
+            }
+          },
+          "dependentRequired": {
+            "provider": [
+              "model"
+            ],
+            "model": [
+              "provider"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "role": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*(/[A-Za-z0-9][A-Za-z0-9_.:-]*)?$"
+        },
+        "effort": {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      }
+    }
+  }
+}

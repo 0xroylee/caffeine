@@ -1,5 +1,5 @@
 {
-  "stdout": "{\n  \"schemaVersion\": 1,\n  \"baseline_commit\": \"cee6579855e039425145209e6944c41248a3244f\",\n  \"config_blob\": \"6ea7ee913e090d58220e8893c11ea7c23cfbce2a\",\n  \"required_checks\": [\n    \"unit\",\n    \"docs\"\n  ],\n  \"models\": {\n    \"build\": {\n      \"model\": \"fixture\",\n      \"effort\": \"high\"\n    }\n  }\n}\n",
+  "stdout": "{\n  \"schemaVersion\": 2,\n  \"baseline_commit\": \"adce1e9ad492b71c507f4387d6eb17fa8cd081ab\",\n  \"settings_tree\": \"b4cbdf9e164ad80c11267f3e0ac1ab3d767ba67e\",\n  \"required_checks\": [\n    \"unit\",\n    \"docs\"\n  ],\n  \"models\": {\n    \"build\": {\n      \"effort\": \"high\"\n    }\n  }\n}\n",
   "exitCode": 0,
   "stderr": ""
 }
