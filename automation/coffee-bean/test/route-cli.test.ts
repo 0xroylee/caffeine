@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { resolveRoutes } from "../src/routes/resolve.ts";
+import { billingFor, resolveRoutes } from "../src/routes/resolve.ts";
 import { checkRoutes } from "../src/routes/catalog.ts";
 const cli = resolve(import.meta.dir, "../skills/intake-task/scripts/routes.mjs");
 test("CLI layers, pins, and validates routes", () => {
@@ -228,21 +228,41 @@ test("catalog identifies missing providers and unsupported effort through the ad
   assert.equal(result.build, "effort-unsupported");
   assert.equal(result.review, "provider-unavailable");
 });
-test("review Astra alternative retains xhigh", () => {
+test("Astra alternatives use subscription routes and preserve explicit speed and effort", () => {
   const defaults = JSON.parse(
     readFileSync(
       resolve(import.meta.dir, "../skills/intake-task/references/routes.default.json"),
       "utf8",
     ),
   );
-  assert.deepEqual(defaults.roles.review.alternatives[1].effort, "xhigh");
-  assert.equal(defaults.roles.review.alternatives[1].route, undefined);
-  const route = resolveRoutes({
-    repo: { routes: { review: { provider: "pi", model: "openai-codex/gpt-6.2-astra" } } },
-    brief: { routes: { review: { effort: "xhigh" } } },
-  }).review.route;
-  assert.equal(route.model, "openai-codex/gpt-6.2-astra");
-  assert.equal(route.effort, "xhigh");
+  const planner = defaults.roles["plan-specialist"].alternatives[0].route;
+  const [review, complex] = defaults.roles.review.alternatives;
+  const debug = defaults.roles.build.alternatives.find(
+    (entry: { route: { provider: string } }) => entry.route.provider === "codex",
+  )?.route;
+  const pi = { provider: "pi", model: "openai-codex/gpt-6.3-astra", effort: "high" } as const;
+  assert.deepEqual(planner, pi);
+  assert.deepEqual(review.route, pi);
+  assert.equal(complex.effort, "xhigh");
+  assert.equal(complex.route, undefined);
+  assert.deepEqual(debug, {
+    provider: "codex",
+    model: "gpt-6.3-astra",
+    effort: "high" as const,
+    mode: "auto-review",
+    fast: false,
+  });
+  const routes = resolveRoutes({
+    repo: { routes: { review: review.route } },
+    brief: {
+      routes: { "plan-specialist": planner, build: debug, review: { effort: complex.effort } },
+    },
+  });
+  assert.deepEqual(routes["plan-specialist"].route, pi);
+  assert.deepEqual(routes.review.route, { ...pi, effort: "xhigh" });
+  assert.deepEqual(routes.build.route, debug);
+  assert.equal(billingFor(routes.review.route), "subscription");
+  assert.equal(billingFor(routes.build.route), "subscription");
 });
 
 test("dispatch pins host coordinator effort across host changes", () => {

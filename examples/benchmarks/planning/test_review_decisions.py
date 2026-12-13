@@ -1,11 +1,31 @@
 import json
 import unittest
 
-from review_diffs import parse_decision
+from review_diffs import manifest_for, parse_decision, review_verdict
 from worked_example_delivery import control_score
 
 
 class ReviewDecisionTest(unittest.TestCase):
+    def test_final_verdict_with_markdown_emphasis(self):
+        for verdict in ["PASS", "NEEDS_CHANGES"]:
+            for line in [verdict, "VERDICT: " + verdict, f"**VERDICT: {verdict}**"]:
+                self.assertEqual(review_verdict("Checks: PASS\n" + line + "\n"), verdict)
+        self.assertNotEqual(review_verdict("**VERDICT: PASS**\nActually blocked"), "PASS")
+        self.assertNotEqual(review_verdict("**VERDICT: PASS or NEEDS_CHANGES**"), "PASS")
+
+    def test_model_comparison_rotates_each_fixture_and_preserves_guide_order(self):
+        cases = [("docs", False), ("cli", True), ("docs", True), ("cli", False)]
+        models = ["sol", "astra-old", "astra-new"]
+        runs = manifest_for(models, cases, True)
+        self.assertEqual(len({r["id"] for r in runs}), 36)
+        for case in cases:
+            arms = [r["arm"] for r in runs if (r["project"], r["defective"]) == case]
+            for position in range(3):
+                self.assertCountEqual(arms[position::3], models)
+        guides = manifest_for(["baseline", "candidate"], cases[:1], False)
+        self.assertEqual([r["arm"] for r in guides],
+                         ["baseline", "candidate", "candidate", "baseline", "baseline", "candidate"])
+
     def test_control_grades_the_decision_and_predicted_effect(self):
         observed = {"status": "rejected", "saved": {"A": 2, "B": 9}}
         plan = dict(inventory_action="request_feed_type", parser_action="proceed",

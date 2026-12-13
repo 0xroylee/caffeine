@@ -10,6 +10,14 @@ The optional host file is `$XDG_CONFIG_HOME/coffee-bean/routes.json`, or `~/.con
 
 The host, repository and task layers do not set `grill`. The Lark grill uses its configured model, or the default grill route when no model is configured.
 
+## Select an alternative before pinning
+
+For a new task, copy the selected `route` from the [role alternatives](routes.default.json) into [task settings](repo-config.md) under `routes.<role>`. Alternatives are choices for the brief. Only `fallback` entries participate in automatic recovery.
+
+Use Pi Astra for a selected Pi specialist planner or a review of consequential trade-offs. Use `high` normally and `xhigh` for unusually complex work. Check that Paseo lists `openai-codex/gpt-6.3-astra` (Pi 1.10.0 added support). Routine review stays on Sol.
+
+Use the Codex Astra build alternative only when the requester explicitly selects it for difficult debugging. Copy `fast: false` too, since changing the model within Codex inherits the usual builder's Fast setting. Keep the independent reviewer separate.
+
 Run `bean route ls --json` to inspect effective routes, or add `--check` to query local Paseo. Supply `--repo`, `--base`, and `--task` as needed. Pin the confirmed table with `routes.mjs pin --repo "$product_repo" --base "$baseline_sha" --task "$task_settings" --out "$run_dir/routes.json"`. Resume with `bean route ls --pin "$run_dir/routes.json" --check --json`. A different pin at the same path fails.
 
 ## Verify a launched route

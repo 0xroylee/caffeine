@@ -57,10 +57,10 @@ def claude(prompt, folder, permission_mode="plan"):
     return (folder / "plan.md").read_text().strip()
 
 
-def codex(prompt, folder):
+def codex(prompt, folder, model=CODEX_MODEL):
     folder.mkdir()
     (folder / "prompt.txt").write_text(prompt)
-    command = ["pi", "-p", "--mode", "json", "--provider", "openai-codex", "--model", CODEX_MODEL,
+    command = ["pi", "-p", "--mode", "json", "--provider", "openai-codex", "--model", model,
                "--thinking", "high", "--no-session", "--no-tools", "--no-mcp", "--no-extensions",
                "--no-context-files", "--no-skills", "--no-prompt-templates", "--offline"]
     with (folder / "response.jsonl").open("w") as out, (folder / "stderr.txt").open("w") as err:
@@ -74,7 +74,7 @@ def codex(prompt, folder):
     if len(messages) != 1:
         raise ValueError("Expected one assistant response from the tool-free Codex audit")
     message = messages[0]
-    if (message["model"] != CODEX_MODEL or message["provider"] != "openai-codex"
+    if (message["model"] != model or message["provider"] != "openai-codex"
             or message["thinkingLevel"] != "high" or message["stopReason"] != "stop"):
         raise ValueError("Incomplete audit or unexpected model/provider. See response.jsonl.")
     result = "\n".join(part["text"] for part in message["content"] if part["type"] == "text").strip()

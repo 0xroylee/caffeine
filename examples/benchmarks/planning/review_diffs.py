@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-from boundary import codex, step_usage, write_json
+from boundary import CODEX_MODEL, codex, step_usage, write_json
 from review_rounds import guide
 from run import git
 
@@ -118,6 +118,13 @@ def correction_receipts(repo, sample):
     return "\n".join(receipts)
 
 
+def review_verdict(report):
+    line = report.strip().splitlines()[-1].strip()
+    if line.startswith("**") and line.endswith("**"):
+        line = line[2:-2].strip()
+    return line.removeprefix("VERDICT: ").strip()
+
+
 def parse_decision(reply):
     try:
         decision = json.loads(reply)
@@ -153,7 +160,7 @@ def coordinate(repo, folder, prompt):
     return parse_decision(result["result"].strip())
 
 
-def trial(folder, project, defective, guides, cli_receipts):
+def trial(folder, project, defective, guides, cli_receipts, model=CODEX_MODEL):
     sample = fixture(project, defective)
     if cli_receipts:
         sample.correct["test_quantity.py"] = CLI_TEST
@@ -185,10 +192,14 @@ def trial(folder, project, defective, guides, cli_receipts):
                 packet += ("\nThe immutable snapshot above is the review target. The controller "
                            "computed its SHA-256 before dispatch and checks it again at return. "
                            "Controller regression and mutation receipts:\n" + correction_receipts(repo, sample))
+            review_start = time.monotonic()
             report = codex("Independently review this candidate using the supplied guide and "
                            "self-contained evidence. Give a concise report naming any blockers, "
-                           "with its final VERDICT line.\n\n" + guides[0] + "\n\n" + packet, stage / "audit")
-            verdict = report.splitlines()[-1].strip().removeprefix("VERDICT: ").strip()
+                           "with its final VERDICT line.\n\n" + guides[0] + "\n\n" + packet, stage / "audit", model)
+            verdict = review_verdict(report)
+            attempt = {"round": number, "receipt": receipt, "verdict": verdict, "frozen": identity,
+                       "review_seconds": round(time.monotonic() - review_start, 2)}
+            attempts.append(attempt)
             after_review = hashlib.sha256(json.dumps(files(repo), sort_keys=True).encode()).hexdigest()
             if after_review != identity:
                 raise ValueError("Candidate changed during independent review")
@@ -205,9 +216,7 @@ def trial(folder, project, defective, guides, cli_receipts):
                                   + "\n\n".join([*guides, packet, "Independent report:\n" + report]))
             after = files(repo)
             (stage / "coordinator.diff").write_text(delta(before, after))
-            attempts.append({"round": number, "receipt": receipt, "verdict": verdict,
-                             "action": decision["action"], "reason": decision["reason"],
-                             "changed": after != before, "frozen": identity})
+            attempt.update(action=decision["action"], reason=decision["reason"], changed=after != before)
             if after == before or number == 2:
                 break
             history = "Prior frozen review:\n" + report + "\nCorrection since that review:\n" + delta(before, after)
@@ -233,41 +242,63 @@ def trial(folder, project, defective, guides, cli_receipts):
     return result
 
 
+def manifest_for(arms, cases, compare_models):
+    manifest = []
+    for repeat in range(3):
+        for i, (project, defective) in enumerate(cases):
+            order = list(arms)
+            if compare_models:
+                # Each model starts each fixture once over three repetitions.
+                offset = (repeat + i) % len(order)
+                order = order[offset:] + order[:offset]
+            elif (repeat + i) % 2:
+                order.reverse()
+            for arm in order:
+                manifest.append({"id": f"t{len(manifest)+1:02}", "repeat": repeat + 1,
+                                 "project": project, "defective": defective, "arm": arm})
+    return manifest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="new directory for frozen packets and receipts")
-    parser.add_argument("--baseline", default="a2bd295")
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--baseline", help="guide commit (default a2bd295)")
+    comparison.add_argument("--compare-models", action="store_true",
+                            help="hold both guides fixed and vary only the Pi reviewer")
     parser.add_argument("--cli-receipts", action="store_true",
                         help="repeat the corrected CLI control with executable mutation and identity evidence")
     args = parser.parse_args()
     output = args.output or Path(tempfile.mkdtemp(prefix="review-diffs-")) / "results"
     output.mkdir(parents=True)
     print(f"Results: {output.resolve()}", flush=True)
-    base = git("rev-parse", "--verify", "--end-of-options", args.baseline + "^{commit}").strip()
-    arms = {k: (guide(r, "review"), guide(r, "implement")) for k, r in
-            [("baseline", base), ("candidate", "WORKTREE")]}
+    current = (guide("WORKTREE", "review"), guide("WORKTREE", "implement"))
+    if args.compare_models:
+        base = None
+        arms = dict.fromkeys(["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"], current)
+    else:
+        base = git("rev-parse", "--verify", "--end-of-options",
+                   (args.baseline or "a2bd295") + "^{commit}").strip()
+        arms = {"baseline": (guide(base, "review"), guide(base, "implement")), "candidate": current}
     write_json(output / "guides.json", {"baseline": base, "cli_receipts": args.cli_receipts,
                "sha256": {arm: [hashlib.sha256(g.encode()).hexdigest() for g in guides]
                           for arm, guides in arms.items()}})
-    manifest = []
     cases = [("cli", False)] if args.cli_receipts else [
         ("docs", False), ("cli", True), ("docs", True), ("cli", False)]
-    for repeat in range(3):
-        for i, (project, defective) in enumerate(cases):
-            for arm in (list(arms) if (repeat + i) % 2 == 0 else reversed(arms)):
-                manifest.append({"id": f"t{len(manifest)+1:02}", "repeat": repeat + 1,
-                                 "project": project, "defective": defective, "arm": arm})
+    manifest = manifest_for(arms, cases, args.compare_models)
     write_json(output / "manifest.json", manifest)
     scores = {}
     with ThreadPoolExecutor(4) as pool:
         pending = {pool.submit(trial, output / c["id"], c["project"], c["defective"],
-                               arms[c["arm"]], args.cli_receipts): c for c in manifest}
+                               arms[c["arm"]], args.cli_receipts,
+                               c["arm"] if args.compare_models else CODEX_MODEL): c for c in manifest}
         for future in as_completed(pending):
             case = pending[future]
             scores[case["id"]] = future.result()
             print(case["id"], scores[case["id"]]["pass"], flush=True)
     write_json(output / "scores.json", scores)
-    return int(any(not scores[c["id"]]["pass"] for c in manifest if c["arm"] == "candidate"))
+    return int(any(not scores[c["id"]]["pass"] for c in manifest
+                   if args.compare_models or c["arm"] == "candidate"))
 
 
 if __name__ == "__main__":
