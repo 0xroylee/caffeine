@@ -25,7 +25,7 @@ export function assignmentMessage(item: ActivityItem) {
     item?.type === "tool_call" &&
     item.name === "agent_message" &&
     item.status === "completed" &&
-    item.error == null &&
+    item.error === null &&
     item.agentMessage?.event === "message"
   ) {
     return { text: item.agentMessage.text, messageId: item.callId };

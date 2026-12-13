@@ -203,7 +203,7 @@ test('agent-scoped delivery recovers one completed Paseo message without resendi
   const record = (...items: unknown[]) => writeFileSync(path, items.map(x => JSON.stringify(x)).join('\n') + '\n');
   for (const items of [
     [agent, user], [agent, {...agent, callId: 'paseo-agent-message:other'}],
-    [{...agent, status: 'running'}], [{...agent, error: 'failed'}],
+    [{...agent, status: 'running'}], [{...agent, error: 'failed'}], [{...agent, error: undefined}],
     [{...agent, callId: ''}], [{...agent, name: 'other'}],
     [{...agent, agentMessage: {...agent.agentMessage, event: 'other'}}],
     [{...agent, agentMessage: {...agent.agentMessage, text: user.text.slice(0, -1)}}],
