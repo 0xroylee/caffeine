@@ -3,10 +3,35 @@ import { readFileSync } from "node:fs";
 import { Data, Effect } from "effect";
 
 type Receipt = { runId: string; sha256: string; messageId: string };
+type ActivityItem = {
+  type?: string;
+  text?: string;
+  messageId?: string;
+  name?: string;
+  status?: string;
+  error?: unknown;
+  callId?: string;
+  agentMessage?: { event?: string; text?: string };
+};
 type Activity = {
   agentId?: string;
-  items?: Array<{ type?: string; text?: string; messageId?: string }>;
+  items?: ActivityItem[];
 };
+
+// Paseo records sends from another agent as completed calls on the receiving agent.
+export function assignmentMessage(item: ActivityItem) {
+  if (item?.type === "user_message") return item;
+  if (
+    item?.type === "tool_call" &&
+    item.name === "agent_message" &&
+    item.status === "completed" &&
+    item.error == null &&
+    item.agentMessage?.event === "message"
+  ) {
+    return { text: item.agentMessage.text, messageId: item.callId };
+  }
+}
+
 export interface InitialDeliveryOptions {
   mode: "send" | "resume" | "check";
   runId: string;
@@ -126,11 +151,8 @@ export function initialDeliveryProgram(config: DeliveryConfig, ops: DeliveryOps)
         );
       if (log?.agentId !== runId || !Array.isArray(log.items))
         return yield* Effect.fail(new DeliveryPending({ reason: "unverified-activity" }));
-      const matches = log.items.filter(
-        (event) =>
-          event?.type === "user_message" &&
-          typeof event.text === "string" &&
-          event.text.startsWith(header + "\n"),
+      const matches = log.items.map(assignmentMessage).filter(
+        (message) => typeof message?.text === "string" && message.text.startsWith(header + "\n"),
       );
       if (matches.length > 1)
         return yield* Effect.fail(new DeliveryPending({ reason: "ambiguous-activity" }));

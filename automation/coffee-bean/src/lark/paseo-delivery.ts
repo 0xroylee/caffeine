@@ -17,6 +17,7 @@ import {
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { checkAcceptance } from "../intake-task/open-reviewed-pr.ts";
+import { assignmentMessage } from "../intake-task/initial-delivery.ts";
 
 const root = packageRoot(import.meta.url);
 const skill = resolve(root, "../../skills/run-paseo-workflow/SKILL.md");
@@ -650,11 +651,12 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           if (status === "idle") {
             const log = yield* json("paseo", ["logs", runId, "--tail", "100", "--json"]);
             const items = log.items ?? [];
-            const index = items.findIndex(
-              (x: any) =>
-                x.type === "user_message" &&
-                x.text?.startsWith("Coffee Bean initial assignment " + handoff.token + "\n"),
-            );
+            const index = items.findIndex((item: any) => {
+              const message = assignmentMessage(item);
+              return message?.messageId === handoff.messageId &&
+                typeof message?.text === "string" &&
+                message.text.startsWith("Coffee Bean initial assignment " + handoff.token + "\n");
+            });
             if (
               index >= 0 &&
               items

@@ -40,7 +40,7 @@ Bun also runs this command. Older claims made before phase 2 without a route pin
 
 After verifying READY, model, effort and workspace, repeat the same dispatch command with `--verified-run "$run_id" --assignment "$packet_file"`. Only the first caller to pin the packet can send it. Keep the controller state private. It now contains the exact assignment text.
 
-- **`received` (exit 0)** means the recorded coordinator's activity contains the exact assignment as one user message. Save the returned message ID. Track completion through the coordinator's stage reports.
+- **`received` (exit 0)** means the recorded coordinator's activity contains one exact assignment. Save the returned `messageId`. For a user message it identifies the message. For a completed Paseo agent message it holds the call ID. Track completion through the coordinator's stage reports.
 - **`pending` (exit 2)** means activity is unavailable, ambiguous or does not yet show the exact packet. Retry the original dispatch command or append `--check-delivery` for an explicit read-only check. Both reuse the pinned packet. A previously confirmed message ID remains available after activity rotates out of the last 100 events.
 - **Error (exit 1)** includes a changed assignment or a mismatched run ID. Reconcile the recorded run. A legacy handoff may already have sent its assignment manually. Inspect that coordinator's recorded activity before taking further action.
 

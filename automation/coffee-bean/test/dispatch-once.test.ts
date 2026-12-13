@@ -189,6 +189,39 @@ test('a lost send receipt recovers the exact user message and pins it for later 
   assert.equal(readFileSync(join(f.dir, 'activity-read'), 'utf8').trim(), f.runId);
 });
 
+test('agent-scoped delivery recovers one completed Paseo message without resending', async t => {
+  const f = await established(t);
+  const first = await f.start('lost-hidden', [...f.send, '--wait-ms', '0']).done;
+  assert.equal(first.code, 2);
+  const path = join(f.dir, f.runId + '.messages');
+  const user = JSON.parse(readFileSync(path, 'utf8'));
+  const agent = {
+    type: 'tool_call', name: 'agent_message', status: 'completed', error: null,
+    callId: 'paseo-agent-message:' + user.messageId,
+    agentMessage: {event: 'message', sender: {id: 'invoker'}, text: user.text},
+  };
+  const record = (...items: unknown[]) => writeFileSync(path, items.map(x => JSON.stringify(x)).join('\n') + '\n');
+  for (const items of [
+    [agent, user], [agent, {...agent, callId: 'paseo-agent-message:other'}],
+    [{...agent, status: 'running'}], [{...agent, error: 'failed'}],
+    [{...agent, callId: ''}], [{...agent, name: 'other'}],
+    [{...agent, agentMessage: {...agent.agentMessage, event: 'other'}}],
+    [{...agent, agentMessage: {...agent.agentMessage, text: user.text.slice(0, -1)}}],
+    [{...agent, agentMessage: undefined, detail: {text: user.text}}],
+  ]) {
+    record(...items);
+    const check = await f.start('normal', f.check).done;
+    assert.equal(check.code, 2);
+    assert.equal(JSON.parse(check.stdout).delivery, 'pending');
+  }
+  record({...agent, agentMessage: {...agent.agentMessage, text: 'preflight'}}, agent);
+  const receipt = result(await f.start('normal', f.check).done);
+  assert.equal(receipt.delivery, 'received');
+  assert.equal(receipt.messageId, agent.callId);
+  assert.deepEqual(result(await f.start('unavailable', f.send).done), receipt);
+  assert.deepEqual(f.sends(), [f.runId]);
+});
+
 test('concurrent verified sends queue one packet and return the same message ID', async t => {
   const f = await established(t);
   const results = await Promise.all([f.start('hold-send', f.send).done, f.start('hold-send', f.send).done]);

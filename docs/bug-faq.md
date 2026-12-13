@@ -1,5 +1,11 @@
 # Bug FAQ
 
+## Why did a running coordinator still show `message-not-observed`?
+
+On Paseo 0.21.1, a managed handoff from another agent reached the coordinator once, but `--check-delivery` returned `pending` and exit 2. The [receipt matcher](../automation/coffee-bean/src/intake-task/initial-delivery.ts) only recognized user messages. Paseo recorded the assignment as a completed `agent_message` tool call with the packet in `agentMessage.text`.
+
+Run the original dispatch command with `--check-delivery` against the same state. The fixed helper recovered the exact packet from the archived run and returned its call ID as `messageId` without resending. The [dispatch regression](../automation/coffee-bean/test/dispatch-once.test.ts) checks that mixed duplicates, missing IDs, altered text and incomplete calls stay pending.
+
 ## Why did a correct review fail the frozen diff benchmark?
 
 In the [reviewer comparison](../examples/benchmarks/planning/README.md#compare-pi-reviewers), trial `t07` caught the wrong Linux link and passed the corrected file. The runner compared `**VERDICT: NEEDS_CHANGES**` literally with `NEEDS_CHANGES`. The [scorer](../examples/benchmarks/planning/review_diffs.py) now removes bold formatting around the final line before reading its label. The [regression test](../examples/benchmarks/planning/test_review_decisions.py) checks both verdicts and rejects a PASS followed by a qualification.
