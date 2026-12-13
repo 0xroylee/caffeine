@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -49,7 +50,7 @@ function fixture({input = task, commit = sha, remoteTree = tree, loseReceipt, pr
     return pull;
   }
   const stateDir = mkdtempSync(join(testStateRoot, 'claim-'));
-  return {api, records, creates, pull, stateDir, open: (input = task) => openReviewedPr(input, api, {stateDir})};
+  return {api, records, creates, pull, stateDir, open: (input: typeof task & {reviewBytes?: Uint8Array} = task) => openReviewedPr(input, api, {stateDir, reviewStateDir: join(testStateRoot, "coffee-bean", "reviews")})};
 }
 
 test('publishes the passed tree once and resumes at the same URL after a lost response', () => {
@@ -164,10 +165,68 @@ test('lost create stays claimed across retries until the PR becomes visible', t 
     if (payload) { api(endpoint, payload); throw new Error('response lost'); }
     return api(endpoint, payload);
   };
-  assert.throws(() => openReviewedPr(task, delayed, {stateDir}), /publication is pending.*uncertain create/i);
-  assert.throws(() => openReviewedPr(task, delayed, {stateDir}), /prior attempt may have created/i);
+  assert.throws(() => openReviewedPr(task, delayed, {stateDir, reviewStateDir: join(testStateRoot, "coffee-bean", "reviews")}), /publication is pending.*uncertain create/i);
+  assert.throws(() => openReviewedPr(task, delayed, {stateDir, reviewStateDir: join(testStateRoot, "coffee-bean", "reviews")}), /prior attempt may have created/i);
   assert.equal(creates.length, 1);
   visible = true;
-  assert.equal(openReviewedPr(task, delayed, {stateDir}), url);
+  assert.equal(openReviewedPr(task, delayed, {stateDir, reviewStateDir: join(testStateRoot, "coffee-bean", "reviews")}), url);
   assert.equal(creates.length, 1);
+});
+
+
+test('copies the verified report bytes and metadata, and retries keep one copy', () => {
+  const f = fixture();
+  const reviewBytes = Buffer.concat([Buffer.from([0xff, 0x0a]), Buffer.from(task.review)]);
+  assert.equal(f.open({...task, reviewBytes}), url);
+  assert.equal(f.open({...task, reviewBytes}), url);
+  const dir = join(testStateRoot, 'coffee-bean', 'reviews', 'demo', 'product', 'pr-17');
+  assert.deepEqual(readFileSync(join(dir, 'review.md')), reviewBytes);
+  assert.deepEqual(readdirSync(dir).sort(), ['meta.json', 'review.md']);
+  const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'));
+  assert.equal(meta.headSha, sha);
+  assert.equal(meta.tree, tree);
+  assert.equal(meta.pr, 17);
+  assert.equal(meta.repo, 'demo/product');
+  assert.equal(meta.sha256, createHash('sha256').update(reviewBytes).digest('hex'));
+  assert.ok(!Number.isNaN(Date.parse(meta.savedAt)));
+  const nextSha = 'c'.repeat(40), nextTask = {...task, sha: nextSha, review: `New review\nReviewed-tree: ${tree}\nVERDICT: PASS\n`};
+  const next = fixture({input: nextTask, commit: nextSha, prSha: nextSha});
+  assert.equal(next.open(nextTask), url);
+  assert.equal(readFileSync(join(dir, 'review.md'), 'utf8'), nextTask.review);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8')).headSha, nextSha);
+  assert.deepEqual(readdirSync(dir).sort(), ['meta.json', 'review.md']);
+});
+
+test('does not copy before successful verification and warns if copy cannot be saved', () => {
+  const f = fixture({prState: 'closed'});
+  f.records.push(f.pull);
+  const state = join(testStateRoot, 'verify-failure');
+  assert.throws(() => openReviewedPr(task, f.api, {stateDir: f.stateDir, reviewStateDir: state}));
+  assert.equal(existsSync(state), false);
+  const bad = join(testStateRoot, 'not-a-directory');
+  writeFileSync(bad, 'file');
+  const ok = fixture();
+  const warnings: string[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => warnings.push(args.join(' '));
+  try {
+    assert.equal(openReviewedPr(task, ok.api, {stateDir: ok.stateDir, reviewStateDir: bad}), url);
+    assert.match(warnings.join(' '), /could not save review report/);
+  } finally { console.error = original; }
+});
+
+test('non-pass, head mismatch, closed and pending publication leave no review copy', () => {
+  for (const kind of ['verdict', 'head', 'closed', 'pending']) {
+    const f = fixture(kind === 'head' ? {commit: 'c'.repeat(40)} : kind === 'closed' ? {prState: 'closed'} : {});
+    if (kind === 'closed') f.records.push(f.pull);
+    const dir = join(testStateRoot, `no-copy-${kind}`);
+    const input = kind === 'verdict' ? {...task, review: task.review.replace('PASS', 'NEEDS_CHANGES')} : task;
+    const api = kind === 'pending' ? (endpoint: string, payload?: Record<string, string | boolean>) => {
+      if (endpoint.includes('?')) return [];
+      if (payload) throw new Error('lost response');
+      return f.api(endpoint);
+    } : f.api;
+    assert.throws(() => openReviewedPr(input, api, {stateDir: f.stateDir, reviewStateDir: dir}));
+    assert.equal(existsSync(dir), false);
+  }
 });

@@ -108,6 +108,7 @@ export function execute(
     delete env.LARK_APP_ID;
     delete env.LARK_APP_SECRET;
     delete env.COFFEE_LARK_CHAT_ID;
+    env.XDG_STATE_HOME = join(dir, "host-state");
     env.COFFEE_LARK_STATE = join(dir, "lark-state");
     delete env.COFFEE_DELIVERY_STATE;
     let args = scenario.args;
@@ -464,6 +465,10 @@ export function execute(
         scenario.id === "dispatch-timeout" ? 40000 : 10000,
     });
     if (result.error) throw result.error;
+    if (["publish-existing", "publish-create", "publish-fork"].includes(scenario.id) && result.status === 0 &&
+        !existsSync(join(dir, "host-state/coffee-bean/reviews/demo/product/pr-17/review.md"))) {
+      throw new Error("Verified review copy did not stay in the temporary state directory");
+    }
     if (scenario.setup === "dispatch" && result.status === 0 && scenario.id !== "dispatch-concurrent") {
       const response = JSON.parse(result.stdout) as { runId: string; sha256?: string };
       if (response.sha256) {

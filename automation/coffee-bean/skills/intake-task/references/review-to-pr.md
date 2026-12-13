@@ -66,3 +66,5 @@ The helper rechecks acceptance before contacting GitHub, verifies the remote com
 If the target repo has a review bot that reviews each new head of a ready PR automatically, that automatic run is the PR's review. A permission to post a review request (for example `/osu review`) does not instruct you to post one. In `osu-xyz/interface`, the standing grant is one `/osu review` comment per head, for an `incomplete` retry only. A comment after that head’s allowance is spent requires the user’s recorded words. A request posted beside the automatic run reviews the same head twice.
 
 When the request or base repo calls for module or feature labels, run `label-pr-by-area` against the verified PR and reviewed head. Report its label result alongside the URL. If labeling is pending, retry on the existing PR.
+
+After verifying the PR, the helper copies the accepted review to `$XDG_STATE_HOME/coffee-bean/reviews/<owner>/<repo>/pr-<number>/review.md` (defaulting to `~/.local/state`), with the reviewed tree and head in `meta.json`. A failed copy only emits a warning; publication retains its result.

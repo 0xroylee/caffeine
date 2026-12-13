@@ -2,7 +2,7 @@ import { exec } from "../shared/process.ts";
 import { Data, Effect } from "effect";
 import { runLegacy } from "./compat.ts";
 import { claimPublicationSync } from "../shared/files.ts";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -29,8 +29,10 @@ type PublicationInput = GateInput & {
   title: string;
   body: string;
   draft?: boolean | undefined;
+  reviewBytes?: Uint8Array | undefined;
 };
 type Pull = {
+  number?: number;
   state: string;
   html_url: string;
   body: string | null;
@@ -155,6 +157,7 @@ export function openReviewedPrEffect(
     sha,
     tree,
     review,
+    reviewBytes,
     required,
     receipts,
     title,
@@ -164,7 +167,8 @@ export function openReviewedPrEffect(
   api?: Api,
   {
     stateDir = join(homedir(), ".local", "state", "coffee-bean", "pr-publication"),
-  }: { stateDir?: string } = {},
+    reviewStateDir = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "coffee-bean", "reviews"),
+  }: { stateDir?: string; reviewStateDir?: string } = {},
 ) {
   return Effect.gen(function* () {
     const repoName = /^[\w.-]+\/[\w.-]+$/;
@@ -347,6 +351,22 @@ export function openReviewedPrEffect(
         ),
       );
     }
+    try {
+      const number = pr.number ?? Number(pr.html_url.match(/\/pull\/(\d+)\/?$/)?.[1]);
+      if (!Number.isSafeInteger(number) || number <= 0) throw new Error("verified PR number unavailable");
+      const dir = join(reviewStateDir, ...repo.split("/"), `pr-${number}`);
+      const bytes = reviewBytes ?? Buffer.from(review ?? "", "utf8");
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const atomic = (name: string, data: Uint8Array | string) => {
+        const temp = join(dir, `.${name}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`);
+        writeFileSync(temp, data);
+        renameSync(temp, join(dir, name));
+      };
+      atomic("review.md", bytes);
+      atomic("meta.json", JSON.stringify({ repo, pr: number, headSha: sha, tree, savedAt: new Date().toISOString(), sha256: createHash("sha256").update(bytes).digest("hex") }) + "\n");
+    } catch (error) {
+      console.error(`Warning: could not save review report: ${String((error as Error).message).replace(/[\r\n]+/g, " ")}`);
+    }
     return pr.html_url;
   });
 }
@@ -354,7 +374,7 @@ export function openReviewedPrEffect(
 export function openReviewedPr(
   input: PublicationInput,
   api?: Api,
-  options?: { stateDir?: string },
+  options?: { stateDir?: string; reviewStateDir?: string },
 ) {
   return runLegacy(openReviewedPrEffect(input, api, options));
 }
