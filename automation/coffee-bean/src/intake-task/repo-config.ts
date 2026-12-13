@@ -88,7 +88,7 @@ function gitEnv() {
 }
 function git(repo: string, ...args: string[]) {
   if (args[0] === "cat-file" && args[1] === "blob") return Effect.try({
-    try: () => new TextDecoder("utf-8", { fatal: true }).decode(execFileSync("git", ["-C", repo, ...args], { env: gitEnv() })),
+    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(execFileSync("git", ["-C", repo, ...args], { env: gitEnv() })),
     catch: io,
   });
   return exec("git", ["-C", repo, ...args], { env: gitEnv() }).pipe(

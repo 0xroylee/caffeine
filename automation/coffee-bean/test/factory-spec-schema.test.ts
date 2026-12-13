@@ -4,10 +4,10 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
-import { parse } from "yaml";
+import { parse, parseDocument } from "yaml";
 import { Effect } from "effect";
 import { resolveRoutes } from "../src/routes/resolve.ts";
-import { readFactorySettings, resolveFactoryRoutes } from "../src/intake-task/factory-settings.ts";
+import { canonicalYamlFile, parseYamlDocument, sourceTokens, readFactorySettings, resolveFactoryRoutes } from "../src/intake-task/factory-settings.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const schemaDir = join(here, "fixtures/open-factory-spec/a2e08ab/schemas");
@@ -140,11 +140,11 @@ test("non-JSON YAML tags and multi-forge repositories stop", () => {
   const valid = {"factory.yaml":factory,"workers/coordinator-long/worker.md":lead};
   const workerSet = "---\n!!set {unexpected: null}\n---\n";
   expect(validWorker(parse("!!set {unexpected: null}\n"))).toBe(true);
-  expect(() => read({...valid, "workers/build/worker.md":workerSet})).toThrow("tag at key");
+  expect(() => read({...valid, "workers/build/worker.md":workerSet})).toThrow("YAML tag");
   for (const tag of ["!!set {entry: null}", "!!omap [{key: value}]", "!!binary SGVsbG8=", "!!timestamp 2020-01-01"]) {
     const text = factory+`x-other: ${tag}\n`;
     expect(validFactory(parse(text))).toBe(true);
-    expect(() => read({...valid, "factory.yaml":text})).toThrow("tag at key");
+    expect(() => read({...valid, "factory.yaml":text})).toThrow("YAML tag");
   }
   const multiple = factory+"codeForges: [github, gitlab]\n";
   expect(validFactory(parse(multiple))).toBe(true);
@@ -159,4 +159,20 @@ test("repository uniqueness retains nested extension keys", () => {
   const duplicate = text.replace("id: 2", "id: 1");
   expect(validFactory(parse(duplicate))).toBe(false);
   expect(() => read({"factory.yaml":duplicate,"workers/coordinator-long/worker.md":lead})).toThrow("unique");
+});
+
+test("scanner and parser receive identical canonical YAML text", () => {
+  for (const input of ["x-note: value\n", "x-note: value\r\n", "x-note: value\r", "\uFEFFx-note: value\n"]) {
+    const seen: string[] = [];
+    const canonical = canonicalYamlFile(input, "fixture.yaml");
+    const doc = parseYamlDocument(canonical, "fixture.yaml", (text, path) => { seen.push(text); sourceTokens(text, path); }, (text, options) => { seen.push(text); return parseDocument(text, options); });
+    expect(seen).toEqual(["x-note: value\n", "x-note: value\n"]);
+    expect(doc.errors).toEqual([]);
+  }
+});
+
+test("parsed directives are rejected even if token scanning misses them", () => {
+  for (const prefix of ["%YAML 1.1\n", "%YAML 1.2\n", "%TAG !e! tag:example.com,2020:\n", "# note\n\uFEFF%YAML 1.1\n"]) {
+    expect(() => parseYamlDocument(`${prefix}---\nx-note: value\n`, "fixture.yaml", () => {})).toThrow("directives");
+  }
 });

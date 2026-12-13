@@ -31,6 +31,7 @@ harness: {type: opencode, model: opencode-go/deepseek-v4-pro, reasoningLevel: hi
 The worker body must be empty. The required lead is `coordinator-long` with `workerRole: foreman`; no other worker may set `foreman`. Other worker folders are `coordinator-short`, `plan`, `plan-specialist`, `build`, `build-mechanical`, and `review`. `grill` has no folder; it stays a host setting.
 
 YAML anchors, aliases, tags, directives and non-printable source characters are not accepted in factory settings or worker files.
+Double-quoted `\u` and `\U` escapes must decode to well-formed Unicode: a lone surrogate half is refused, while a pair such as `"\uD83D\uDE00"` reads as one character. Escaped line breaks in double-quoted scalars are refused.
 
 `harness.type`, `model`, and `reasoningLevel` map to provider, model, and effort. A model may be set alone to inherit the earlier provider; a type requires a model. Worker `x-coffee-bean` accepts `mode`, `fast`, `fallback`, and `effortDowngrade`. Factory `x-coffee-bean.requiredChecks` lists check IDs. `workerDefaults: {model: auto}` keeps each role's built-in or host default.
 

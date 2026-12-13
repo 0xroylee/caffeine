@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { CST, Lexer } from "yaml";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -117,23 +118,46 @@ for (const runtime of runtimes) {
     const dir = join(f.folder, "workers/build");
     mkdirSync(dir, { recursive: true });
     const workerPath = join(dir, "worker.md");
-    type Case = { name: string; source: string; ok: boolean; prefix?: string; suffix?: string; crlf?: boolean; bom?: boolean };
+    type Case = { name: string; source: string; ok: boolean; prefix?: string; suffix?: string; crlf?: boolean; bareCR?: boolean; bom?: boolean; doubleBom?: boolean; effective?: boolean };
     const cases: Case[] = [];
     const add = (name: string, source: string, ok = false, extra: Partial<Case> = {}) => cases.push({ name, source, ok, ...extra });
     for (const [tag, value] of Object.entries({ "!!str": "value", "!!int": "1", "!!map": "{a: b}", "!!seq": "[a]", "!!set": "{a: null}", "!!omap": "[{a: b}]", "!!pairs": "[{a: b}]", "!!binary": "QQ==", "!!timestamp": "2001-01-01", "!!null": "null", "!custom": "value", "!<tag:yaml.org,2002:str>": "value", "!": "value" })) add(`tag ${tag}`, `${tag} ${value}`);
     add("TAG shorthand", "!e!str value", false, { prefix: "%TAG !e! tag:yaml.org,2002:\n---\n" });
     for (const [name, source] of Object.entries({ "scalar anchor": "&v value", "map anchor": "&v {a: b}", "seq anchor": "&v [a]", "key anchor": "{&v a: b}", "value alias": "[&v value, *v]", "key alias": "{&v a: b, *v : c}", "seq alias": "[&v x, [*v]]", "int key": "{1: a}", "float key": "{1.2: a}", "bool key": "{true: a}", "null key": "{null: a}", "tilde key": "{~: a}", "timestamp key": "{2001-01-01: a}", "complex seq key": "{? [a]: b}", "complex map key": "{? {a: 1}: b}", "merge key": "{<<: {a: b}}", "duplicate literal": "{a: b, a: c}", "duplicate mixed": '{a: b, "a": c}', "duplicate alias": "{&v a: b, *v : c}", "infinity": ".inf", "nan": ".nan", "C1 pairs alias": "!!pairs [{item: {&k x: first, *k : second}}]", "C1 pairs collision": '!!pairs [{item: {1: first, "1": second}}]', "C1 pairs anchor": "!!pairs [{some: &flag value}]" })) add(name, source);
     for (const version of ["1.1", "1.2"]) add(`YAML ${version}`, "value", false, { prefix: `%YAML ${version}\n---\n` });
+    for (const directive of ["%YAML 1.1", "%YAML 1.2", "%TAG !e! tag:example.com,2020:"]) add(`BOM directive ${directive}`, "value", false, { prefix: `# note\n\uFEFF${directive}\n--- # document start\n` });
+    for (const source of ["!<> hello", "!<> {a: b}", "!<> [a, b]", "a\uFEFFb", "|\n  a\uFEFFb", ">\n  a\uFEFFb", "value # a\uFEFFb"]) add(`hidden ${source}`, source);
+    add("second BOM", "value", false, { prefix: "# note\n\uFEFF", bom: true });
+    add("quoted BOM single", "'a\uFEFFb'", true);
+    add("quoted BOM double", '"a\uFEFFb"', true);
+    for (const separator of ["\u2028", "\u2029"]) add(`separator ${separator}`, `"a${separator}%YAML 1.1"`, true);
+    for (const directive of ["%YAML 1.1", "%YAML 1.2", "%TAG !e! tag:example.com,2020:"]) add(`bare CR ${directive}`, "value", false, { prefix: `# note\n${directive}\n--- # document start\n`, bareCR: true });
+    add("bare CR hidden tag", "# note\n  !<> value", false, { bareCR: true });
+    add("two leading BOMs", "value", false, { doubleBom: true });
+    add("unindented flow sequence end", "[\n  a\n]");
+    add("unindented flow map end", "{\n  a: b\n}");
+    add("indented flow end", "[\n  a\n  ]", true);
+    add("flow own line", "\n  [a,\n  b]", true);
+    add("nested flow", "\n  nested: [\n    a\n    ]", true);
+    add("one line flow", "{a: [b, c]}", true);
+    add("multiline explicit flow key", "{? a\n  b : c}", true);
+    add("CRLF directive comment", "value # %YAML 1.1", true, { crlf: true });
+    add("bare CR effective settings", "value", false, { prefix: "# note\n%YAML 1.1\n--- # document start\n", bareCR: true, effective: true });
+    add("bare CR ordinary", "value", true, { bareCR: true });
     add("multiple documents", "value", false, { suffix: "---\nx: y\n" });
     for (const n of [0, 1, 8, 11, 12, 27, 127, 128, 129, 130, 131, 132, 0xfffe, 0xffff]) add(n === 0 ? "C2 raw NUL" : n === 1 ? "C2 raw SOH" : `control ${n.toString(16)}`, `"a${String.fromCodePoint(n)}b"`);
     for (const [name, source] of Object.entries({ plain: "hello", single: "'hello'", double: '"hello"', literal: "|\n  hello\n", folded: ">\n  hello\n", flow: "{a: [b, {c: d}]}", block: "\n  a:\n    - b\n    - c: d", "quoted keys": "{'a': b, \"c\": d}", comments: "value # comment", "NUL escape": '"\\0"', "hex escape": '"\\x41"', tab: '"a\tb"', unicode: '"é 中文 😀"', numbers: "[1, 1.2, true, false, null]" })) add(name, source, true);
     add("CRLF", "value", true, { crlf: true });
     add("BOM", "value", true, { bom: true });
     add("document marker", "value", true, { prefix: "---\n" });
+    add("effective required checks", "value", false, { prefix: "# note\n\uFEFF%YAML 1.1\n--- # document start\n", effective: true });
     for (const item of cases) for (const location of ["factory", "worker"] as const) {
       const line = `x-note: ${item.source}\n`;
       let content = location === "factory" ? `${item.prefix ?? ""}${factoryBase}${line}${item.suffix ?? ""}` : `---\n${item.name === "document marker" ? "" : item.prefix ?? ""}${line}${item.suffix ?? ""}---\n`;
+      if (item.effective) content = location === "factory" ? `${item.prefix}${factoryBase.replace("requiredChecks: []", "requiredChecks: [0o10]")}` : `---\n${item.prefix}x-coffee-bean: {fast: yes}\n---\n`;
       if (item.crlf) content = content.replace(/\n/g, "\r\n");
+      if (item.bareCR) content = content.replace(/\n/g, "\r");
+      if (item.doubleBom) content = `\uFEFF\uFEFF${content}`;
       if (item.bom) content = `\uFEFF${content}`;
       writeFileSync(factoryPath, location === "factory" ? content : factoryBase);
       writeFileSync(workerPath, location === "worker" ? content : "---\n---\n");
@@ -145,7 +169,137 @@ for (const runtime of runtimes) {
         assert.ok(result.stderr.includes(location === "factory" ? ".coffee-bean/factory.yaml" : ".coffee-bean/workers/build/worker.md"), `${item.name}: ${result.stderr}`);
       }
     }
+    const fenceCases: { name: string; content: string; ok: boolean }[] = [];
+    for (const [name, character] of Object.entries({ LS: "\u2028", PS: "\u2029", NEL: "\u0085", BOM: "\uFEFF" })) {
+      fenceCases.push({ name: `${name} false fence`, content: `---\nx-coffee-bean: {fast: true}\n# note${character}---\n`, ok: false });
+      fenceCases.push({ name: `${name} quoted fence`, content: `---\nx-note: "a${character}---\n  b"\n---\n`, ok: true });
+      fenceCases.push({ name: `${name} body`, content: `---\n---\n${character}`, ok: false });
+    }
+    writeFileSync(factoryPath, factoryBase);
+    for (const item of fenceCases) {
+      writeFileSync(workerPath, item.content);
+      rmSync(f.out, { force: true });
+      const result = f.run(...f.args(f.commit()));
+      if (item.ok) assert.equal(result.status, 0, `${runtime} ${item.name}: ${result.stderr}`);
+      else {
+        assert.notEqual(result.status, 0, `${runtime} ${item.name}: accepted`);
+        assert.match(result.stderr, /\.coffee-bean\/workers\/build\/worker\.md/);
+      }
+    }
+    t.diagnostic(`${fenceCases.length} worker fence cases`);
     t.diagnostic(`${cases.length} cases x 2 locations; empty worker frontmatter used in factory cases`);
+  });
+
+  test("composed Unicode escapes in effective settings", { timeout: 120000 }, (t) => {
+    const f = fixture(t);
+    f.factory();
+    const factoryPath = join(f.folder, "factory.yaml");
+    const factoryBase = readFileSync(factoryPath, "utf8").replace("x-coffee-bean: {requiredChecks: []}\n", "");
+    const workerDir = join(f.folder, "workers/build");
+    mkdirSync(workerDir, { recursive: true });
+    const workerPath = join(workerDir, "worker.md");
+    const routes = fileURLToPath(new URL("../skills/intake-task/scripts/routes.mjs", import.meta.url));
+    const cases = [
+      { name: "high", source: '"a\\uD800b"', ok: false },
+      { name: "low", source: '"a\\uDC00b"', ok: false },
+      { name: "reversed", source: '"a\\uDC00\\uD800b"', ok: false },
+      { name: "eight digit", source: '"a\\U0000D800b"', ok: false },
+      { name: "key", source: '"x-\\uD800": 1', ok: false, key: true },
+      { name: "paired", source: '"a\\uD83D\\uDE00b"', ok: true, value: "a😀b" },
+      { name: "supplementary", source: '"a\\U0001F600b"', ok: true, value: "a😀b" },
+      { name: "nul", source: '"\\0"', ok: true, value: "\0" },
+      { name: "hex", source: '"\\x41"', ok: true, value: "A" },
+      { name: "replacement", source: '"\\uFFFD"', ok: true, value: "�" },
+      { name: "raw", source: '"a😀b"', ok: true, value: "a😀b" },
+      { name: "escaped LF with empty line", source: '"a\\\n\n b"', ok: false },
+      { name: "escaped LF with two empty lines", source: '"a\\\n\n\n b"', ok: false },
+      { name: "escaped CRLF with empty line", source: '"a\\\r\n\r\n b"', ok: false },
+      { name: "escaped LF", source: '"a\\\n b"', ok: false },
+      { name: "escaped backslash and fold", source: '"a\\\\\n b"', ok: true, value: "a\\ b" },
+      { name: "ordinary fold", source: '"a\n b"', ok: true, value: "a b" },
+      { name: "fold with empty line", source: '"a\n\n b"', ok: true, value: "a\nb" },
+    ];
+    for (const item of cases) for (const location of ["factory", "worker"] as const) {
+      const factoryLine = item.key ? `${item.source}\n` : `x-coffee-bean: {requiredChecks: [${item.source}]}\n`;
+      const workerLine = item.key ? `${item.source}\n` : `harness: {model: ${item.source}}\n`;
+      writeFileSync(factoryPath, factoryBase + (location === "factory" ? factoryLine : ""));
+      writeFileSync(workerPath, `---\n${location === "worker" ? workerLine : ""}---\n`);
+      const base = f.commit();
+      rmSync(f.out, { force: true });
+      const pin = f.run(...f.args(base));
+      const route = f.run(routes, "ls", "--repo", f.repo, "--base", base, "--json");
+      const label = `${runtime} ${location} ${item.name}`;
+      if (!item.ok) {
+        const path = location === "factory" ? ".coffee-bean/factory.yaml" : ".coffee-bean/workers/build/worker.md";
+        for (const result of [pin, route]) {
+          assert.notEqual(result.status, 0, `${label} was accepted`);
+          assert.ok(result.stderr.includes(path), `${label}: ${result.stderr}`);
+          assert.equal(result.stdout.trim(), "", `${label} produced output`);
+        }
+        assert.throws(() => readFileSync(f.out), `${label} produced a pin`);
+      } else {
+        assert.equal(pin.status, 0, `${label}: ${pin.stderr}`);
+        assert.equal(route.status, 0, `${label}: ${route.stderr}`);
+        const pinData = JSON.parse(readFileSync(f.out, "utf8"));
+        const routeData = JSON.parse(route.stdout).build;
+        assert.deepEqual(pinData.required_checks, location === "factory" ? [item.value] : [], label);
+        if (location === "worker") {
+          assert.equal(routeData.route.model, item.value, label);
+          assert.equal(routeData.sources.model, "repo", label);
+        } else assert.notEqual(routeData.sources.model, "repo", label);
+      }
+    }
+    t.diagnostic(`${cases.length} cases x 2 locations; 9 refused and 9 accepted per location`);
+  });
+
+  test("false worker fence cannot override the host route", { timeout: 30000 }, (t) => {
+    const f = fixture(t);
+    f.factory();
+    const configDir = join(f.dir, "config/coffee-bean");
+    mkdirSync(configDir, { recursive: true });
+    writeFileSync(join(configDir, "routes.json"), JSON.stringify({ schemaVersion: 1, roles: { build: { fast: false } } }));
+    const workerDir = join(f.folder, "workers/build");
+    mkdirSync(workerDir, { recursive: true });
+    const workerPath = join(workerDir, "worker.md");
+    const routes = fileURLToPath(new URL("../skills/intake-task/scripts/routes.mjs", import.meta.url));
+    const runRoutes = (base: string) => spawnSync(runtime, [routes, "ls", "--repo", f.repo, "--base", base, "--json"], { encoding: "utf8", env: { ...process.env, XDG_CONFIG_HOME: join(f.dir, "config") } });
+    writeFileSync(workerPath, "---\n---\n");
+    const control = runRoutes(f.commit());
+    assert.equal(control.status, 0, control.stderr);
+    assert.equal(JSON.parse(control.stdout).build.route.fast, false);
+    for (const separator of ["\u2028", "\u2029"]) {
+      writeFileSync(workerPath, `---\nx-coffee-bean: {fast: true}\n# note${separator}---\n`);
+      const result = runRoutes(f.commit());
+      assert.notEqual(result.status, 0, result.stdout);
+      assert.match(result.stderr, /\.coffee-bean\/workers\/build\/worker\.md/);
+    }
+  });
+
+  test("lexer token kinds have reader verdicts", { timeout: 120000 }, (t) => {
+    const f = fixture(t);
+    f.factory();
+    const path = join(f.folder, "factory.yaml");
+    const base = readFileSync(path, "utf8");
+    const examples: [string | null, string, boolean][] = [
+      ["byte-order-mark", "\uFEFF", true], ["doc-mode", "", true], ["flow-error-end", "x-note: [a\nx-b: b\n", false],
+      ["scalar", "x-note: value\n", true], ["doc-start", "---\n", true], ["doc-end", "...\n", true],
+      ["newline", "\n", true], ["seq-item-ind", "x-note:\n  - a\n", true], ["explicit-key-ind", "? x-note\n: value\n", true],
+      ["map-value-ind", "x-note: value\n", true], ["flow-map-start", "x-note: {a: b}\n", true], ["flow-map-end", "x-note: {a: b}\n", true],
+      ["flow-seq-start", "x-note: [a, b]\n", true], ["flow-seq-end", "x-note: [a, b]\n", true], ["comma", "x-note: [a, b]\n", true],
+      ["space", "x-note: value\n", true], ["comment", "# note\n", true], ["directive-line", "%YAML 1.2\n---\n", false],
+      ["alias", "x-note: *a\n", false], ["anchor", "x-note: &a value\n", false], ["tag", "x-note: !<> value\n", false],
+      ["single-quoted-scalar", "x-note: 'value'\n", true], ["double-quoted-scalar", 'x-note: "value"\n', true],
+      ["block-scalar-header", "x-note: |\n  value\n", true], [null, "x-note: value\n", true],
+    ];
+    for (const [kind, example, ok] of examples) {
+      const source = kind === "doc-end" ? base + example : ["byte-order-mark", "doc-start", "directive-line"].includes(kind ?? "") ? example + base : base + example;
+      assert.ok([...new Lexer().lex(source)].some(token => CST.tokenType(token) === kind), `lexer did not emit ${kind}`);
+      writeFileSync(path, source);
+      rmSync(f.out, { force: true });
+      const result = f.run(...f.args(f.commit()));
+      assert.equal(result.status === 0, ok, `${runtime} ${kind}: ${result.stderr}`);
+      t.diagnostic(`${kind ?? "null"} → ${JSON.stringify(example)} → ${ok ? "accept" : "refuse"}`);
+    }
   });
 
   const sourceCases: Record<string, string> = {

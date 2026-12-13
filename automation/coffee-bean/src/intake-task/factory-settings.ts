@@ -1,4 +1,4 @@
-import { isAlias, isMap, isPair, isScalar, isSeq, parseDocument, visit } from "yaml";
+import { CST, Lexer, Parser, isAlias, isMap, isPair, isScalar, isSeq, parseDocument, visit } from "yaml";
 import { Effect } from "effect";
 import { resolveRoutes, validateOverride } from "../routes/resolve.ts";
 import type { RoleId, RouteLayer, RouteOverride, RouteLayers } from "../routes/resolve.ts";
@@ -68,10 +68,80 @@ function printable(text: string, path: string): void {
   // eslint-disable-next-line no-control-regex
   if (/[^\u0009\u000A\u000D\u0020-\u007E\u0085\u00A0-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u.test(text)) fail(path, "invalid YAML source character.");
 }
-function yaml(text: string, path: string): Obj {
+export function sourceTokens(text: string, path: string): void {
+  let offset = 0;
+  let scalarText = false;
+  for (const token of new Lexer().lex(text)) {
+    // The lexer marks plain and block scalar content with a synthetic token.
+    if (scalarText) {
+      if (token.includes("\uFEFF")) fail(path, "BOM in unquoted scalar is not accepted.");
+      offset += token.length;
+      scalarText = false;
+      continue;
+    }
+    const kind = CST.tokenType(token);
+    switch (kind) {
+      case "scalar": scalarText = true; continue;
+      case "doc-mode": continue;
+      case "flow-error-end": return fail(path, "invalid YAML flow ending.");
+      case "directive-line": case "alias": case "anchor": case "tag":
+        return fail(path, `YAML ${kind} ${token} is not accepted.`);
+      case "byte-order-mark":
+        if (offset !== 0) fail(path, "BOM outside the start is not accepted.");
+        break;
+      case "double-quoted-scalar":
+        if (/(?:^|[^\\])(?:\\\\)*\\[\r\n]/.test(token)) fail(path, "escaped line break in double-quoted scalar is not accepted.");
+        break;
+      case "single-quoted-scalar": break;
+      case null: case "comment": case "newline": case "space":
+      case "doc-start": case "doc-end": case "seq-item-ind": case "explicit-key-ind":
+      case "map-value-ind": case "flow-map-start": case "flow-map-end":
+      case "flow-seq-start": case "flow-seq-end": case "comma": case "block-scalar-header":
+        if (token.includes("\uFEFF")) fail(path, `BOM in YAML ${kind ?? "text"} is not accepted.`);
+        break;
+      default: fail(path, `unknown YAML token ${String(kind)}.`);
+    }
+    offset += token.length;
+  }
+}
+export function canonicalYamlFile(text: string, path: string): string {
   printable(text, path);
-  if (/^%(?:YAML|TAG)(?:[ \t]|$)/m.test(text.replace(/^\uFEFF/, ""))) fail(path, "YAML directives are not accepted.");
-  const doc = parseDocument(text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"), { uniqueKeys: true });
+  if (text.startsWith("\uFEFF\uFEFF")) fail(path, "multiple leading BOMs are not accepted.");
+  return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+}
+function checkFlowIndent(text: string, path: string): void {
+  for (const document of new Parser().parse(text)) {
+    if (document.type !== "document") continue;
+    CST.visit(document, (item, itemPath) => {
+      if (itemPath.length === 0) return;
+      const parent = CST.visit.parentCollection(document, itemPath);
+      if (parent.type !== "block-map" && parent.type !== "block-seq") return;
+      for (const node of [item.key, item.value]) {
+        if (node?.type !== "flow-collection") continue;
+        const end = node.end[0];
+        const lineStart = end ? text.lastIndexOf("\n", end.offset - 1) + 1 : 0;
+        const indent = /^ */.exec(text.slice(lineStart, end?.offset))![0].length;
+        if (end && (end.type === "flow-map-end" || end.type === "flow-seq-end") &&
+            lineStart > node.offset && indent <= parent.indent) {
+          fail(path, "flow collection closing indicator must be indented past its parent.");
+        }
+      }
+    });
+  }
+}
+export function parseYamlDocument(text: string, path: string, scan = sourceTokens, parse = parseDocument) {
+  scan(text, path);
+  checkFlowIndent(text, path);
+  const doc = parse(text, { uniqueKeys: true, version: "1.2" });
+  const directives = doc.directives;
+  if (!directives || directives.yaml.explicit !== false || directives.yaml.version !== "1.2" ||
+      Object.keys(directives.tags).length !== 1 || directives.tags["!!"] !== "tag:yaml.org,2002:") {
+    fail(path, "YAML directives are not accepted.");
+  }
+  return doc;
+}
+export function yaml(text: string, path: string): Obj {
+  const doc = parseYamlDocument(text, path);
   if (doc.errors.length || doc.warnings.length) fail(path, `invalid YAML: ${(doc.errors[0] ?? doc.warnings[0])!.message}`);
   const maps: { node: ReturnType<typeof doc.createNode>; key: string }[] = [];
   visit(doc, (_position, node, ancestors) => {
@@ -82,6 +152,7 @@ function yaml(text: string, path: string): Obj {
     if (!isMap(node) && !isSeq(node) && !isPair(node) && !isScalar(node)) fail(path, `unsupported YAML node at key ${key}.`);
     if (node && typeof node === "object" && "anchor" in node && node.anchor) fail(path, `anchor at key ${key} is not accepted.`);
     if (node && typeof node === "object" && "tag" in node && node.tag) fail(path, `tag at key ${key} is not accepted.`);
+    if (isScalar(node) && typeof node.value === "string" && !node.value.isWellFormed()) fail(path, `ill-formed Unicode at key ${JSON.stringify(key)}.`);
     if (isScalar(node) && node.value !== null && typeof node.value !== "string" && typeof node.value !== "boolean" && !(typeof node.value === "number" && Number.isFinite(node.value))) fail(path, `invalid scalar at key ${key}.`);
     if (isMap(node)) maps.push({ node, key });
   });
@@ -107,7 +178,7 @@ function yaml(text: string, path: string): Obj {
   return object(value, path);
 }
 function factory(text: string, p: string): string[] {
-  const f = yaml(text, p);
+  const f = yaml(canonicalYamlFile(text, p), p);
   for (const [k, value] of Object.entries(f)) if (k !== "x-coffee-bean") noNestedNamespace(value, p);
   fields(f, ["schemaVersion", "name", "description", "repositories", "codeForges", "workerDefaults", "x-coffee-bean"], ["secrets", "mcpServers", "networkPolicy", "cloudProviders", "integrations", "blueprint", "scorerDefaults"], p);
   if (f.schemaVersion !== "0.1") fail(p, 'schemaVersion must be the string "0.1".');
@@ -135,12 +206,19 @@ function factory(text: string, p: string): string[] {
   return checks as string[];
 }
 function worker(text: string, p: string, role: RoleId): RouteOverride | undefined {
-  printable(text, p);
-  const normalized = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-  const match = /^---\n([\s\S]*?)^---(?:\n|$)([\s\S]*)/m.exec(normalized);
-  if (!match || match.index !== 0) fail(p, "worker.md needs frontmatter fences.");
-  if (match![2]!.trim()) fail(p, "Coffee Bean does not act on the worker body; remove it.");
-  const w = yaml(match![1]!, p);
+  const normalized = canonicalYamlFile(text, p);
+  if (!normalized.startsWith("---\n")) fail(p, "worker.md needs frontmatter fences.");
+  let end = 4;
+  while (end < normalized.length) {
+    const next = normalized.indexOf("\n", end);
+    const lineEnd = next === -1 ? normalized.length : next;
+    if (normalized.slice(end, lineEnd) === "---") break;
+    end = next === -1 ? normalized.length : next + 1;
+  }
+  if (end >= normalized.length) fail(p, "worker.md needs frontmatter fences.");
+  const bodyStart = end + 3 + (normalized[end + 3] === "\n" ? 1 : 0);
+  if (/[^ \t\n]/.test(normalized.slice(bodyStart))) fail(p, "Coffee Bean does not act on the worker body; remove it.");
+  const w = yaml(normalized.slice(4, end), p);
   for (const [k, value] of Object.entries(w)) if (k !== "x-coffee-bean") noNestedNamespace(value, p);
   fields(w, ["description", "workerRole", "model", "harness", "x-coffee-bean"], ["spawnableBy", "runner", "secrets", "mcpServers", "requiredRepos", "networkPolicy"], p);
   if (w.description != null && typeof w.description !== "string") fail(p, "invalid description.");
