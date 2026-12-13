@@ -14,7 +14,11 @@ if (args[0] === "api" && args[1] !== "graphql") {
   if (!field || !/^query\b/.test(field.slice(6).trimStart())) write();
 }
 appendFileSync(process.env.FAKE_SCORE_LOG!, `READ ${args.join(" ")}\n`);
-if (args[0] === "repo") console.log("demo/repo");
+if (args[0] === "repo") {
+  if (mode === "repo-fail") { console.error("signed out\nplease authenticate"); process.exit(1); }
+  if (mode === "repo-offline") { console.error("network unavailable"); process.exit(1); }
+  console.log(mode === "repo-invalid" ? "invalid-repo-name" : "demo/repo");
+}
 else if (args[0] === "pr" && args[1] === "view") {
   if (args[2] === "404") { console.error("HTTP 404"); process.exit(1); }
   const sameRepo = { number: 8, repository: { name: "repo", owner: { login: "demo" } } };
@@ -26,7 +30,7 @@ else if (args[0] === "pr" && args[1] === "view") {
   if (endpoint.includes("pulls/404")) { console.error("HTTP 404"); process.exit(1); }
   if (endpoint.includes("pulls/")) {
     if (args.includes("-H") && mode === "diff-refused") { console.error("HTTP 406"); process.exit(1); }
-    if (args.includes("-H")) console.log(mode === "judge-fail-first" ? `diff PR${endpoint.split("/").at(-1)}` : "diff contents");
+    if (args.includes("-H")) console.log((mode === "judge-fail-first" || mode?.startsWith("unknown-model-second")) ? `diff PR${endpoint.split("/").at(-1)}` : "diff contents");
     else process.exit(1);
   } else if (endpoint.includes("comments")) console.log("[]");
   else if (/issues\/(?:3|8|9)$/.test(endpoint)) console.log(JSON.stringify({ title: "A task", body: "Make a change" }));

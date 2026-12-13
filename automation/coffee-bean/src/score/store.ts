@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Tokens } from "./judge.ts";
 export type RecordScore = {
   schemaVersion: 1; repo: string; pr: number; headSha: string; scorer: string; scorerName: string;
@@ -12,6 +12,24 @@ export type RecordScore = {
 };
 export const hash = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 export function root() { return join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "coffee-bean", "scores"); }
+/** Resolve symlinks even when the final state directories do not yet exist. */
+export function resolveStatePath(path: string): string {
+  let current = path;
+  const missing: string[] = [];
+  for (;;) {
+    try { return join(realpathSync(current), ...missing.reverse()); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      const parent = dirname(current);
+      if (parent === current) throw error;
+      missing.push(basename(current)); current = parent;
+    }
+  }
+}
+export function stateInsideRepo(state: string, repo: string): boolean {
+  const path = relative(realpathSync(repo), resolveStatePath(state));
+  return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
+}
 export function pathFor(state: string, repo: string, pr: number, scorer: string) { return join(state, ...repo.split("/"), `pr-${pr}--${scorer}.json`); }
 export function valid(record: any): record is RecordScore {
   if (record?.schemaVersion !== 1 || typeof record.repo !== "string" || !Number.isSafeInteger(record.pr) || record.pr <= 0 || typeof record.scorer !== "string" || typeof record.scorerName !== "string" || typeof record.scorerHash !== "string" || typeof record.builtin !== "boolean" || typeof record.judgeModel !== "string" || typeof record.savedAt !== "string" || typeof record.headSha !== "string") return false;

@@ -41,7 +41,7 @@ export function score(options: RunOptions, github: Github, judge: Judge): { reco
   const labels = scorer.labels.map(l => `${l.value} (${l.score}): ${l.description ?? ""}`).join("\n");
   const characters = (value: string) => [...value].length;
   const rubricSize = characters(scorer.body), labelSize = characters(labels), briefSize = characters(brief), diffSize = characters(diff);
-  const sizes = { rubric: rubricSize, labels: labelSize, brief: briefSize, diff: diffSize, total: rubricSize + labelSize + briefSize + diffSize, limit: options.maxChars };
+  const sizes = { rubric: rubricSize, labels: labelSize, brief: briefSize, diff: diffSize, total: rubricSize + briefSize + diffSize, limit: options.maxChars };
   record.sizes = sizes;
   if (sizes.total > sizes.limit) return notScored(`too large (${sizes.total.toLocaleString("en-US")} characters, limit ${sizes.limit.toLocaleString("en-US")})`);
   const cached = read(state, repo, pr, scorer.slug);
