@@ -38,6 +38,6 @@ Build the next eligible behavior in the accepted plan. During development run th
 
 The coordinator owns one set of results for each candidate. Record the check, command, inputs, environment, result and evidence location with the freeze. Run the full required suite once on the final integrated candidate. Reuse matching results already collected on that freeze. Rerun a check when its evidence is missing, stale or disputed, or the project requires a repeat.
 
-For reviewed work, freeze and [review the checkpoint](review.md#assign-checkpoint-reviews) before starting dependents. A progress snapshot alone never establishes a pass.
+For reviewed work, freeze and [review the checkpoint](review.md#assign-checkpoint-reviews) before starting dependents. The coordinator [updates the board](checkpoints.md) as work advances. A progress snapshot alone never establishes a pass.
 
 After each coherent work batch and before handoff or compaction, have the worker report the attempt token, role, workspace/baseline, evidence, diff identity, remaining tasks, decisions, checks and owned running commands. A direct owner records progress in the same run record. For a Codex worker confined to the worktree, collect its checkpoint from the session and save it outside tracked source. Workers with permission to write the checkpoint path can replace it atomically.

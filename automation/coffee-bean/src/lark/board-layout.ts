@@ -7,7 +7,14 @@ import { intakeSkillDir } from "../intake-task/resources.ts";
 import { defaultBlueprint, type Blueprint } from "./board-blueprint.ts";
 import { stage, type BoardView } from "./board-view.ts";
 
-export const pages = ["Blueprint", "Threads", "Activity", "Workers", "Skills"] as const;
+export const pages = [
+  "Blueprint",
+  "Threads",
+  "Activity",
+  "Workers",
+  "Skills",
+  "Checkpoints",
+] as const;
 export type Page = (typeof pages)[number];
 export const clean = (s: string) =>
   stripVTControlCharacters(s)
@@ -189,9 +196,74 @@ function issueNumber(url: string | null) {
   const id = url?.match(/\/(?:issues|pull)\/(\d+)$/)?.[1];
   return id ? "#" + id : "—";
 }
-function body(page: Page, view: BoardView, width: number, policy: PolicyView, blueprint: Blueprint) {
+function body(
+  page: Page,
+  view: BoardView,
+  width: number,
+  policy: PolicyView,
+  blueprint: Blueprint,
+) {
   const compact = width < 72;
   const note = (text: string) => wrap(clean(text), width).map((s) => line(s, "dim"));
+  if (page === "Checkpoints") {
+    if (!view.progress)
+      return note(
+        view.progressNotice ??
+          (view.localRun || view.selected
+            ? "No checkpoint progress saved for this run."
+            : "Select a thread or use bean board --run DIR to see checkpoint progress."),
+      );
+    const { data, savedAt } = view.progress;
+    const items = data.units.flatMap((unit) => unit.checkpoints);
+    const passed = items.filter((c) => c.state === "passed").length;
+    const rows: Line[] = [];
+    const add = (text: string, tone: Tone, indent = "") => {
+      for (const part of wrap(clean(text), Math.max(1, width - indent.length)))
+        rows.push(line(indent + part, tone));
+    };
+    add(data.title, "title");
+    if (view.localRun && data.issue) add(data.issue, "dim");
+    add(
+      passed + "/" + items.length + " passed  ·  Revision " + data.revision + "  ·  " + savedAt,
+      "accent",
+    );
+    add("User action  " + (data.action ?? "None"), data.action ? "waiting" : "normal");
+    for (const unit of data.units) {
+      rows.push(line(""));
+      const tokens = unit.freshTokens;
+      const usage = tokens
+        ? `${tokens.used}/${tokens.limit} (${Math.floor((100 * tokens.used) / tokens.limit)}%)`
+        : "unreported";
+      add(unit.id + "  ·  Fresh tokens  " + usage, "title");
+      for (const c of unit.checkpoints) {
+        const [symbol, tone] = (
+          {
+            passed: ["✓", "ready"],
+            pending: ["○", "dim"],
+            reviewing: ["●", "review"],
+            building: ["●", "running"],
+            blocked: ["!", "blocked"],
+            correcting: ["↻", "waiting"],
+          } as const
+        )[c.state];
+        const round = c.round ? " · Round " + c.round : "";
+        add(`${symbol} ${c.id} ${c.title} · ${c.state}${round}`, tone);
+        if (c.reason) add(c.reason, tone, "    ");
+        for (const r of c.reviews ?? []) {
+          const color =
+            r.mode === "advisory"
+              ? "dim"
+              : r.status === "PASS"
+                ? "ready"
+                : r.status === "IN_PROGRESS"
+                  ? "review"
+                  : "blocked";
+          add(r.scope + "  ·  " + r.mode + "  ·  " + r.status, color, "    ");
+        }
+      }
+    }
+    return rows;
+  }
   if (page === "Blueprint") {
     const rows = Object.values(blueprint.stages).map((step): TableRow => {
       const owners = step.roles.map((role) => blueprint.roles[role]).join(" / ");
@@ -391,7 +463,7 @@ export function snapshot(
   selectedPage?: Page,
 ) {
   const t = view.selected;
-  const out = ["Coffee Bean  /  Lark delivery"];
+  const out = ["Coffee Bean  /  " + (view.localRun ? "Local run" : "Lark delivery")];
   if (t)
     out.push("Thread  " + t.root + (t.title ? "   " + t.title : ""), "Saved state  " + stage(t));
   for (const [key, value] of [
@@ -427,7 +499,11 @@ export function boardFrame(
   const t = view.selected;
   const count = t ? view.threads.indexOf(t) + 1 + "/" + view.threads.length : "";
   const brand = "COFFEE BEAN";
-  const group = width < 44 ? count : "Lark delivery" + (count ? "  ·  " + count : "");
+  const group = view.localRun
+    ? "Local run"
+    : width < 44
+      ? count
+      : "Lark delivery" + (count ? "  ·  " + count : "");
   const header = [
     line(
       brand + " ".repeat(Math.max(1, width - brand.length - stringWidth(group))) + group,
@@ -476,10 +552,10 @@ export function boardFrame(
   while (visible.length < available) visible.push(line(""));
   const keys =
     width < 40
-      ? "1–5 view  ↔  ↕  q quit"
+      ? "1–6 view  ↔  ↕  q quit"
       : width < 55
-        ? "1–5 views · ↔ thread · ↕ scroll · q quit"
-        : "1–5 views    ← → thread    ↑ ↓ browse    r refresh    q quit";
+        ? "1–6 views · ↔ thread · ↕ scroll · q quit"
+        : "1–6 views    ← → thread    ↑ ↓ browse    r refresh    q quit";
   const status =
     rows.length > available && width >= 75 ? "    " + (offset + 1) + "/" + rows.length : "";
   const lines = [...top, ...visible, line(error || keys + status, error ? "blocked" : "dim")].slice(

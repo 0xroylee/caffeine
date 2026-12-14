@@ -15,13 +15,14 @@ repo=$(CDPATH='' cd "$(dirname "$entry")/.." && pwd -P)
 case ${1:-} in
     update) shift; exec "$repo/install" --update "$@" ;;
     route) shift; exec node "$repo/automation/coffee-bean/skills/intake-task/scripts/routes.mjs" "$@" ;;
-    board)
+    board|checkpoint)
+        command_name=$1
         shift
         if ! command -v node >/dev/null 2>&1; then
-            echo "bean board requires Node.js 24 or later." >&2
+            echo "bean $command_name requires Node.js 24 or later." >&2
             exit 1
         fi
-        exec node "$repo/automation/coffee-bean/lark/board.mjs" "$@"
+        exec node "$repo/automation/coffee-bean/lark/$command_name.mjs" "$@"
         ;;
     job)
         shift
@@ -52,6 +53,7 @@ case ${1:-} in
         echo "Usage: bean update [codex|claude|all] [--backup-existing]"
         echo "       bean route ls|verify|pick [options]"
         echo "       bean board [options] (see bean board --help)"
+        echo "       bean checkpoint save|show --run DIR (see bean checkpoint --help)"
         echo "       bean job [command] (see bean job --help)"
         echo "       bean bench check|init|harvest [--repo DIR] (harvest: --pr N [options])"
         echo "       bean score --pr N [--pr N ...] [options] | report [--repo DIR] [--json]"

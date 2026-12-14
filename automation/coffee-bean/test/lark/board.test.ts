@@ -43,7 +43,7 @@ test("terminal joins only the selected Board thread, delivery and issue workspac
     assert.equal(stage(readBoard(scope, "om_other").selected!), "brief saved on Board");
     db.exec("INSERT INTO grill_turns VALUES('om_other','turn-3',3)");
     assert.equal(stage(readBoard(scope, "om_other").selected!), "intake");
-    const issue = "https://github.com/user/product/issues/7";
+    const issue = "https://github.com/User/Product/issues/7";
     const pr = "https://github.com/user/product/pull/11";
     db.prepare("INSERT INTO implementation_jobs VALUES(?,?,'running','lead',NULL,NULL)").run(
       "om_first",

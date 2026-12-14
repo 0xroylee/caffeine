@@ -7,6 +7,7 @@ const root = resolve(import.meta.dir, "..");
 const entries = [
   ["src/lark/cli-main.ts", "lark/cli.mjs"],
   ["src/lark/board-main.ts", "lark/board.mjs"],
+  ["src/lark/checkpoint-main.ts", "lark/checkpoint.mjs"],
   ["src/workers/job-main.ts", "workers/job.mjs"],
   ["src/lark/delivery-worker-main.ts", "lark/delivery-worker.mjs"],
   ...["repo-config", "open-reviewed-pr", "skill-scope", "dispatch-once"].map(name => [`src/intake-task/${name}-main.ts`, `skills/intake-task/scripts/${name}.mjs`]),

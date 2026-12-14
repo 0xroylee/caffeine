@@ -10,6 +10,10 @@ Run the original dispatch command with `--check-delivery` against the same state
 
 In the [reviewer comparison](../examples/benchmarks/planning/README.md#compare-pi-reviewers), trial `t07` caught the wrong Linux link and passed the corrected file. The runner compared `**VERDICT: NEEDS_CHANGES**` literally with `NEEDS_CHANGES`. The [scorer](../examples/benchmarks/planning/review_diffs.py) now removes bold formatting around the final line before reading its label. The [regression test](../examples/benchmarks/planning/test_review_decisions.py) checks both verdicts and rejects a PASS followed by a qualification.
 
+## Why does the local run show checkpoints while the selected thread shows none?
+
+On a case-sensitive filesystem, configure delivery for `user/product` and save the GitHub issue URL with `User/Product`. The board used the URL spelling as a directory name and missed both the handoff and worker evidence. The [board lookup](../automation/coffee-bean/src/lark/board-view.ts) now matches repository names case-insensitively and uses the spelling on disk. It refuses ambiguous directories. The [checkpoint tests](../automation/coffee-bean/test/lark/checkpoints.test.ts) check the exact path and selected run. The [Workers test](../automation/coffee-bean/test/lark/board.test.ts) exercises the same lookup for review evidence.
+
 ## Why can a recorded Pi worker have no matching Herdr pane?
 
 Paseo can run Pi outside Herdr. For a session open in Herdr, the Board must match one recorded role to one pane. If a coordinator and a historical worker claim the same session path, copying the historical worker's record used to hide its claim and make the pane appear under Coordinator. The Board now counts claims across the workspace's saved records before deciding which worker can display a pane. Adding a duplicate keeps the ambiguous pane hidden. Saved Paseo rows remain available. [Public CLI regression test](../automation/coffee-bean/test/lark/board-herdr.test.ts)

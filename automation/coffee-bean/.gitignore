@@ -3,6 +3,7 @@ node_modules/
 # Node runtime bundles from scripts/build.ts
 /lark/cli.mjs
 /lark/board.mjs
+/lark/checkpoint.mjs
 /workers/job.mjs
 /lark/delivery-worker.mjs
 /skills/intake-task/scripts/routes.mjs
