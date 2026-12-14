@@ -38,7 +38,7 @@ test("spool listener ingests, deduplicates, recovers and rejects invalid files",
       replies.push(await req.json()); return Response.json({ code: 0, data: { message_id: `om_ack_${replies.length}` } });
     },
   });
-  spool.bind({ lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
+  spool.bind({ click: bridge.clickCard, lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
   const put = (folder: string, id: string, data: unknown) => writeFileSync(join(spoolDir, folder, `${id}.json`), typeof data === "string" ? data : JSON.stringify(data));
   put("processing", "om_u11_root", fixture("om_u11_root"));
   put("", "bad", "{");
@@ -643,3 +643,62 @@ test("U11b migrates reviewed-head spool dispositions without changing terminal r
   assert.equal(typeof j.query("SELECT first_claim_at FROM spool_dispositions WHERE message_id=?", id)[0]?.first_claim_at, "number");
   await j.stop(worker);
 }), 20000);
+
+
+function cardEvent(id: string, receipt: string, operator = "ou_fixture_user", chat = "oc_fixture") {
+  return { header: { event_id: id, event_type: "card.action.trigger", create_time: String(Date.now()) },
+    event: { host: "im_message", operator: { open_id: operator }, action: { tag: "button", value: { actionId: "coffee.intake", index: 0 } },
+      context: { open_message_id: receipt, open_chat_id: chat } } };
+}
+
+test("CARDS J1 a spooled new request gets an interactive card and survives restart", async () => withSpoolJourney(async (j) => {
+  const root = "om_cards_j1";
+  const worker = await j.start("cards");
+  j.publish(root, journeyMessage(root, "新增商品或功能"));
+  await j.ingested(root);
+  const replies = j.lines("replies").map(line => JSON.parse(line));
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].msg_type, "interactive");
+  const content = JSON.parse(replies[0].content);
+  const firstButton = content.body.elements.find((element: { tag: string }) => element.tag === "column_set").columns[0].elements[0];
+  assert.equal(firstButton.text.content, "新增商品");
+  assert.deepEqual(firstButton.behaviors[0].value, { actionId: "coffee.intake", index: 0 });
+  await j.stop(worker);
+  const restarted = await j.start("cards");
+  assert.equal(j.query("SELECT state FROM intake_cards WHERE root=?", root)[0]?.state, "open");
+  await j.stop(restarted);
+}), 25000);
+
+test("CARDS J2 spooled card clicks answer as the requester only", async () => withSpoolJourney(async (j) => {
+  const root = "om_cards_j2";
+  const worker = await j.start("cards");
+  j.publish(root, journeyMessage(root, "新增商品或功能"));
+  await j.ingested(root);
+  j.publish("card_ev_a", cardEvent("ev_a", "om_fixture_ack_1"));
+  await j.ingested("card_ev_a");
+  await until(() => j.lines("replies").length === 2, "Second turn reply missing");
+  j.publish("card_ev_a", cardEvent("ev_a", "om_fixture_ack_1"));
+  await j.ingested("card_ev_a");
+  assert.equal(j.lines("replies").length, 2);
+  const skip = async (id: string, event: unknown) => {
+    j.publish(id, event);
+    await until(() => j.missing(id) && j.disposition(id)?.state === "skipped", `No skipped disposition for ${id}`);
+    assert.equal(j.lines("replies").length, 2);
+  };
+  await skip("card_ev_stale", cardEvent("ev_stale", "om_fixture_ack_1"));
+  await skip("card_ev_other", cardEvent("ev_other", "om_fixture_ack_2", "ou_other"));
+  await skip("card_ev_chat", cardEvent("ev_chat", "om_fixture_ack_2", "ou_fixture_user", "oc_other"));
+  const invalid = [
+    ["card_ev_token", { ...cardEvent("ev_token", "om_fixture_ack_2"), token: "secret" }],
+    ["card_ev_name", cardEvent("ev_mismatch", "om_fixture_ack_2")],
+    ["card_ev_tag", (() => { const e = cardEvent("ev_tag", "om_fixture_ack_2"); e.event.action.tag = "select_static"; return e; })()],
+    ["card_ev_index", (() => { const e = cardEvent("ev_index", "om_fixture_ack_2"); return { ...e, event: { ...e.event, action: { ...e.event.action, value: { ...e.event.action.value, index: "0" } } } }; })()],
+    ["card_ev_type", (() => { const e = cardEvent("ev_type", "om_fixture_ack_2"); e.header.event_type = "other"; return e; })()],
+  ] as const;
+  for (const [id, event] of invalid) j.publish(id, event);
+  j.publish("card_ev_valid", cardEvent("ev_valid", "om_fixture_ack_2"));
+  await j.ingested("card_ev_valid");
+  for (const [id] of invalid) await until(() => existsSync(j.path(id, "rejected")), `${id} was not rejected`);
+  const board = await j.stop(worker);
+  assert.ok(board.some(row => row.re && row.text.includes("新增商品")));
+}), 35000);

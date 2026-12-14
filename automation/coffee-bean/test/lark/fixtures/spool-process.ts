@@ -38,7 +38,7 @@ const bridge = openBridge({ appId: "cli_fixture", appSecret: "fixture", chatId: 
     return Response.json({ code: 0, data: { message_id: "om_fixture_reply" } });
   },
 });
-if (mode !== "socket") spool.bind({ lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
+if (mode !== "socket") spool.bind({ click: bridge.clickCard, lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
 const previousAttempts = mode === "fail" ? bridge.readDisposition(id)?.attempts ?? 0 : 0;
 await bridge.chat.initialize();
 if (mode === "scan") writeFileSync(join(dir, "ready"), "1");

@@ -41,7 +41,7 @@ const bridge = openBridge({ appId: "cli_fixture", appSecret: "fixture", chatId: 
     return Response.json({ code: 0, data: { message_id: "om_ack_fixture" } });
   },
 });
-spool.bind({ lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
+spool.bind({ click: bridge.clickCard, lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
 await bridge.chat.initialize();
 const deadline = Date.now() + 8000;
 while (Date.now() < deadline && bridge.readDisposition(id)?.state !== "ingested" && !existsSync(join(spoolDir, "rejected", `${id}.json`))) await Bun.sleep(25);

@@ -17,6 +17,7 @@ LarkChannel.prototype.connect = async function () {
 };
 
 const spool = createSpoolChannelFactory({ dir: join(dir, "spool") });
+let replyCount = 0;
 const bridge = openBridge({
   appId, chatId, appSecret: "fixture", stateDir: dir,
   ...(mode.startsWith("kickoff") && {
@@ -39,6 +40,12 @@ const bridge = openBridge({
         return { ...issue, open };
       },
     },
+  }),
+  ...(mode === "cards" && {
+    cards: true,
+    grill: () => ({ questions: [{ question: "想新增什麼？", options: [
+      { title: "新增商品", detail: "販售 T-shirt" }, { title: "新增功能", detail: "讓客人自訂印字" },
+    ] }] }),
   }),
   ...(mode === "privacy" && {
     grill: ({ request }) => {
@@ -65,10 +72,10 @@ const bridge = openBridge({
   request: async (request) => {
     if (request.url.includes("tenant_access_token")) return Response.json({ code: 0, tenant_access_token: "fixture" });
     appendFileSync(join(dir, "replies"), `${JSON.stringify(await request.json())}\n`);
-    return Response.json({ code: 0, data: { message_id: "om_fixture_ack", create_time: String(Date.now() - 1000) } });
+    return Response.json({ code: 0, data: { message_id: `om_fixture_ack_${++replyCount}`, create_time: String(Date.now() - 1000) } });
   },
 });
-spool.bind({ lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
+spool.bind({ click: bridge.clickCard, lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
 const stop = new Promise<void>((resolve) => process.once("SIGTERM", () => resolve()));
 await bridge.chat.initialize();
 writeFileSync(join(dir, "ready"), "1");

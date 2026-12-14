@@ -3,13 +3,14 @@ import { lstat, mkdir, open, readdir, realpath, rename, unlink } from "node:fs/p
 import { dirname, join, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { LarkChannel, normalize, type NormalizedMessage } from "@larksuite/channel";
+import { LarkChannel, normalize, normalizeCardAction, type CardActionEvent, type NormalizedMessage } from "@larksuite/channel";
 import type { createLarkAdapter } from "@larksuite/vercel-chat-adapter";
 
 export type SpoolDisposition = "ingested" | "skipped" | "failed" | "expired";
 export type SpoolAck = Exclude<SpoolDisposition, "expired"> | "waiting-for-root";
 type Row = { state: string | null; attempts: number; first_claim_at: number | null; waiting_for_root: number } | undefined;
 type Store = {
+  click: (evt: CardActionEvent) => SpoolAck;
   lookup: (root: string) => string | undefined;
   readsWithoutRoot: (message: Pick<NormalizedMessage, "content" | "rawContentType" | "mentionedBot">) => boolean;
   read: (id: string) => Row;
@@ -107,6 +108,26 @@ function envelopeFrom(value: unknown, name: string) {
   };
 }
 
+function cardEnvelopeFrom(value: unknown, name: string) {
+  const envelope = object(value, ["header", "event"]);
+  const header = object(envelope?.header, ["event_id", "event_type", "create_time"]);
+  const event = object(envelope?.event, ["host", "operator", "action", "context"]);
+  const operator = object(event?.operator, ["open_id"]);
+  const action = object(event?.action, ["tag", "value"]);
+  const actionValue = object(action?.value, ["actionId", "index"]);
+  const context = object(event?.context, ["open_message_id", "open_chat_id"]);
+  if (!identifier(header?.event_id) || !/^[A-Za-z0-9_-]{1,123}$/.test(header.event_id) ||
+      name !== `card_${header.event_id}.json` || header.event_type !== "card.action.trigger" ||
+      !optionalTimestamp(header.create_time) || event?.host !== "im_message" ||
+      !identifier(operator?.open_id) || action?.tag !== "button" || actionValue?.actionId !== "coffee.intake" ||
+      typeof actionValue.index !== "number" || !Number.isInteger(actionValue.index) || actionValue.index < 0 || actionValue.index > 2 ||
+      !identifier(context?.open_message_id) || !identifier(context?.open_chat_id)) return undefined;
+  const click = normalizeCardAction({ operator: { open_id: operator.open_id }, action: { tag: "button", value: actionValue },
+    context: { open_message_id: context.open_message_id, open_chat_id: context.open_chat_id } });
+  if (!click) return undefined;
+  return { click, id: `card_${header.event_id}`, time: Number(header.create_time) || 0 };
+}
+
 export class SpoolUsageError extends Error {}
 const runFile = promisify(execFile);
 async function checkDirectory(path: string, scope: "spool" | "ancestor" = "spool") {
@@ -173,7 +194,7 @@ async function readBounded(path: string, entry: Stats) {
   }
 }
 
-type Candidate = { name: string; path: string; payload: NonNullable<ReturnType<typeof envelopeFrom>> };
+type Candidate = { name: string; path: string } & ({ kind: "message"; payload: NonNullable<ReturnType<typeof envelopeFrom>> } | { kind: "card"; payload: NonNullable<ReturnType<typeof cardEnvelopeFrom>> });
 
 export function createSpoolChannelFactory({ dir, onError = (name: string) => console.error("Spool file rejected:", JSON.stringify(name)) }: { dir: string; onError?: (name: string) => void }) {
   const configuredDir = resolve(dir);
@@ -267,9 +288,16 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
             }
             const entry = await lstat(path);
             if (!entry.isFile() || entry.size > maxFileBytes) throw new Error("Invalid spool file");
-            const payload = envelopeFrom(JSON.parse(await readBounded(path, entry)), name);
-            if (!payload) throw new Error("Invalid spool envelope");
-            candidates.push({ name, path, payload });
+            const value = JSON.parse(await readBounded(path, entry));
+            if (name.startsWith("card_")) {
+              const payload = cardEnvelopeFrom(value, name);
+              if (!payload) throw new Error("Invalid spool envelope");
+              candidates.push({ name, path, kind: "card", payload });
+            } else {
+              const payload = envelopeFrom(value, name);
+              if (!payload) throw new Error("Invalid spool envelope");
+              candidates.push({ name, path, kind: "message", payload });
+            }
           } catch {
             await reject(path, name);
             if (validId) {
@@ -279,9 +307,12 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
           }
         }
       }
+      const sortFields = (candidate: Candidate) => candidate.kind === "card"
+        ? { root: 1, time: candidate.payload.time, id: candidate.payload.id }
+        : { root: Number(Boolean(candidate.payload.event.message.root_id)), time: Number(candidate.payload.event.message.create_time) || 0, id: candidate.payload.event.message.message_id };
       candidates.sort((a, b) => {
-        const x = a.payload.event.message, y = b.payload.event.message;
-        return Number(Boolean(x.root_id)) - Number(Boolean(y.root_id)) || (Number(x.create_time) || 0) - (Number(y.create_time) || 0) || x.message_id.localeCompare(y.message_id);
+        const x = sortFields(a), y = sortFields(b);
+        return x.root - y.root || x.time - y.time || x.id.localeCompare(y.id);
       });
       for (const candidate of candidates) {
         if (stopped) return;
@@ -293,8 +324,10 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
         }
       }
     }
-    async function dispatch(store: Store, { name, path, payload }: Candidate) {
-      const { message_id: id, root_id: root } = payload.event.message;
+    async function dispatch(store: Store, candidate: Candidate) {
+      const { name, path, payload } = candidate;
+      const id = candidate.kind === "card" ? candidate.payload.id : candidate.payload.event.message.message_id;
+      const root = candidate.kind === "message" ? candidate.payload.event.message.root_id : undefined;
       const existing = store.read(id);
       const remove = () => unlink(path).catch(() => reject(path, name));
       if (existing?.state === "expired") {
@@ -310,32 +343,36 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
         }
       };
       // Keep replies that need their root out of the SDK's seen cache while waiting.
-      if (root && (!store.lookup(root) || (
+      if (candidate.kind === "message" && root && (!store.lookup(root) || (
         existing?.waiting_for_root === 1 && existing.first_claim_at != null && Date.now() - existing.first_claim_at > 86400000
       ))) {
-        const type = payload.event.message.message_type;
+        const type = candidate.payload.event.message.message_type;
         const independent = (type === "text" || type === "post") &&
-          await normalize(payload.event, { botIdentity: channel.getBotIdentity() }).then(store.readsWithoutRoot, () => false);
+          await normalize(candidate.payload.event, { botIdentity: channel.getBotIdentity() }).then(store.readsWithoutRoot, () => false);
         if (!independent) {
           await waitForRoot();
           return;
         }
       }
       if (existing && existing.attempts >= 2) { await reject(path, name); return; }
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      const result = new Promise<SpoolAck>((resolve) => {
-        waiting = { id, resolve };
-        timeout = setTimeout(() => resolve("failed"), 300_000);
-      });
       let disposition: SpoolAck;
-      try {
-        // Private dispatcher is pinned to @larksuite/channel 0.7.1.
-        const shim = channel as unknown as { dispatcher: { invoke: (event: unknown) => Promise<unknown> } };
-        await shim.dispatcher.invoke(payload);
-        disposition = await result;
-      } catch {
-        disposition = "failed";
-      } finally { if (timeout) clearTimeout(timeout); waiting = undefined; }
+      if (candidate.kind === "card") {
+        try { disposition = store.click(candidate.payload.click); } catch { disposition = "failed"; }
+      } else {
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        const result = new Promise<SpoolAck>((resolve) => {
+          waiting = { id, resolve };
+          timeout = setTimeout(() => resolve("failed"), 300_000);
+        });
+        try {
+          // Private dispatcher is pinned to @larksuite/channel 0.7.1.
+          const shim = channel as unknown as { dispatcher: { invoke: (event: unknown) => Promise<unknown> } };
+          await shim.dispatcher.invoke(payload);
+          disposition = await result;
+        } catch {
+          disposition = "failed";
+        } finally { if (timeout) clearTimeout(timeout); waiting = undefined; }
+      }
       if (disposition === "waiting-for-root") { await waitForRoot(); return; }
       const row = store.record(id, disposition);
       if (disposition === "failed") {

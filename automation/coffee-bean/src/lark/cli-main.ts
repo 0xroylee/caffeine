@@ -48,8 +48,10 @@ if (invalidSource || !command || !(command in arities) || args.length !== aritie
           deliveryStateDir: process.env.COFFEE_DELIVERY_STATE,
           deliveryBase: process.env.COFFEE_GITHUB_BASE,
           reportsEnabled: process.env.COFFEE_LARK_REPORTS === "1",
+          cards: command === "listen" && process.env.COFFEE_LARK_INTAKE_CARDS === "1",
           grill: command === "listen" && process.env.COFFEE_LARK_GRILL_CONFIG
             ? createGrill(process.env.COFFEE_LARK_GRILL_CONFIG, undefined, {
+                cards: process.env.COFFEE_LARK_INTAKE_CARDS === "1",
                 githubRepo: process.env.COFFEE_GITHUB_REPO,
               })
             : undefined,
@@ -58,7 +60,7 @@ if (invalidSource || !command || !(command in arities) || args.length !== aritie
       }),
       (value) => Effect.promise(() => value.close()),
     );
-    if (spool) spool.bind({ lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
+    if (spool) spool.bind({ click: bridge.clickCard, lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
     if (command === "listen") {
       yield* Effect.acquireRelease(
         Effect.tryPromise({ try: () => bridge.chat.initialize(), catch: failure }),
