@@ -40,7 +40,7 @@ Follow `nextAction` from `current`. For `same-worker`, return the reproducer to 
 
 Use this route for local changes with one or more independently testable checkpoints. Keep the confirmed brief, scope, check IDs, budget and run directory. The current coordinator owns progression. Use the approved provider and model in the host's `workers.yaml`. Verify Herdr 0.9.0 with Pi 1.7.0 or 1.10.0, its Pi integration, one implementer pane and one to three dedicated reviewer panes at the same clean checkout, and an allowlist containing `read` plus `edit` or `write`. Role route overrides are incompatible. Keep the normal planning, permissions, [review rules](review.md) and budget limits.
 
-Prepare a trusted JSON object outside the checkout mapping each required check ID to an argument array, for example `{"unit":["node","--test"]}`. Include all baseline and task checks. Use a new external run directory. Keep the original files private.
+Before launch, [prepare the acceptance cases](acceptance.md) and include them in the brief. Only pin commands that can run at every checkpoint where the controller requires them. Prepare a trusted JSON object outside the checkout mapping each required check ID to an argument array, for example `{"unit":["node","--test"]}`. Include all baseline and task checks. Use a new external run directory. Keep the original files private.
 
 ```sh
 bean runtime check --for local --repo "$product_repo" --task "$task_settings"

@@ -14,7 +14,7 @@ If the stored format changes, check release or deployment evidence for whether t
 
 When an uncertainty could change the implementation, keep one worked example with the accepted plan. Give the input or user action, the expected observable result, and a plausible wrong result the check must distinguish. If the brief and project evidence leave the product outcome open, take the example to the requester when that choice blocks work. A demo cannot decide the user's preference.
 
-For a technical uncertainty, use the cheapest observation that settles it. Reuse an existing check or run a disposable [prototype](https://github.com/cursor/plugins/blob/eb55343ae3a4756eb49fee9367d1e870992414b4/pstack/skills/poteto-mode/playbooks/prototype.md) within the authorized scope. For a rejected write, for example, reopen the store and inspect the affected records. Record the observation or remaining uncertainty and which work can proceed. A known change with a direct acceptance check proceeds directly.
+For a technical uncertainty, use the cheapest observation that settles it. Reuse an existing check or run a disposable [prototype](https://github.com/cursor/plugins/blob/eb55343ae3a4756eb49fee9367d1e870992414b4/pstack/skills/poteto-mode/playbooks/prototype.md) within the authorized scope. For a rejected write, for example, reopen the store and inspect the affected records. Record the observation or remaining uncertainty and which work can proceed. A known change with a direct acceptance check proceeds directly. Flag gaps where a plausible wrong result would pass. Hand those gaps to the coordinator for [acceptance tests](acceptance.md#write-the-test) after planning.
 
 ### Accept the plan
 
