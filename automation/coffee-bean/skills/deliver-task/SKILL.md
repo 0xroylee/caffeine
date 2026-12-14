@@ -47,7 +47,7 @@ Use the [intake routing rule](../intake-task/references/handoff.md#choose-the-co
 
 ## Stage references
 
-Read the reference for the active stage. At launch, use [worker context](references/worker-context.md) to resolve required skills and optional methods on the worker’s host. Coffee Bean defines roles, budgets, permission checks and review rules. The selected runtime hosts managed agents and records their activity.
+Read the reference for the active stage. For new managed work, follow the [pinned stages and decisions](references/runtime.md#paseo-workflow). At launch, use [worker context](references/worker-context.md) to resolve required skills and optional methods on the worker’s host. Coffee Bean defines roles, budgets, permission checks and review rules. The selected runtime hosts managed agents and records their activity.
 
 | When | Read and act |
 | --- | --- |

@@ -1,0 +1,388 @@
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { isDeepStrictEqual } from "node:util";
+import { checkEvidence } from "../intake-task/open-reviewed-pr.ts";
+import {
+  validPlan,
+  readReports,
+  type ReviewPlan,
+  type ScopeSetting,
+} from "../intake-task/checkpoint-review.ts";
+import { deliveryRuntime } from "../shared/runtime-selection.ts";
+import { defaultBlueprint } from "./blueprint.ts";
+import {
+  createWorkflow,
+  current,
+  stageChecks,
+  recovery,
+  saveWorkflow,
+  step,
+  validateWorkflow,
+  type Workflow,
+} from "./engine.ts";
+import { parseWorkflowPolicy, type WorkflowPolicy } from "./policy.ts";
+
+export const managedMarker = "paseo-workflow.json";
+type Settings = {
+  runtime?: string;
+  baseline_commit: string;
+  required_checks: string[];
+  review_scopes?: ScopeSetting[];
+  blueprint?: Workflow["blueprint"];
+  workflow_policy?: WorkflowPolicy;
+};
+type State = {
+  version: 1;
+  settings: Settings;
+  flow: Workflow;
+  decisions: Decision[];
+  tree?: string;
+};
+export type Decision = {
+  stage: string;
+  checkpoint: string;
+  round: number;
+  outcome: "pass" | "fail" | "missing";
+  tree?: string;
+  receipts?: unknown;
+  reviewPlan?: unknown;
+  review?: string;
+};
+const oid = (value: unknown): value is string =>
+  typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
+const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+const stateFile = (run: string) => join(run, "paseo-state.json");
+const jsonCopy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+function atomic(file: string, value: unknown) {
+  const temp = file + "." + process.pid + "." + Math.random().toString(16).slice(2) + ".tmp";
+  try {
+    writeFileSync(temp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    renameSync(temp, file);
+  } finally {
+    try {
+      unlinkSync(temp);
+    } catch {
+      /* renamed or never created */
+    }
+  }
+}
+// SQLite holds an OS-released lock; the atomic state file remains authoritative
+// even if the process dies before the transaction commits or the CLI replies.
+function locked<T>(run: string, action: () => T): T {
+  mkdirSync(run, { recursive: true, mode: 0o700 });
+  // Keep legacy publication and check-only commands free of SQLite startup warnings.
+  const { DatabaseSync } = createRequire(import.meta.url)(
+    "node:sqlite",
+  ) as typeof import("node:sqlite");
+  const db = new DatabaseSync(join(run, ".paseo-workflow.sqlite"));
+  try {
+    db.exec("PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE");
+    try {
+      const result = action();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  } finally {
+    db.close();
+  }
+}
+function validateSettings(settings: Settings) {
+  deliveryRuntime(settings?.runtime);
+  if (settings.workflow_policy !== undefined)
+    parseWorkflowPolicy(settings.workflow_policy, "workflow_policy");
+  if (
+    !oid(settings?.baseline_commit) ||
+    !Array.isArray(settings.required_checks) ||
+    settings.required_checks.some(
+      (id) => typeof id !== "string" || !id.trim() || id !== id.trim(),
+    ) ||
+    new Set(settings.required_checks).size !== settings.required_checks.length
+  )
+    throw new Error("Invalid pinned baseline or required checks.");
+  if (settings.workflow_policy?.delivery?.target === "local")
+    throw new Error("Local-only workflow policy cannot publish a PR.");
+}
+function create(settings: Settings, checkpoints: string[]): Workflow {
+  return createWorkflow({
+    blueprint: settings.blueprint,
+    checkpoints,
+    runtime: "paseo",
+    target: "pr",
+    requiredChecks: settings.required_checks,
+    policy: settings.workflow_policy,
+  });
+}
+function pinMarker(settingsFile: string, run: string) {
+  const path = join(dirname(resolve(settingsFile)), managedMarker),
+    expected = resolve(run);
+  try {
+    writeFileSync(path, JSON.stringify({ version: 1, run: expected }) + "\n", {
+      flag: "wx",
+      mode: 0o600,
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  const marker = read(path);
+  if (marker?.version !== 1 || typeof marker.run !== "string" || resolve(marker.run) !== expected)
+    throw new Error("Managed workflow marker conflicts with this run.");
+}
+function save(run: string, state: State) {
+  atomic(stateFile(run), state);
+  saveWorkflow(run, state.flow);
+}
+function checkReceipts(settings: Settings, tree: string, receipts: unknown, previous: Decision[]) {
+  if (!Array.isArray(receipts)) throw new Error("Supply check receipts for this candidate.");
+  const seen = new Set<string>();
+  for (const r of receipts) {
+    if (
+      !r ||
+      typeof r !== "object" ||
+      !settings.required_checks.includes(r.required_check) ||
+      r.baseline_commit !== settings.baseline_commit ||
+      r.candidate_tree !== tree ||
+      !["PASS", "FAIL"].includes(r.status) ||
+      seen.has(r.required_check)
+    )
+      throw new Error("Ambiguous, stale or invalid check receipt.");
+    seen.add(r.required_check);
+    for (const old of previous) {
+      if (old.tree !== tree || !Array.isArray(old.receipts)) continue;
+      const prior = old.receipts.find((x: any) => x?.required_check === r.required_check);
+      if (prior && !isDeepStrictEqual(prior, r))
+        throw new Error("A receipt changed for the same candidate tree.");
+    }
+  }
+  return receipts as {
+    required_check: string;
+    baseline_commit: string;
+    candidate_tree: string;
+    status: string;
+  }[];
+}
+function receiptOutcome(receipts: ReturnType<typeof checkReceipts>, ids: string[]) {
+  const matches = ids.map((id) => receipts.find((r) => r.required_check === id));
+  if (matches.some((r) => r?.status === "FAIL")) return "fail";
+  return matches.some((r) => !r) ? "missing" : "pass";
+}
+function apply(state: State, decision: Decision): State {
+  const { flow, settings } = state,
+    stage = current(flow);
+  if (
+    !decision ||
+    decision.stage !== flow.stage ||
+    decision.checkpoint !== flow.checkpoints[flow.index] ||
+    decision.round !== flow.round ||
+    !["pass", "fail", "missing"].includes(decision.outcome)
+  )
+    throw new Error("Decision does not match the active stage, checkpoint and round.");
+  if (decision.outcome === "missing" && state.decisions.some((d) => isDeepStrictEqual(d, decision)))
+    throw new Error("This missing-evidence decision was already recorded.");
+  const action = stage.action;
+  if (["build", "fix", "checks", "qa", "review", "deliver"].includes(action) && !oid(decision.tree))
+    throw new Error("A full candidate tree is required.");
+  if (["checks", "qa", "review", "deliver"].includes(action) && decision.tree !== state.tree)
+    throw new Error("Evidence does not match the frozen candidate tree.");
+  let receipts: ReturnType<typeof checkReceipts> | undefined;
+  if (decision.receipts !== undefined || ["checks", "qa", "review"].includes(action)) {
+    // A rebuild starts a new verification attempt, even for an identical tree.
+    const frozenAt = flow.history.findLastIndex((event) => {
+      const kind = flow.blueprint.stages[event.stage]!.action;
+      return kind === "build" || kind === "fix";
+    });
+    receipts = checkReceipts(
+      settings,
+      decision.tree!,
+      decision.receipts,
+      state.decisions.slice(frozenAt + 1),
+    );
+  }
+  if (action === "checks" || action === "qa") {
+    const ids = stageChecks(flow);
+    const outcome = receiptOutcome(receipts!, ids);
+    if (outcome !== decision.outcome || outcome === "missing")
+      throw new Error("Check receipts do not establish this outcome.");
+  }
+  if (action === "review") {
+    const plan = decision.reviewPlan as ReviewPlan;
+    if (
+      !validPlan(plan, settings.review_scopes ?? []) ||
+      plan.checkpoint !== decision.checkpoint ||
+      plan.round !== flow.round ||
+      plan.tree !== decision.tree ||
+      plan.baseline_commit !== settings.baseline_commit
+    )
+      throw new Error(
+        "A valid independent review plan for the active checkpoint, round and tree is required.",
+      );
+    const reports = readReports(decision.review);
+    if (
+      reports &&
+      Object.keys(reports).some((attempt) => !plan.assignments.some((a) => a.attempt === attempt))
+    )
+      throw new Error("Review reports include a stale attempt.");
+    const max = settings.workflow_policy?.review?.maxReviewers;
+    if (max !== undefined && plan.assignments.length > max)
+      throw new Error("Review plan exceeds the pinned reviewer limit.");
+    const earlier = state.decisions.filter((d) => d.reviewPlan && d.stage === decision.stage);
+    const recent = earlier
+      .filter((d) => d.checkpoint === decision.checkpoint && d.round === decision.round)
+      .at(-1)?.reviewPlan as ReviewPlan | undefined;
+    for (const a of plan.assignments) {
+      for (const old of earlier) {
+        const oldPlan = old.reviewPlan as ReviewPlan;
+        const previous = oldPlan.assignments.find((x) => x.attempt === a.attempt);
+        if (!previous) continue;
+        if (
+          old.checkpoint !== decision.checkpoint ||
+          old.round !== decision.round ||
+          !isDeepStrictEqual(previous, a) ||
+          !recent?.assignments.some((x) => x.attempt === a.attempt)
+        )
+          throw new Error("Stale or changed review attempt.");
+      }
+    }
+    const result = checkEvidence({
+      tree: decision.tree,
+      reviewPlan: plan,
+      required: settings,
+      receipts,
+      review: decision.review,
+    });
+    const outcome =
+      result.verdict === "PASS" ? "pass" : result.verdict === "NEEDS_CHANGES" ? "fail" : "missing";
+    if (outcome !== decision.outcome)
+      throw new Error("Review and check evidence does not establish this outcome.");
+  }
+  const next = step(flow, decision.outcome, decision.tree);
+  return {
+    ...state,
+    flow: next,
+    decisions: [...state.decisions, jsonCopy(decision)],
+    ...(action === "build" || action === "fix" ? { tree: decision.tree! } : {}),
+  };
+}
+function load(run: string, settings: Settings): State {
+  validateSettings(settings);
+  const state = read(stateFile(run)) as State;
+  if (
+    state.version !== 1 ||
+    !Array.isArray(state.decisions) ||
+    !state.flow ||
+    !isDeepStrictEqual(state.settings, jsonCopy(settings)) ||
+    !isDeepStrictEqual(state.flow.blueprint, jsonCopy(settings.blueprint ?? defaultBlueprint))
+  )
+    throw new Error("Managed workflow state or settings pin is missing or mismatched.");
+  validateWorkflow(state.flow);
+  let replay: State = {
+    version: 1,
+    settings: jsonCopy(settings),
+    flow: create(settings, state.flow.checkpoints),
+    decisions: [],
+  };
+  for (const decision of state.decisions) replay = apply(replay, decision);
+  if (!isDeepStrictEqual(replay, state))
+    throw new Error("Managed workflow decisions and evidence disagree with its state.");
+  return state;
+}
+export function initPaseo(
+  run: string,
+  settings: Settings,
+  checkpoints: string[],
+  settingsFile?: string,
+) {
+  return locked(run, () => {
+    validateSettings(settings);
+    const flow = create(settings, checkpoints);
+    if (settingsFile) pinMarker(settingsFile, run);
+    if (existsSync(stateFile(run))) {
+      const old = load(run, settings);
+      if (!isDeepStrictEqual(old.flow.checkpoints, checkpoints))
+        throw new Error("Checkpoint plan differs from the saved workflow.");
+      saveWorkflow(run, old.flow);
+      return old.flow;
+    }
+    save(run, { version: 1, settings: jsonCopy(settings), flow, decisions: [] });
+    return flow;
+  });
+}
+export function advancePaseo(run: string, settings: Settings, decision: Decision) {
+  return locked(run, () => {
+    const updated = apply(load(run, settings), decision);
+    save(run, updated);
+    return updated.flow;
+  });
+}
+export function showPaseo(run: string, settings: Settings) {
+  return locked(run, () => {
+    const state = load(run, settings);
+    saveWorkflow(run, state.flow);
+    return {
+      flow: state.flow,
+      stage: state.flow.stage === "end" ? null : current(state.flow),
+      tree: state.tree,
+      maxReviewers: settings.workflow_policy?.review?.maxReviewers,
+      parallel: settings.workflow_policy?.review?.parallel ?? true,
+      recovery: recovery(state.flow),
+      checks: state.flow.stage === "end" ? [] : stageChecks(state.flow),
+    };
+  });
+}
+export function validatePaseoPublication(
+  requiredFile: string | undefined,
+  tree: string | undefined,
+  evidence?: { reviewPlan?: unknown; review?: string | undefined; receipts?: unknown },
+) {
+  if (!requiredFile) return;
+  const settings = read(requiredFile) as Settings;
+  validateSettings(settings);
+  const markerFile = join(dirname(resolve(requiredFile)), managedMarker);
+  if (!existsSync(markerFile)) {
+    if (settings.blueprint !== undefined || settings.workflow_policy !== undefined)
+      throw new Error("Custom blueprint or policy requires a managed Paseo workflow marker.");
+    return;
+  }
+  const marker = read(markerFile);
+  if (marker?.version !== 1 || typeof marker.run !== "string" || !marker.run)
+    throw new Error("Managed Paseo workflow is not initialized.");
+  return locked(marker.run, () => {
+    const state = load(marker.run, settings);
+    if (
+      (state.flow.stage !== "end" && current(state.flow).action !== "deliver") ||
+      !oid(tree) ||
+      tree !== state.tree ||
+      state.flow.index !== state.flow.checkpoints.length - 1
+    )
+      throw new Error("Managed Paseo workflow has not reached delivery on the reviewed tree.");
+    const finalReview = state.decisions.findLast(
+      (d) => state.flow.blueprint.stages[d.stage]?.action === "review",
+    );
+    if (
+      !finalReview ||
+      !evidence ||
+      !isDeepStrictEqual(finalReview.reviewPlan, evidence.reviewPlan) ||
+      !isDeepStrictEqual(readReports(finalReview.review), readReports(evidence.review)) ||
+      !isDeepStrictEqual(finalReview.receipts, evidence.receipts)
+    )
+      throw new Error("Publication evidence differs from the accepted final review.");
+    const author = state.flow.history.findLast((event) => {
+      const action = state.flow.blueprint.stages[event.stage]!.action;
+      return action === "build" || action === "fix";
+    });
+    if (!author) throw new Error("Missing implementer stage.");
+    return state.flow.blueprint.stages[author.stage]!.worker === "build-mechanical"
+      ? "build-mechanical"
+      : "build";
+  });
+}

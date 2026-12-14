@@ -1,3 +1,4 @@
+import { recovery } from "../workflow/engine.ts";
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -205,7 +206,20 @@ function body(
 ) {
   const compact = width < 72;
   const note = (text: string) => wrap(clean(text), width).map((s) => line(s, "dim"));
+  const flow = view.workflow;
+  const budget=flow && recovery(flow);
+  const workflowHeader = flow ? [
+    line(clean(flow.runtime + " → " + flow.target + " · " + flow.checkpoints[flow.index] +
+      " · Round " + flow.round + " · " + (flow.stage === "end" ? "Completed" : flow.blueprint.stages[flow.stage]!.label)), "accent"),
+    ...(budget && flow.stage!=="end" && budget.remaining!==null?note("Attempts remaining "+budget.remaining+
+      (budget.investigate && flow.blueprint.stages[flow.stage]?.action==="fix" ? " · Investigate and replan":"")):[]),
+    ...note("Blueprint " + flow.blueprint.digest.slice(0,12) + " · " + flow.history.length + " transitions" +
+      (flow.tree ? " · Tree " + flow.tree.slice(0,12) : "")),
+  ] : [];
   if (page === "Checkpoints") {
+    if (flow && !view.progress)
+      return [...workflowHeader, ...flow.checkpoints.map((id,index) =>
+        line(clean((flow.stage==="end" || index < flow.index ? "✓ " : index===flow.index ? "● " : "○ ") + id)))];
     if (!view.progress)
       return note(
         view.progressNotice ??
@@ -221,6 +235,7 @@ function body(
       for (const part of wrap(clean(text), Math.max(1, width - indent.length)))
         rows.push(line(indent + part, tone));
     };
+    rows.push(...workflowHeader);
     add(data.title, "title");
     if (view.localRun && data.issue) add(data.issue, "dim");
     add(
@@ -265,6 +280,24 @@ function body(
     return rows;
   }
   if (page === "Blueprint") {
+    if (flow) {
+      const stages=flow.blueprint.stages;
+      const ids:string[]=[];
+      let id=flow.blueprint.start;
+      while(id!=="end"){ids.push(id); id=stages[id]!.next.pass!;}
+      ids.push(...Object.keys(stages).filter(key=>!ids.includes(key)));
+      const rows=ids.map((key):TableRow=>{
+        const stage=stages[key]!;
+        const active=flow.stage===key;
+        const last=flow.history.findLast(event=>event.stage===key && event.checkpoint===flow.checkpoints[flow.index]);
+        const seen=last?.outcome==="pass";
+        const label=(active?"● ":seen?"✓ ":last?.outcome==="fail"?"! ":"")+stage.label;
+        const edges=Object.entries(stage.next).map(([condition,target])=>condition+" → "+(stages[target]?.label??"End"));
+        const detail=[stage.check,...edges].filter(Boolean).join(" · ");
+        return {cells:compact?[label,stage.worker+" · "+detail]:[label,stage.worker,detail],tones:[active?"running":seen?"ready":"normal"]};
+      });
+      return [...workflowHeader, ...table(width, compact?["STAGE","OWNER / HANDOFF"]:["STAGE","OWNER","HANDOFF"],compact?[16,0]:[20,20,0],rows)];
+    }
     const rows = Object.values(blueprint.stages).map((step): TableRow => {
       const owners = step.roles.map((role) => blueprint.roles[role]).join(" / ");
       const next = Object.entries(step.next ?? {}).map(
@@ -362,7 +395,7 @@ function body(
   }
   if (page === "Workers") {
     const local = (view.localJobs ?? []).flatMap((job) => [
-      line(`${job.id} · ${job.owner} · ${job.status}`, stateTone(job.status)),
+      line(`${job.id} · ${job.owner} · ${job.delivery ? job.delivery.role+" · " : ""}${job.status}`, stateTone(job.status)),
       ...note([
         job.target,
         job.operation ? `op ${job.operation.seq} ${job.operation.state}` : null,
@@ -376,7 +409,8 @@ function body(
       width,
       ["ROLE KEY", "BLUEPRINT ROLE"],
       [13, 0],
-      Object.entries(blueprint.roles).map(([id, label]) => row(id, label)),
+      flow ? Object.entries(flow.blueprint.stages).map(([id,stage])=>row(id,stage.worker)) :
+        Object.entries(blueprint.roles).map(([id, label]) => row(id, label)),
     );
     const roles = view.workers.map(
       (w): TableRow => ({
@@ -385,6 +419,7 @@ function body(
       }),
     );
     const result = [
+      ...workflowHeader,
       ...(local.length ? [line("Local jobs", "title"), ...local, line("")] : []),
       ...configured,
       line(""),

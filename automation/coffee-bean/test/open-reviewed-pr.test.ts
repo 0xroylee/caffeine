@@ -259,3 +259,12 @@ test('non-pass, head mismatch, closed and pending publication leave no review co
     assert.equal(existsSync(dir), false);
   }
 });
+
+test('adapter evidence validation blocks publication before any GitHub call', () => {
+  const {api, creates, stateDir} = fixture();
+  let calls = 0;
+  assert.throws(() => openReviewedPr({...task, validateEvidence: () => { throw new Error('workflow incomplete'); }},
+    (endpoint, payload) => { calls++; return api(endpoint, payload); }, {stateDir}), /workflow incomplete/);
+  assert.equal(calls, 0);
+  assert.equal(creates.length, 0);
+});

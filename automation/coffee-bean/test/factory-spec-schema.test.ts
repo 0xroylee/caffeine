@@ -75,7 +75,7 @@ test("symlink and non-regular settings files stop", () => {
   expect(() => read(docs, {"workers/coordinator-long/worker.md":"160000"})).toThrow("regular file");
 });
 test("all unenforced fields stop at their source", () => {
-  for (const key of ["secrets", "mcpServers", "networkPolicy", "cloudProviders", "integrations", "blueprint", "scorerDefaults"]) {
+  for (const key of ["secrets", "mcpServers", "networkPolicy", "cloudProviders", "integrations", "scorerDefaults"]) {
     expect(() => read({"factory.yaml":factory+`${key}: {}\n`,"workers/coordinator-long/worker.md":lead})).toThrow(`does not act on ${key}`);
   }
   for (const key of ["spawnableBy", "runner", "secrets", "mcpServers", "requiredRepos", "networkPolicy"]) {
@@ -196,4 +196,22 @@ test("intake ignores scorer and benchmark contents and preserves routes and chec
   expect(after.routes).toEqual(before.routes); expect(after.requiredChecks).toEqual(before.requiredChecks);
   expect(read({"scorers/broken/scorer.md":"bad", "benchmarks/broken/suite.yaml":"bad"})).toBeNull();
   expect(read({...base, "scorers":"bad"}, {"scorers":"120000"})?.routes).toEqual(before.routes);
+});
+
+test("flat executable blueprint conforms to the pinned schema and validates committed roles", () => {
+  const graph = {
+    worker: "coordinator-long", start: { to: "build" }, stages: {
+      build: { worker: "build", prompt: "Build", to: "checks", "x-coffee-bean": { action: "build" } },
+      checks: { worker: "coordinator-long", prompt: "Check", to: [{stage:"review",when:"pass"},{stage:"fix",when:"fail"}], "x-coffee-bean": {action:"checks"} },
+      review: { worker: "review", prompt: "Review", to: [{stage:"deliver",when:"pass"},{stage:"fix",when:"fail"},{stage:"review",when:"missing"}], "x-coffee-bean": {action:"review"} },
+      fix: { worker: "build", prompt: "Fix", to: "checks", "x-coffee-bean": {action:"fix"} },
+      deliver: { worker: "coordinator-long", prompt: "Deliver", to: "end", "x-coffee-bean": {action:"deliver"} },
+    },
+  };
+  const text = factory + "blueprint: " + JSON.stringify(graph) + "\n";
+  expect(validFactory(parse(text))).toBe(true);
+  const docs = {"factory.yaml":text,"workers/coordinator-long/worker.md":lead,"workers/build/worker.md":build,"workers/review/worker.md":"---\n---\n"};
+  expect(read(docs)?.blueprint?.stages.review?.next.missing).toBe("review");
+  expect(() => read({...docs, "factory.yaml":text.replace('"worker":"build"', '"worker":"plan"')})).toThrow("unknown worker");
+  expect(() => read({...docs, "factory.yaml":factory + "blueprint: {}\n"})).toThrow("blueprint");
 });

@@ -50,7 +50,7 @@ Double-quoted `\u` and `\U` escapes must decode to well-formed Unicode: a lone s
 | `harness`, worker `x-coffee-bean`, factory `x-coffee-bean.runtime`, `x-coffee-bean.requiredChecks` and `x-coffee-bean.reviewScopes` | Applied to [runtime selection](#runtime-selection), routes, checks or [review scopes](#review-scopes). |
 | `schemaVersion`, `name`, `description`, `repositories`, `codeForges`, `workerRole` | Validated, but repository and forge descriptions are not checked against the product. |
 | `workerDefaults: {model: auto}` | Keeps role defaults. |
-| Worker body, `skills`, stages, automations, runners, webhooks, and other execution fields such as secrets and network policy | Stop intake because Coffee Bean does not act on them. |
+| Worker body, `skills`, unsupported stage types, automations, runners, webhooks, and other execution fields such as secrets and network policy | Stop intake because Coffee Bean does not act on them. |
 
 Other `x-*` namespaces are ignored. Unknown fields outside them stop intake. See [routes](routes.md) for precedence and route pins.
 
@@ -64,6 +64,12 @@ node "$intake_skill/scripts/repo-config.mjs" --repo "$product_repo" --base "$bas
 Bun works in place of Node; omit `--out` to preview. The helper reads Git objects at the confirmed baseline. A configured pin records `settings_tree`, the Git tree ID for `.coffee-bean`. Without settings it keeps the v1 bytes with `config_blob: null`. Reusing identical bytes is allowed; different bytes at the same pin path stop. Resume with saved pins. If a pin is lost, recover it from the confirmed baseline and original brief. A Git revert applies to runs based on the revert. Before dispatch, if no route pin or claim exists, resume builds the route snapshot from the baseline. An existing `config.json` stops intake and names `factory.yaml`; there is no fallback or migration command.
 
 Compatibility with Warp's product is untested. Warp's published examples use `schemaVersion: v1alpha1` and extra fields and do not validate against the 0.1 schemas. `harness.type` is passed through as the Coffee Bean provider ID, such as `claude`; availability is checked later. `claude-code` is not an alias for `claude`. The spec repository was created on 2026-12-09 and may change.
+
+## Executable blueprint
+
+Use `bean blueprint preview --repo "$product_repo" --base "$baseline_sha" --task "$task_settings" --json` to validate the committed graph before launching workers. A root `blueprint` supports flat Open Factory stages with a declared worker, prompt, outgoing edges and `x-coffee-bean.action`. The supported sequence is optional plan, build, checks, optional QA stages, independent review and delivery. Send failures to fix and recheck. Use `x-coffee-bean.check` on a QA stage to name a trusted required check. Unknown actions and bypasses fail validation. Keep the display-only board YAML separate.
+
+Put optional `workflowPolicy` under factory `x-coffee-bean` or at task top level. Task fields override individual repository fields. Supported sections are `checkpoints.strategy` (adaptive or explicit), `review.parallel`, `review.maxReviewers` (1–3), `recovery.maxAttempts`, `recovery.reviewRoundsBeforeInvestigation`, `recovery.repeatedFailure` (replan), and `delivery.target` (local or pr). The saved graph and policy govern execution under the confirmed permissions. Follow [runtime operations](../../deliver-task/references/runtime.md) for the selected route.
 
 ## Runtime selection
 

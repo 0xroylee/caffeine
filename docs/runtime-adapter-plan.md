@@ -31,7 +31,7 @@ Use `bean runtime check` before starting work. It reads settings locally, withou
 | Runtime | Lark and PR delivery | Local review | Local job |
 | --- | --- | --- | --- |
 | Paseo | Default | Existing workflow | Default |
-| Herdr | Unavailable | Two Pi sessions via `bean delivery` | Pi 1.7.0, opt in via `workers.yaml` |
+| Herdr | Unavailable | Separate Pi sessions via `bean delivery` | Pi 1.7.0, opt in via `workers.yaml` |
 | Orca | Unavailable | Unavailable | Unavailable |
 
 ```sh
@@ -49,7 +49,7 @@ For local jobs the check uses the requested runtime or the host’s `defaultBack
 
 ## Deliver a local change with Herdr
 
-Use one clean, dedicated Git checkout per checkpoint. Choose a trusted project and approved check commands. They execute on the host with the operator's permissions and can run project code. Keep the external run folder and worker state private. Run the CLI outside Herdr.
+Use one clean, dedicated Git checkout for the run. Choose a trusted project and approved check commands. They execute on the host with the operator's permissions and can run project code. Keep the external run folder and worker state private. Run the CLI outside Herdr.
 
 Install Herdr's Pi integration with `herdr integration install pi`. Configure the host in `~/.config/coffee-bean/workers.yaml`. Replace the example provider and model with the authorized Pi route. The default backend for standalone jobs can remain Paseo.
 
@@ -83,9 +83,11 @@ bean board --run "$work/run" --snapshot
 Supply one argv array for each required ID from the committed factory and task combined. The CLI pins those commands, the baseline and the Herdr profile. It checks each session's provider, model, thinking level and active tools. Both roles run with thinking off and without shell access. Only the implementer can edit. The reviewer must read the frozen diff and return a report bound to the assignment and tree. Each round keeps the diff, check logs, receipts and any review evidence under `round-N/`. A pass leaves the index and HEAD alone. The local record cannot authorize publication.
 
 - Use `bean delivery resume --run "$work/run"` for pending work. For a settled incomplete review, resume requests one new report on the same tree and round. The previous attempt stays in its own JSON file. The reviewer can read the diff and check logs. A pending turn keeps its original key. No background coordinator is required. A call polls for 30 seconds by default. `--wait-ms 0` advances one step. An individual launch or check can take longer.
-- For a confirmed blocker, the coordinator writes a focused correction and runs `bean delivery correct --run "$work/run" --brief "$work/fix.txt"`. The same sessions get up to three rounds. Each correction requires new checks and review. Preserve the evidence if a result is unknown or the budget runs out.
+- For a confirmed blocker, the coordinator writes a focused correction and runs `bean delivery correct --run "$work/run" --brief "$work/fix.txt"`. The sessions retain their evidence across rounds. The default local limit is 20 implementation attempts per checkpoint. Use `--max-attempts` to lower it. Each correction requires new checks and review. Preserve the evidence if a result is unknown or the budget runs out.
 - Exit 0 means the current tree passed, 1 indicates changes needed, 2 indicates pending work or insufficient evidence, and 3 signals a refusal or operational error. Check the phase and reason with `--json`. A board snapshot shows historical progress. Use `status` to verify the current tree.
 - Close the dedicated Pi sessions and panes after the run. Retain the private worker state to inspect the result. New jobs use fresh panes.
+
+For multiple goals, add `--checkpoints goals.json` with a JSON array of strings in execution order. Repeat `--reviewer-pane` for up to three reviewers at the same checkout. Each pane needs its own empty workspace. Use [workflow policy and review scopes](executable-blueprints.md#policy) to set the limits. Multi-checkpoint evidence is grouped under `CP1/`, `CP2/` and so on.
 
 Run the [opt-in end-to-end test](../automation/coffee-bean/test/workers/herdr-delivery.py) from a built source checkout with `python3 automation/coffee-bean/test/workers/herdr-delivery.py`. It uses a disposable home and checkout, real Herdr and Pi processes, and scripted model responses on loopback. It requires no provider credentials.
 

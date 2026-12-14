@@ -1,3 +1,4 @@
+import { readWorkflow, type Workflow } from "../workflow/engine.ts";
 import { latestProgress } from "../checkpoints.ts";
 import { runDirName, runsRoot } from "./run-paths.ts";
 import {
@@ -38,6 +39,7 @@ export type BoardView = {
   threads: Thread[];
   selected?: Thread;
   localRun?: boolean;
+  workflow?: Workflow | undefined;
   progress?: ReturnType<typeof latestProgress>;
   progressNotice?: string;
   events: Event[];
@@ -213,6 +215,7 @@ export function loadProgress(
   try {
     if (run) {
       view.progress = latestProgress(run);
+      view.workflow = readWorkflow(run);
       return;
     }
     const t = view.selected;
@@ -242,6 +245,7 @@ export function loadProgress(
     if (latest && (latest.data.coordinatorId !== t.runId || latest.data.issue !== t.issue))
       throw new Error("Unmatched run");
     view.progress = latest;
+    view.workflow = readWorkflow(dir);
   } catch {
     view.progressNotice =
       "Progress unavailable. Check the run directory and latest saved revision.";

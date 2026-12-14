@@ -14,7 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean/main/install.s
 | | |
 | --- | --- |
 | <img src="brand/mascot/poses/automation.svg" width="96" alt=""> | **Automation.** One request goes to one reviewed PR. Start it from Claude Code, Codex, a GitHub issue or a Lark group. A coordinator plans and delegates, workers build and test, and an independent reviewer checks the result before anything is published. |
-| <img src="brand/mascot/poses/blueprint.svg" width="96" alt=""> | **Blueprint.** The delivery path is a blueprint you can read and change. Run `bean board` to see each stage, who owns it and which workers are active. |
+| <img src="brand/mascot/poses/blueprint.svg" width="96" alt=""> | **Blueprint.** Paseo and Herdr follow the same [executable blueprint](docs/executable-blueprints.md). Add a QA stage and preview it with `bean blueprint preview --repo .`. Run `bean board` to see each stage, who owns it and which workers are active. |
 | <img src="brand/mascot/poses/benchmark.svg" width="96" alt=""> | **Benchmarking.** For skill authors. Compare two versions of a skill or workflow on the same cases. Behavior is scored first, then tokens and time. |
 
 ## Features
@@ -25,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean/main/install.s
 - You can stop earlier: brief only (`intake-only`), design only, review only, or a reviewed local diff with no PR. [Delivery routes](automation/coffee-bean/README.md#start-a-task)
 - For a visible change, the correctness reviewer checks a screenshot or recording of the exact candidate. [UI review](automation/coffee-bean/skills/deliver-task/references/review.md#visible-ui-captures)
 
-- For a [local Herdr delivery](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr), Pi implements the change in one pane and reviews it in a separate read-only session. Coffee Bean runs the required checks and leaves the reviewed diff in your checkout.
+- For a [local Herdr delivery](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr), Pi implements the change in one pane and reviews it in separate read-only sessions. Coffee Bean runs the required checks and leaves the reviewed diff in your checkout.
 
 **You stay in control**
 
@@ -135,6 +135,8 @@ For a confirmed brief, use `/deliver-task` in Claude Code, `$deliver-task` in Co
 | `bean board --run <run-directory>` | See passed checkpoints, review rounds, blockers, token usage and any decision you owe. Add `--snapshot` for plain text. Works without Lark. |
 | `bean checkpoint show --run <run-directory>` | Read the latest saved JSON. The coordinator [saves a revision](automation/coffee-bean/skills/deliver-task/references/checkpoints.md) when progress changes. |
 | `bean runtime check --repo .` | Check the committed delivery runtime before dispatch. Use `bean runtime check --for job --runtime herdr` to check local Pi job settings. [Compatibility and precedence](docs/runtime-adapter-plan.md#check-runtime-compatibility) |
+| `bean blueprint preview --repo .` | Validate and inspect the effective [workflow and policy](docs/executable-blueprints.md) without starting a worker. |
+| `bean workflow paseo` | Initialize, inspect or advance a managed Paseo workflow using verified evidence. |
 | `bean delivery` | Start, resume, inspect or correct a [local Herdr delivery](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr). |
 | `bean job` | Starts and continues a local job through Paseo or a dedicated Herdr session. The board's Workers page shows each job's backend, receipt and actions. [More](docs/runtime-adapter-plan.md#run-local-jobs) |
 | `bean bench init` / `bean bench check` | Add starter scorers or validate scorer and benchmark files. [More](automation/coffee-bean/skills/intake-task/references/repo-config.md#scorers-and-benchmarks) |
