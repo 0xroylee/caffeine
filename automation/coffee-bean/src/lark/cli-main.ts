@@ -57,7 +57,7 @@ if (invalidSource || !command || !(command in arities) || args.length !== aritie
       }),
       (value) => Effect.promise(() => value.close()),
     );
-    if (spool) spool.bind({ read: bridge.readDisposition, record: bridge.recordDisposition });
+    if (spool) spool.bind({ lookup: bridge.lookup, read: bridge.readDisposition, record: bridge.recordDisposition });
     if (command === "listen") {
       yield* Effect.acquireRelease(
         Effect.tryPromise({ try: () => bridge.chat.initialize(), catch: failure }),

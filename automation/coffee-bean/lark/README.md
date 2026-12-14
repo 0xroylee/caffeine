@@ -25,9 +25,13 @@ For a Node-only listener, start with the prebuilt `coffee-bean-node.tar.gz` from
 
 Lark delivers an event to one connection for an app. Run only one event consumer for the same Lark app: when super-shacho owns the connection, configure Coffee Bean to read its intake spool instead of opening another connection.
 
-Set `COFFEE_LARK_SOURCE=spool:/absolute/path/to/intake-spool` in the listener environment. The directory must be the super-shacho intake spool for this bot. Start super-shacho first, then restart Coffee Bean with this setting. Coffee Bean recovers claimed files on restart and removes them after recording the ingest disposition. Invalid files are moved into the spool's `rejected` directory. Keep the spool directory private to the listener account.
+Set `COFFEE_LARK_SOURCE=spool:/absolute/path/to/intake-spool` in the listener environment. The directory must be the super-shacho intake spool for this bot. Start super-shacho first, then restart Coffee Bean with this setting. Coffee Bean recovers claimed files on restart and removes them after recording a terminal ingest or skip. It accepts regular files up to 1 MiB in the writer's reduced format. Invalid entries go to the spool's `rejected` directory when possible. Keep the spool directory private to the listener account.
 
-To roll back, stop super-shacho, remove `COFFEE_LARK_SOURCE`, and restart Coffee Bean; its default is the WebSocket listener. While super-shacho is down, it cannot spool events it has not received. The gateway limits which messages reach Coffee Bean; its writer drops numeric timestamps and the serialized `@_all` mention can be rejected by channel policy. Ordering across batches assumes the gateway writes a root before its replies.
+To roll back, stop super-shacho, remove `COFFEE_LARK_SOURCE`, and restart Coffee Bean with the default WebSocket listener. While super-shacho is down, it cannot spool events it has not received. The gateway limits which messages reach Coffee Bean. Its writer drops numeric timestamps, and channel policy can reject a serialized `@_all` mention.
+
+A reply stays in `processing/` until its root is saved. Other files can move past a reply waiting for its root. The reader dispatches one file at a time, so slow handling can delay the next file. A missing disposition counts as a failure after the five-minute timer expires and the SDK dispatch returns. Coffee Bean defers the file until restart and quarantines it after a second failure. The timer cannot interrupt the SDK dispatch.
+
+An authorized kickoff can resume verification and create its delivery job after a listener restart. Kickoff records saved before resumable claims were introduced remain terminal because those records could represent rejected commands.
 
 ## Open the terminal board
 

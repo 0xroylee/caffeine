@@ -7,6 +7,7 @@ import { larkRequest } from "./http.ts";
 import type { Tracker } from "./github.ts";
 import type { Grill } from "./grill-flow.ts";
 import type { DeliveryBackend } from "./delivery-queue.ts";
+import type { SpoolAck, SpoolDisposition } from "./spool-channel.ts";
 import { board } from "@vercel/board";
 import { local } from "@vercel/board/backend-local";
 import { Chat } from "chat";
@@ -30,7 +31,7 @@ type BridgeOptions = {
   channelFactory?:
     | NonNullable<Parameters<typeof createLarkAdapter>[0]>["channelFactory"]
     | undefined;
-  onDisposition?: ((messageId: string, disposition: "ingested" | "skipped" | "failed") => void) | undefined;
+  onDisposition?: ((messageId: string, disposition: SpoolAck) => void) | undefined;
   tracker?: Tracker | undefined;
   githubRequester?: string | undefined;
   grill?: Grill | undefined;
@@ -116,7 +117,7 @@ export function openBridge({
     if (onDisposition) db.exec(`CREATE TABLE IF NOT EXISTS spool_dispositions(
       message_id TEXT PRIMARY KEY, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`);
     const readDisposition = (id: string) => db.prepare("SELECT state, attempts FROM spool_dispositions WHERE message_id=?").get(id) as { state: string; attempts: number } | undefined;
-    const recordDisposition = (id: string, state: "ingested" | "skipped" | "failed") => {
+    const recordDisposition = (id: string, state: SpoolDisposition) => {
       db.prepare(`INSERT INTO spool_dispositions(message_id,state,attempts,at) VALUES(?,?,?,?)
         ON CONFLICT(message_id) DO UPDATE SET state=excluded.state,
         attempts=spool_dispositions.attempts+excluded.attempts, at=excluded.at`).run(id, state, state === "failed" ? 1 : 0, now());
@@ -255,8 +256,8 @@ export function openBridge({
         ),
       );
     }
-    const pending = new Map<string, Promise<void>>();
-    function ingest(thread: { id: string }, msg: Incoming) {
+    const pending = new Map<string, Promise<void | "waiting-for-root">>();
+    async function ingest(thread: { id: string }, msg: Incoming) {
       const source = adapter.decodeThreadId(thread.id);
       if (
         source.chatId !== chatId ||
@@ -287,12 +288,14 @@ export function openBridge({
       const next = previous.catch(() => {}).then(() => saveMessage(root, msg));
       pending.set(root, next);
       if (onDisposition) void next.then(
-        () => onDisposition(msg.id, "ingested"),
+        (result) => onDisposition(msg.id, result ?? "ingested"),
         () => onDisposition(msg.id, "failed"),
       );
-      return next.finally(() => {
+      try {
+        await next;
+      } finally {
         if (pending.get(root) === next) pending.delete(root);
-      });
+      }
     }
     const commandReply = (root: string, msg: Incoming, text: string) =>
       deliver(root, digest("command", appId, chatId, root, msg.id), text, false, true);
@@ -375,12 +378,13 @@ export function openBridge({
       }
     }
 
-    async function verifyIssue(root: string, msg: Incoming, linked: boolean) {
+    async function verifyIssue(root: string, msg: Incoming, linked: boolean, reject: () => void) {
       const url = issues.row(root)?.url;
       const ref = url && issueReference(deliveryRepo, url);
       if (!ref || !tracker?.read) return !linked;
       const snapshot = await readIssue(ref.number);
       if (!snapshot?.open) {
+        reject();
         await status(
           root,
           "kickoff-github-" + msg.id,
@@ -393,6 +397,7 @@ export function openBridge({
       if (!linked && issues.matchesFiled(root, snapshot)) return true;
       if (!linked && issues.claimExisting(root, ref.url).root !== root) return false;
       if (!issues.setSnapshot(root, ref.url, snapshot)) return true;
+      reject();
       await status(root, "kickoff-stale-" + msg.id, "GitHub Issue 已更新，請核對新的需求摘要。");
       await intake.ask(root, msg.author.userId, "github", issues.row(root)!.request, msg);
       return false;
@@ -400,26 +405,39 @@ export function openBridge({
 
     async function handleExistingReply(root: string, msg: Incoming, text: string) {
       if (!issues.existing(root)) return false;
-      if (!issues.enabledFor(msg.author.userId)) return true;
-      const url = issues.row(root)!.url!;
-      if (queue?.forIssue(url)) {
-        if (text === "開始實作") await commandReply(root, msg, progress.status(root));
+      const kickoff = text === "開始實作";
+      if (!issues.enabledFor(msg.author.userId)) {
+        if (kickoff) queue?.finishKickoff(root, msg.id);
         return true;
       }
-      const kickoff = text === "開始實作";
+      const url = issues.row(root)!.url!;
+      if (queue?.forIssue(url)) {
+        if (kickoff) {
+          queue.finishKickoff(root, msg.id);
+          await commandReply(root, msg, progress.status(root));
+        }
+        return true;
+      }
       if (!kickoff && text !== "確認需求") return false;
       if (kickoff && !queue) {
         await commandReply(root, msg, "主機尚未啟用實作。可先回「確認需求」儲存摘要。");
         return true;
       }
-      if (kickoff && (!queue!.claimKickoff(msg.id) || !(await verifyIssue(root, msg, true))))
-        return true;
+      const reject = () => queue!.finishKickoff(root, msg.id);
+      if (kickoff) {
+        if (!queue!.claimKickoff(root, msg.id)) return true;
+        if (!(await verifyIssue(root, msg, true, reject))) {
+          reject();
+          return true;
+        }
+      }
       if (!issues.confirmExisting(root, msg)) {
+        if (kickoff) reject();
         await commandReply(root, msg, "請先核對最新的需求摘要，再回「確認需求」或「開始實作」。");
         return true;
       }
       if (kickoff) {
-        const job = queue!.enqueue(root);
+        const job = queue!.enqueueKickoff(root, msg.id);
         await commandReply(root, msg, progress.status(root));
         if (job?.root === root) void queue!.reconcile();
       } else {
@@ -436,11 +454,14 @@ export function openBridge({
       const row = db.prepare("SELECT requester FROM intake_questions WHERE root=?").get(root) as { requester: string } | undefined;
       return row?.requester === msg.author.userId;
     }
-    async function saveMessage(root: string, msg: Incoming) {
+    async function saveMessage(root: string, msg: Incoming): Promise<void | "waiting-for-root"> {
       const type = msg.raw.rawContentType;
+      const boardRoot = lookup(root);
       const resourceMessage = { id: msg.id, rawContentType: type, resources: msg.raw.resources ?? [], content: msg.raw.content ?? msg.text };
       if (type === "file" || type === "image") {
-        if (root === msg.id || !lookup(root) || !attachmentRequester(root, msg)) return;
+        if (root === msg.id) return;
+        if (!boardRoot) return "waiting-for-root";
+        if (!attachmentRequester(root, msg)) return;
         const recorded = attachments.record(root, resourceMessage);
         await attachments.settle(root);
         for (const item of recorded) {
@@ -449,12 +470,12 @@ export function openBridge({
         }
         return;
       }
-      if (type === "post" && msg.raw.resources?.length && root !== msg.id && lookup(root) && attachmentRequester(root, msg)) {
+      if (type === "post" && msg.raw.resources?.length && root !== msg.id && boardRoot && attachmentRequester(root, msg)) {
         attachments.record(root, resourceMessage);
         await attachments.settle(root);
       }
       const text = msg.text.trim().normalize("NFKC");
-      if (msg.raw.mentionedBot || lookup(root)) {
+      if (msg.raw.mentionedBot || boardRoot) {
         const reply = readCommand(root, text);
         if (reply !== undefined) {
           await commandReply(root, msg, reply);
@@ -471,8 +492,9 @@ export function openBridge({
       if (root === msg.id && msg.raw.mentionedBot) {
         saved = await team.post("requests", { id, text: msg.text, noSync: true });
         db.prepare("INSERT OR IGNORE INTO threads VALUES(?,?)").run(root, saved.id);
-      } else if (root !== msg.id && lookup(root)) {
-        saved = await team.reply(lookup(root)!, {
+      } else if (root !== msg.id) {
+        if (!boardRoot) return "waiting-for-root";
+        saved = await team.reply(boardRoot, {
           id,
           text: msg.text,
           noSync: true,
@@ -519,13 +541,14 @@ export function openBridge({
         if (await handleExistingReply(root, msg, text)) return;
         if (
           queue &&
-          (await queue.fromMessage(root, msg, async () => {
+          (await queue.fromMessage(root, msg, async (reject) => {
             const url = issues.row(root)?.url;
             if (url && queue.forIssue(url)) {
+              reject();
               await commandReply(root, msg, progress.status(root));
               return false;
             }
-            return verifyIssue(root, msg, false);
+            return verifyIssue(root, msg, false, reject);
           }))
         )
           void queue.reconcile();

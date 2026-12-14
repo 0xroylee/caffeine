@@ -1,19 +1,21 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { LarkChannel, createLarkChannel } from "@larksuite/channel";
 import { openBridge } from "../../src/lark/bridge.ts";
 import { createSpoolChannelFactory } from "../../src/lark/spool-channel.ts";
+import { groupDirectory } from "../../src/lark/state-paths.ts";
 
 const fixture = (id: string) => ({ header: { event_id: `ev_${id}` }, event: {
   sender: { sender_type: "user", sender_id: { open_id: "ou_fixture_user" } },
   message: { message_id: id, chat_id: "oc_fixture", chat_type: "group", message_type: "text", content: JSON.stringify({ text: "@_user_1 新需求" }), create_time: String(Date.now()), mentions: [{ key: "@_user_1", id: { open_id: "ou_fixture_bot" }, name: "CoffeeBean" }] },
 } });
-async function until(check: () => boolean) {
+async function until(check: () => boolean, description = "Timed out waiting for spool") {
   const deadline = Date.now() + 8000;
-  while (!check()) { if (Date.now() > deadline) throw new Error("Timed out waiting for spool"); await new Promise((resolve) => setTimeout(resolve, 25)); }
+  while (!check()) { if (Date.now() > deadline) throw new Error(description); await new Promise((resolve) => setTimeout(resolve, 25)); }
 }
 
 test("spool listener ingests, deduplicates, recovers and rejects invalid files", async () => {
@@ -36,7 +38,7 @@ test("spool listener ingests, deduplicates, recovers and rejects invalid files",
       replies.push(await req.json()); return Response.json({ code: 0, data: { message_id: `om_ack_${replies.length}` } });
     },
   });
-  spool.bind({ read: bridge.readDisposition, record: bridge.recordDisposition });
+  spool.bind({ lookup: bridge.lookup, read: bridge.readDisposition, record: bridge.recordDisposition });
   const put = (folder: string, id: string, data: unknown) => writeFileSync(join(spoolDir, folder, `${id}.json`), typeof data === "string" ? data : JSON.stringify(data));
   put("processing", "om_u11_root", fixture("om_u11_root"));
   put("", "bad", "{");
@@ -192,3 +194,225 @@ test("reader retries after a scan error", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 }, 30000);
+
+function journeyMessage(id: string, text: string, root?: string, timestamp = Date.now()) {
+  const base = fixture(id);
+  return {
+    ...base,
+    event: {
+      ...base.event,
+      message: {
+        ...base.event.message,
+        root_id: root,
+        content: JSON.stringify({ text: `@_user_1 ${text}` }),
+        create_time: String(timestamp),
+      },
+    },
+  };
+}
+
+async function withSpoolJourney(run: (journey: ReturnType<typeof spoolJourney>) => Promise<void>) {
+  const journey = spoolJourney();
+  try { await run(journey); }
+  finally { await journey.dispose(); }
+}
+
+function spoolJourney() {
+  const dir = mkdtempSync(join(tmpdir(), "bean-spool-correction-"));
+  const spoolDir = join(dir, "spool");
+  mkdirSync(join(spoolDir, "processing"), { recursive: true });
+  const databasePath = join(groupDirectory(dir, "cli_fixture", "oc_fixture"), "receipts.sqlite");
+  const path = (id: string, folder = "") => join(spoolDir, folder, `${id}.json`);
+  const publish = (id: string, event: unknown, folder = "") => {
+    const target = path(id, folder);
+    const temporary = join(dirname(target), ".publish.tmp");
+    writeFileSync(temporary, JSON.stringify(event));
+    renameSync(temporary, target);
+  };
+  const query = (sql: string, ...params: string[]) => {
+    const db = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      db.exec("PRAGMA busy_timeout=2000");
+      return db.prepare(sql).all(...params);
+    }
+    finally { db.close(); }
+  };
+  const disposition = (id: string) => query("SELECT state, attempts FROM spool_dispositions WHERE message_id=?", id)[0];
+  const missing = (id: string) => !existsSync(path(id)) && !existsSync(path(id, "processing"));
+  const ingested = async (id: string) => until(
+    () => missing(id) && disposition(id)?.state === "ingested",
+    `No committed ingest for ${id}`,
+  );
+  const lines = (file: string) => existsSync(join(dir, file)) ? readFileSync(join(dir, file), "utf8").trim().split("\n") : [];
+  const children: ReturnType<typeof startChild>[] = [];
+  function startChild(mode: string, interruptedId?: string) {
+    const args = [dir, mode, ...(interruptedId ? [interruptedId] : [])];
+    const child = Bun.spawn([process.execPath, "--no-env-file", join(import.meta.dir, "fixtures", "spool-correction-process.ts"), ...args], {
+      stdout: "ignore", stderr: "pipe",
+    });
+    return { child, stderr: new Response(child.stderr).text() };
+  }
+  async function start(mode = "normal", interruptedId?: string) {
+    const ready = join(dir, "ready");
+    rmSync(ready, { force: true });
+    const worker = startChild(mode, interruptedId);
+    children.push(worker);
+    await until(() => existsSync(ready), `Spool worker did not start in ${mode} mode`);
+    return worker;
+  }
+  async function stop({ child, stderr }: Awaited<ReturnType<typeof start>>) {
+    child.kill("SIGTERM");
+    const status = await child.exited;
+    assert.equal(status, 0, await stderr);
+    return JSON.parse(readFileSync(join(dir, "board.json"), "utf8")) as { text: string; re: string | null }[];
+  }
+  async function dispose() {
+    for (const { child } of children) {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      await child.exited;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return { dir, path, publish, query, disposition, missing, ingested, lines, start, stop, dispose };
+}
+
+test("U11 F1 a reply waits before dispatch until its root is durable", async () => withSpoolJourney(async (j) => {
+  const lateRoot = "om_late_root", lateReply = "om_late_reply";
+  const otherRoot = "om_other_root", otherReply = "om_other_reply";
+  const time = Date.now(), supplement = "Late root supplement";
+  const root = journeyMessage(lateRoot, "New request for the late root");
+  const reply = journeyMessage(lateReply, supplement, lateRoot, time);
+  j.publish(lateReply, reply);
+  j.publish(otherRoot, fixture(otherRoot));
+  j.publish(otherReply, journeyMessage(otherReply, "Unrelated supplement", otherRoot, time + 1));
+  const worker = await j.start();
+  await j.ingested(otherReply);
+  assert.deepEqual({
+    waiting: existsSync(j.path(lateReply, "processing")),
+    disposition: j.disposition(lateReply)?.state,
+    dispatched: j.lines("dispatches").includes(lateReply),
+  }, { waiting: true, disposition: undefined, dispatched: false });
+
+  j.publish(lateRoot, root);
+  await j.ingested(lateRoot);
+  await j.ingested(lateReply);
+  j.publish(lateReply, reply);
+  await j.ingested(lateReply);
+  assert.deepEqual(j.lines("dispatches"), [otherRoot, otherReply, lateRoot, lateReply]);
+  assert.equal(j.disposition(lateReply)?.attempts, 0);
+  assert.equal(j.query("SELECT root FROM threads WHERE root=?", lateRoot).length, 1);
+  const board = await j.stop(worker);
+  assert.equal(board.filter(({ text, re }) => text === supplement && re).length, 1);
+}), 25000);
+
+test("U11 F2 a verified rejection stays terminal and an interrupted kickoff resumes once", async () => withSpoolJourney(async (j) => {
+  const root = "om_delivery_root", rejected = "om_delivery_rejected", authorized = "om_delivery_authorized";
+  const first = await j.start("kickoff-closed", rejected);
+  const deliver = async (id: string, text: string, parent?: string) => {
+    j.publish(id, journeyMessage(id, text, parent));
+    await j.ingested(id);
+  };
+  const jobs = () => j.query("SELECT root FROM implementation_jobs");
+  const claimed = (id: string) => j.query("SELECT id FROM implementation_events WHERE id=?", id).length === 1;
+  await deliver(root, "新需求: add a row to the report");
+  await deliver("om_delivery_criteria", "Shows a new row", root);
+  await deliver("om_delivery_issue", "確認，只建 Issue", root);
+  assert.ok(existsSync(join(j.dir, "issue.json")));
+
+  // Crash after the command has been rejected but before the spool can record the result.
+  j.publish(rejected, journeyMessage(rejected, "開始實作", root));
+  await until(() => existsSync(join(j.dir, "interrupted-ack")), "Closed issue command did not reach a terminal decision");
+  assert.ok(claimed(rejected));
+  assert.equal(j.disposition(rejected), undefined);
+  assert.equal(jobs().length, 0);
+  first.child.kill("SIGKILL");
+  await first.child.exited;
+
+  const second = await j.start("kickoff-hold");
+  await j.ingested(rejected);
+  assert.equal(jobs().length, 0);
+  assert.deepEqual(j.lines("verifications"), ["kickoff-closed"]);
+  const command = journeyMessage(authorized, "開始實作", root);
+  j.publish(authorized, command);
+  await until(() => j.lines("verifications").includes("kickoff-hold"), "Kickoff did not reach verification");
+  assert.ok(claimed(authorized));
+  assert.ok(existsSync(j.path(authorized, "processing")));
+  assert.equal(j.disposition(authorized), undefined);
+  assert.equal(jobs().length, 0);
+  second.child.kill("SIGKILL");
+  await second.child.exited;
+
+  const third = await j.start("kickoff-resume");
+  await j.ingested(authorized);
+  assert.deepEqual(jobs().map((job) => job.root), [root], "Ingested kickoff must have a delivery job");
+  assert.deepEqual(j.lines("verifications"), ["kickoff-closed", "kickoff-hold", "kickoff-resume"]);
+  j.publish(authorized, command);
+  await j.ingested(authorized);
+  assert.equal(j.lines("dispatches").filter((id) => id === authorized).length, 2);
+  assert.equal(jobs().length, 1);
+  await j.stop(third);
+}), 40000);
+
+for (const kind of ["symlink", "oversized", "FIFO", "envelope"] as const) {
+  test(`U11 F3 rejects ${kind} entries and ingests their valid neighbor`, async () => withSpoolJourney(async (j) => {
+    const good = "om_z_valid", bad = "om_a_invalid";
+    const time = Date.now(), invalid = journeyMessage(bad, "Synthetic invalid spool input", undefined, time);
+    const invalidIds = [bad];
+    let outside: string | undefined, blocked: string | undefined;
+    if (kind === "symlink") {
+      outside = join(j.dir, "outside.json");
+      writeFileSync(outside, JSON.stringify(invalid));
+      symlinkSync(outside, j.path(bad));
+    } else if (kind === "oversized") {
+      // Keep the JSON and schema valid while making the file one byte larger than 1 MiB.
+      const json = JSON.stringify(invalid);
+      writeFileSync(j.path(bad, "processing"), json + " ".repeat(1024 * 1024 + 1 - Buffer.byteLength(json)));
+    } else if (kind === "FIFO") {
+      assert.equal(Bun.spawnSync(["mkfifo", j.path(bad)]).exitCode, 0);
+      blocked = "om_b_quarantine_blocked";
+      mkdirSync(j.path(blocked, "rejected"), { recursive: true });
+      writeFileSync(j.path(blocked), "{");
+    } else {
+      j.publish(bad, { ...invalid, encrypt: "fixture ciphertext" });
+      const extra = "om_b_extra";
+      const event = journeyMessage(extra, "Extra header", undefined, time);
+      j.publish(extra, { ...event, header: { ...event.header, token: "fixture token" } }, "processing");
+      const wrongIdType = "om_c_wrong_id_type";
+      const typed = journeyMessage(wrongIdType, "Sender ID with the wrong type", undefined, time);
+      j.publish(wrongIdType, { ...typed, event: { ...typed.event, sender: {
+        ...typed.event.sender, sender_id: { ...typed.event.sender.sender_id, user_id: 7 },
+      } } });
+      const extraTop = "om_d_extra_top";
+      j.publish(extraTop, { ...journeyMessage(extraTop, "Extra top-level key", undefined, time), schema: "2.0" });
+      invalidIds.push(extra, wrongIdType, extraTop);
+    }
+    j.publish(good, journeyMessage(good, "Valid neighbor", undefined, time + 1));
+    const worker = await j.start();
+    await until(() => j.missing(good) && j.disposition(good)?.state === "ingested", `Valid neighbor stalled behind ${kind}`);
+    assert.deepEqual(j.lines("dispatches"), [good]);
+    for (const id of invalidIds) {
+      assert.ok(existsSync(j.path(id, "rejected")), `${id} should be quarantined`);
+      assert.equal(j.disposition(id), undefined);
+    }
+    if (outside) assert.equal(readFileSync(outside, "utf8"), JSON.stringify(invalid));
+    const board = await j.stop(worker);
+    if (blocked) {
+      assert.ok(existsSync(j.path(blocked, "processing")));
+      assert.equal(j.disposition(blocked), undefined);
+      assert.match(await worker.stderr, /Spool file could not be quarantined: "om_b_quarantine_blocked\.json"/);
+    }
+    assert.equal(board.filter(({ text }) => text === "Valid neighbor").length, 1);
+  }), 25000);
+}
+
+test("U11 F4 a model failure never writes its request text to stderr", async () => withSpoolJourney(async (j) => {
+  const id = "om_privacy_root", marker = "fixture-private-request-marker";
+  j.publish(id, journeyMessage(id, `New request ${marker}`));
+  const worker = await j.start("privacy");
+  await j.ingested(id);
+  assert.equal(j.query("SELECT failed FROM grill_turns WHERE root=? AND id=?", id, id)[0]?.failed, 1);
+  await j.stop(worker);
+  const stderr = await worker.stderr;
+  assert.ok(!stderr.includes(marker), "Model stderr exposed the request marker");
+  assert.match(stderr, /Grill turn failed.*om_privacy_root/);
+}), 20000);

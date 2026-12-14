@@ -67,6 +67,7 @@ type QueueStatus = {
   guidanceNotification?: string;
 };
 class QueueError extends Data.TaggedError("QueueError")<{ message: string; cause: unknown }> {}
+class IneligibleKickoff extends Error {}
 const failure = (cause: unknown) => new QueueError({ message: (cause as Error).message, cause });
 
 import { isAbsolute } from "node:path";
@@ -97,7 +98,7 @@ export function createDeliveryQueue({
       `notified INTEGER NOT NULL DEFAULT 0,
     attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS implementation_jobs_by_issue ON implementation_jobs(issue_url COLLATE NOCASE);
-    CREATE TABLE IF NOT EXISTS implementation_events (id TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS implementation_events (id TEXT PRIMARY KEY, pending_root TEXT);
     CREATE TABLE IF NOT EXISTS implementation_guidance (root TEXT PRIMARY KEY, sent_at INTEGER);`,
   );
   if (
@@ -125,6 +126,10 @@ export function createDeliveryQueue({
       .some((c) => c.name === "state")
   ) {
     db.exec("ALTER TABLE implementation_guidance ADD COLUMN state TEXT NOT NULL DEFAULT 'sent'");
+  }
+  if (!db.prepare("PRAGMA table_info(implementation_events)").all().some((c) => c.name === "pending_root")) {
+    // Legacy IDs include rejected commands. Only an explicit pending root can authorize a replay.
+    db.exec("ALTER TABLE implementation_events ADD COLUMN pending_root TEXT");
   }
   // Recover this workspace error whether its blocked notice was sent or not.
   // The old notice has its own receipt; preserve the authorized run and start receipt.
@@ -174,13 +179,13 @@ export function createDeliveryQueue({
       !task.url ||
       task.repo !== backend.repo
     ) {
-      throw new Error("No confirmed GitHub brief for the allowlisted requester.");
+      throw new IneligibleKickoff("No confirmed GitHub brief for the allowlisted requester.");
     }
     let url;
     try {
       url = new URL(task.url);
     } catch {
-      throw new Error("Invalid GitHub issue URL.");
+      throw new IneligibleKickoff("Invalid GitHub issue URL.");
     }
     if (
       url.origin !== "https://github.com" ||
@@ -193,7 +198,7 @@ export function createDeliveryQueue({
         "i",
       ).test(url.pathname)
     ) {
-      throw new Error("Invalid GitHub issue URL.");
+      throw new IneligibleKickoff("Invalid GitHub issue URL.");
     }
     return task;
   }
@@ -251,26 +256,57 @@ export function createDeliveryQueue({
       return guide;
     });
   }
-  function claimKickoff(id: string) {
-    return Boolean(
-      db.prepare("INSERT OR IGNORE INTO implementation_events VALUES(?)").run(id).changes,
-    );
+  function kickoffClaim(id: string) {
+    return db.prepare("SELECT pending_root FROM implementation_events WHERE id=?").get(id) as
+      | { pending_root: string | null }
+      | undefined;
   }
-  function fromMessageProgram(root: string, msg: Incoming, verify?: () => Promise<boolean>) {
+  function claimKickoff(root: string, id: string) {
+    db.prepare("INSERT OR IGNORE INTO implementation_events(id,pending_root) VALUES(?,?)").run(id, root);
+    return kickoffClaim(id)?.pending_root === root;
+  }
+  function finishKickoff(root: string, id: string) {
+    db.prepare(`INSERT INTO implementation_events(id) VALUES(?)
+      ON CONFLICT(id) DO UPDATE SET pending_root=NULL WHERE pending_root=?`).run(id, root);
+  }
+  function enqueueKickoff(root: string, id: string) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      let job;
+      if (kickoffClaim(id)?.pending_root === root) {
+        job = enqueue(root);
+        if (!job) throw new Error("Kickoff did not create a delivery job.");
+        finishKickoff(root, id);
+      }
+      db.exec("COMMIT");
+      return job;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  type VerifyKickoff = (reject: () => void) => Promise<boolean>;
+  function fromMessageProgram(root: string, msg: Incoming, verify?: VerifyKickoff) {
     return Effect.gen(function* () {
       if (msg.text.trim().normalize("NFKC") !== "開始實作") return false;
-      // Record rejected and early events too, so a replay cannot acquire authority later.
-      if (!claimKickoff(msg.id)) return true;
+      const claim = kickoffClaim(msg.id);
+      if (claim && claim.pending_root !== root) return true;
+      const reject = () => finishKickoff(root, msg.id);
       const timestamp = Number(msg.raw.createTime);
-      if (msg.author.userId !== requester || !Number.isFinite(timestamp) || timestamp <= 0)
+      // Record rejected and early events before sending any guidance about them.
+      if (msg.author.userId !== requester || !Number.isFinite(timestamp) || timestamp <= 0) {
+        reject();
         return true;
+      }
       const guide = yield* loadGuide(root);
       if (!guide) {
+        reject();
         // For older filed issues, ask for a fresh deliberate command after guidance.
         yield* guidanceProgram(root);
         return true;
       }
       if (guide.state === "pending") {
+        reject();
         yield* operation(() =>
           send(
             root,
@@ -280,12 +316,21 @@ export function createDeliveryQueue({
         );
         return true;
       }
-      if (timestamp <= guide.sent_at!) return true;
-      if (verify && !(yield* operation(verify))) return true;
+      if (timestamp <= guide.sent_at!) {
+        reject();
+        return true;
+      }
+      if (!claimKickoff(root, msg.id)) return true;
+      if (verify && !(yield* operation(() => verify(reject)))) {
+        reject();
+        return true;
+      }
       try {
-        enqueue(root);
-      } catch {
-        /* A reserved command cannot change the brief. */
+        enqueueKickoff(root, msg.id);
+      } catch (error) {
+        if (!(error instanceof IneligibleKickoff)) throw error;
+        // An unconfirmed or ineligible brief needs a fresh kickoff after it is corrected.
+        reject();
       }
       return true;
     });
@@ -483,11 +528,12 @@ export function createDeliveryQueue({
     return execute(Fiber.awaitAll(active.values()).pipe(Effect.asVoid));
   }
   return {
-    enqueue,
+    enqueueKickoff,
     forIssue,
     claimKickoff,
+    finishKickoff,
     resume,
-    fromMessage: (root: string, msg: Incoming, verify?: () => Promise<boolean>) =>
+    fromMessage: (root: string, msg: Incoming, verify?: VerifyKickoff) =>
       execute(fromMessageProgram(root, msg, verify)),
     guidance: (root: string) => execute(guidanceProgram(root)),
     reconcile,
