@@ -1,3 +1,5 @@
+import { generateKeyPairSync, verify } from "node:crypto";
+import { productClient, type ProductClient, type Draft } from "../../src/lark/product-action.ts";
 import { test, expect } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,7 +53,7 @@ const group = "oc_test",
   app = "cli_test",
   root = "om_request",
   owner = "ou_owner";
-function fixture(grill: Grill, github = false) {
+function fixture(grill: Grill, github = false, products?: ProductClient) {
   const tmp = mkdtempSync(join(tmpdir(), "bean-cards-"));
   const sent: any[] = [];
   let stamp = Date.now();
@@ -68,6 +70,7 @@ function fixture(grill: Grill, github = false) {
       chatId: group,
       stateDir: tmp,
       cards: true,
+      products,
       grill,
       now: () => ++stamp,
       ...(github
@@ -339,7 +342,7 @@ const storeGuide = {
   creator: "https://creator.example.org/products/new",
   custom: "https://creator.example.org/products/new/custom",
 };
-function guidedModel(generate: (answer: string | null) => object) {
+function guidedModel(generate: (answer: string | null) => object, products = false) {
   const tmp = mkdtempSync(join(tmpdir(), "store-guidance-"));
   try {
     const path = join(tmp, "grill.json");
@@ -350,7 +353,7 @@ function guidedModel(generate: (answer: string | null) => object) {
         expect(input.instructions).toContain("Ordinary store product creation");
         return JSON.stringify(generate((input.conversation as { answer: string | null }).answer));
       },
-      { cards: true },
+      { cards: true, products },
     );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
@@ -499,6 +502,166 @@ test("a partial product only needs the missing currency and a filled list can be
     expect(content).toContain("S 2、M 0");
     expect(content).not.toContain("請 @我 補上");
     expect(content).not.toContain("確認需求");
+  } finally {
+    await f.stop();
+  }
+});
+
+const draft: Draft = {
+  name: "星星 T 恤",
+  collection: "summer",
+  currency: "TWD",
+  amount: "790",
+  variants: [
+    { color: "白色", size: "S", quantity: 0 },
+    { color: "白色", size: "M", quantity: 20 },
+  ],
+};
+function productModel() {
+  return guidedModel(() => ({ intent: "product", fields: { name: draft.name }, draft }), true);
+}
+const preview = {
+  draft,
+  slug: "summer",
+  collectionName: "夏季",
+  fingerprint: "a".repeat(64),
+  expiresAt: Date.now() + 900000,
+};
+test("only a fresh owner click submits the frozen inactive preview, not text, edits or retries", async () => {
+  const submitted: unknown[] = [];
+  const f = fixture(productModel(), true, {
+    preview: async () => preview,
+    confirm: async (...args) => {
+      submitted.push(args);
+      return "建立完成";
+    },
+  });
+  await f.start();
+  try {
+    await f.emit("建立 T 恤");
+    const card = JSON.stringify(f.sent[0]);
+    expect(card).toContain("確認建立商品");
+    expect(card).toContain("庫存 0 件");
+    expect(card).toContain("庫存 20 件");
+    expect(card).not.toContain("open_url");
+    expect(f.click(0, 0, "ou_other").toast.type).toBe("warning");
+    await f.emit("確認建立商品", "om_text");
+    expect(f.click(0, 0).toast.type).toBe("warning");
+    expect(f.click(1, 1).toast.type).toBe("success");
+    await f.restart();
+    expect(f.click(1, 0).toast.type).toBe("warning");
+    expect(submitted).toHaveLength(0);
+    await f.emit("重新整理", "om_more");
+    expect(f.click(3, 0).toast.type).toBe("success");
+    expect(f.click(3, 0).toast.type).toBe("warning");
+    await f.restart();
+    expect(submitted).toEqual([[{ root, openId: owner }, preview, "om_card_3"]]);
+    expect(f.created()).toBe(0);
+    expect(f.sent.at(-1).content.text).toBe("建立完成");
+  } finally {
+    await f.stop();
+  }
+});
+test("no write button on denied preview, expired card or malformed inventory", async () => {
+  for (const mode of ["deny", "expired", "invalid"]) {
+    const f = fixture(
+      mode === "invalid"
+        ? guidedModel(
+            () => ({
+              intent: "product",
+              fields: {},
+              draft: { ...draft, variants: [{ quantity: -1 }] },
+            }),
+            true,
+          )
+        : productModel(),
+      false,
+      {
+        preview: async () => (mode === "deny" ? "尚未授權" : { ...preview, expiresAt: 0 }),
+        confirm: async () => {
+          throw new Error("no write");
+        },
+      },
+    );
+    await f.start();
+    try {
+      await f.emit();
+      if (mode === "expired") expect(f.click(0, 0).toast.type).toBe("warning");
+      else expect(JSON.stringify(f.sent[0])).not.toContain("確認建立商品");
+    } finally {
+      await f.stop();
+    }
+  }
+});
+test("product adapter signs the exact OSU request and treats lost receipts as unknown", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "bean-sign-"));
+  try {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const keyFile = join(tmp, "key");
+    writeFileSync(keyFile, privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
+    const path = join(tmp, "config.json");
+    writeFileSync(path, JSON.stringify({ origin: "https://example.org", keyFile }));
+    const bodies: any[] = [];
+    const client = productClient(path, app, group, async (url: string, init: RequestInit) => {
+      const body = String(init.body);
+      if (
+        url !== "https://example.org/api/lark/products" ||
+        !verify(
+          null,
+          Buffer.from("osu-lark-product-v1\n" + body),
+          publicKey,
+          Buffer.from(new Headers(init.headers).get("X-OSU-Lark-Signature")!, "base64url"),
+        )
+      )
+        throw Error("wrong destination or signature");
+      bodies.push(JSON.parse(body));
+      if (bodies.length === 2) throw Error("missing response");
+      return Response.json({ status: "success", data: { state: "preview", ...preview } });
+    });
+    const actor = { root, openId: owner };
+    expect(await client.preview(actor, draft)).toEqual(preview);
+    expect(await client.confirm(actor, preview, "om_42")).toContain("尚未確認");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toMatchObject({
+      ...actor,
+      product: draft,
+      op: "confirm",
+      cardId: "om_42",
+      appId: app,
+      chatId: group,
+      fingerprint: preview.fingerprint,
+    });
+  } finally {
+    rmSync(tmp, { force: true, recursive: true });
+  }
+});
+
+test("a shirt missing only its collection stays in Lark until the requester supplies it", async () => {
+  const f = fixture(
+    guidedModel(
+      (a) => ({
+        intent: "product",
+        fields: { name: "星星 T 恤", price: "TWD 790", variants: "白色 S、M", stock: "0、20" },
+        ...(a ? { draft } : {}),
+      }),
+      true,
+    ),
+    false,
+    {
+      preview: async () => preview,
+      confirm: async () => {
+        throw Error("unexpected");
+      },
+    },
+  );
+  await f.start();
+  try {
+    await f.emit();
+    const partial = JSON.stringify(f.sent[0]);
+    expect(partial).toContain("請 @我 補上所屬系列名稱或代稱");
+    expect(partial).not.toMatch(/open_url|建立商品|選填/);
+    await f.emit("summer", "om_series");
+    expect(JSON.stringify(f.sent[1])).toContain("確認建立商品");
   } finally {
     await f.stop();
   }

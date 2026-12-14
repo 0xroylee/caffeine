@@ -1,3 +1,4 @@
+import { isDraft, proposalView, type Draft, type Proposal } from "./product-action.ts";
 // Optional host profile. Only the operator supplies link destinations. No store API
 // credentials or writes are available to the interview.
 const links = {
@@ -35,7 +36,16 @@ const labels = {
 type Field = keyof typeof labels;
 type Fields = Partial<Record<Field, string>>;
 export type Guide =
-  | { intent: "product"; fields: Fields; checklist: boolean; url: string }
+  | {
+      intent: "product";
+      fields: Fields;
+      checklist: boolean;
+      url: string;
+      draft?: Draft;
+      proposal?: Proposal;
+      note?: string;
+      collectForCreation?: boolean;
+    }
   | {
       intent: "operation" | "troubleshoot" | "help";
       text: string;
@@ -47,7 +57,11 @@ export const storeInstructions = `For new conversations distinguish doing existi
 - Performing other operations, including creating creator products or changing stock: {"intent":"operation","text":"short steps","destination":"catalog"}. How-to and informational questions: {"intent":"help","text":"direct answer"}. First report of a problem, including 儲存失敗: {"intent":"troubleshoot","text":"safe checks and ask for the exact error without private data"}. For these three intents optionally specify one destination: create (admin add product), catalog (admin edit/inventory), creator (template), custom (creator digital). Omit destination for unrelated tasks. No raw URLs, acceptance criteria, filing talk or claims of work performed. Never request secrets. No tool access.
 - Only explicit software changes (including 其實想改功能) or a bug that persists after troubleshooting or the user asks to report enter delivery. Use the regular questions, reply or brief format above WITH "intent":"feature" or "intent":"bug". Switching to a feature without details means asking what new behavior they need. Ask for missing bug reproduction, expected and actual results before briefing. Do not file or act. Greetings may use reply.`;
 
-export function guideDecision(value: Record<string, unknown>, urls: StoreLinks): Guide {
+export function guideDecision(
+  value: Record<string, unknown>,
+  urls: StoreLinks,
+  products = false,
+): Guide {
   const intent = value.intent;
   if (intent === "product") {
     const data = value.fields;
@@ -55,7 +69,9 @@ export function guideDecision(value: Record<string, unknown>, urls: StoreLinks):
       !data ||
       typeof data !== "object" ||
       Array.isArray(data) ||
-      Object.keys(value).some((k) => !["intent", "fields", "checklist"].includes(k)) ||
+      Object.keys(value).some(
+        (k) => !(products && k === "draft") && !["intent", "fields", "checklist"].includes(k),
+      ) ||
       (value.checklist !== undefined && typeof value.checklist !== "boolean")
     )
       throw new Error("Expected product fields and optional checklist boolean.");
@@ -70,7 +86,20 @@ export function guideDecision(value: Record<string, unknown>, urls: StoreLinks):
         throw new Error("Invalid product field: " + key);
       fields[key as Field] = item.trim();
     }
-    return { intent, fields, checklist: value.checklist === true, url: urls.create };
+    const draft =
+      products &&
+      !value.checklist &&
+      !Object.values(fields).some((v) => v.includes("待補")) &&
+      isDraft(value.draft)
+        ? value.draft
+        : undefined;
+    return {
+      intent,
+      fields,
+      ...(draft ? { draft } : {}),
+      checklist: value.checklist === true,
+      url: urls.create,
+    };
   }
   if (
     !["operation", "help", "troubleshoot"].includes(String(intent)) ||
@@ -110,21 +139,31 @@ export function guideView(guide: Guide) {
       link: guide.link,
       actions: guide.intent === "troubleshoot" ? ["仍有問題，回報 Bug"] : [switchFeature],
     };
+  if (guide.proposal) return proposalView(guide.proposal);
   const { fields } = guide;
   const keys = Object.keys(labels) as Field[];
-  const missing = (["name", "price", "variants", "stock"] as Field[]).filter((key) => !fields[key]);
+  const collect = guide.collectForCreation && !guide.checklist;
+  const required: Field[] = collect
+    ? ["name", "collection", "price", "variants", "stock"]
+    : ["name", "price", "variants", "stock"];
+  const missing = required.filter((key) => !fields[key]);
   const currencyMissing = fields.price?.includes("幣別待補");
   const start = !Object.keys(fields).length && !guide.checklist;
   const ready = guide.checklist || (missing.length === 0 && !currencyMissing);
   const example = "例如「夏日 T 恤｜夏季系列｜TWD 790｜白色 S、M｜S 10 件、M 15 件」";
   const lines = start
     ? [
-        "請在這個討論串 @我，一次貼上商品名稱、系列（選填）、價格與幣別或點數、規格和庫存。未知可寫「待補」。",
+        collect
+          ? "我可以幫你建立未上架的實體商品。請在討論串 @我 貼上名稱、系列、售價與幣別、規格和各規格庫存。沒有規格可寫「無規格」，未知可寫「待補」。"
+          : "請在這個討論串 @我，一次貼上商品名稱、系列（選填）、價格與幣別或點數、規格和庫存。未知可寫「待補」。",
         example,
       ]
     : keys
         .filter((k) => fields[k] || (ready && k !== "notes"))
-        .map((k) => labels[k] + "　" + (fields[k] ?? "待補"));
+        .map(
+          (k) =>
+            (collect && k === "collection" ? "所屬系列" : labels[k]) + "　" + (fields[k] ?? "待補"),
+        );
   if (ready)
     lines.push(
       "1. 用管理員帳號開啟「新增商品」，填入名稱，核對網址代稱並選擇系列。",
@@ -132,14 +171,18 @@ export function guideView(guide: Guide) {
       "3. 狀態預設為啟用。若未準備上架，先選「停用」。核對待補欄位後，由你按「建立商品」。",
     );
   else if (!start) {
-    const prompts = missing.map((k) => labels[k]);
+    const prompts = missing.map((k) =>
+      collect && k === "collection" ? "所屬系列名稱或代稱" : labels[k],
+    );
     if (currencyMissing) prompts.push("幣別");
-    lines.push("請 @我 補上" + prompts.join("、") + "。未知可寫「待補」。", example);
+    lines.push("請 @我 補上" + prompts.join("、") + "。未知可寫「待補」。");
+    if (!collect || prompts.length > 1) lines.push(example);
   }
+  if (guide.note) lines.unshift(guide.note);
   return {
     heading: start ? "📦 想新增什麼商品？" : ready ? "📦 商品填表清單" : "📦 補充商品資料",
     lines,
-    link: { label: links.create, url: guide.url },
+    link: collect && !ready ? undefined : { label: links.create, url: guide.url },
     actions: ready ? [switchFeature] : [skip, switchFeature],
   };
 }

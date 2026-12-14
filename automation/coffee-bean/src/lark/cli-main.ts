@@ -1,4 +1,5 @@
 import { Cause, Data, Effect, Exit } from "effect";
+import { productClient } from "./product-action.ts";
 import { openBridge } from "./bridge.ts";
 import { githubTracker } from "./github.ts";
 import { createGrill } from "./grill-model.ts";
@@ -28,6 +29,8 @@ if (!command || !(command in arities) || args.length !== arities[command]) {
     const bridge = yield* Effect.acquireRelease(
       Effect.try({
         try: () => openBridge({
+          products: command === "listen" && process.env.COFFEE_LARK_INTAKE_CARDS === "1" && process.env.COFFEE_LARK_PRODUCTS
+            ? productClient(process.env.COFFEE_LARK_PRODUCTS, process.env.LARK_APP_ID!, process.env.COFFEE_LARK_CHAT_ID!) : undefined,
           appId: process.env.LARK_APP_ID,
           appSecret: process.env.LARK_APP_SECRET,
           chatId: process.env.COFFEE_LARK_CHAT_ID,
@@ -43,6 +46,7 @@ if (!command || !(command in arities) || args.length !== arities[command]) {
           grill: command === "listen" && process.env.COFFEE_LARK_GRILL_CONFIG
             ? createGrill(process.env.COFFEE_LARK_GRILL_CONFIG, undefined, {
                 cards: process.env.COFFEE_LARK_INTAKE_CARDS === "1",
+                products: Boolean(process.env.COFFEE_LARK_PRODUCTS),
                 githubRepo: process.env.COFFEE_GITHUB_REPO,
               })
             : undefined,

@@ -136,11 +136,27 @@ For a Traditional Chinese store team, add the optional `storeGuide` object to th
 }
 ```
 
-- **我想新增一個產品** starts a product worksheet. Send the name, optional collection, amount and currency or points, variants and stock in one message. Reply with missing details, write **待補** or choose **先整理清單** to keep unknowns visible. Open the form and check the data before saving it yourself. The listener has no store write access.
+- **我想新增一個產品** starts a product worksheet. Send the name, optional collection, amount and currency or points, variants and stock in one message. Reply with missing details, write **待補** or choose **先整理清單** to keep unknowns visible. Open the form and check the data before saving it yourself. The listener has no store write access by default.
 - **其實想改功能** switches to a software request. Other operations get instructions, creator products get their own links and how-to questions get direct answers. A failed save gets troubleshooting first. Ask to report a bug or say it still fails to start a bug interview.
 - Only the host supplies button URLs. The guide also works with text replies. While a guide is active, confirmation and kickoff commands cannot file issues or launch delivery. Existing linked issues keep their original interview.
 
 Run `bun test test/lark/intake-cards.test.ts` to check with a simulated channel. To disable guidance, remove `storeGuide` and restart. Keep the group state directory.
+
+### Confirm an inactive OSU product in Lark
+
+This opt-in integration requires the OSU deployment with `POST /api/lark/products`. Use a dedicated test app and staging store first. Keep the ordinary guide and interactive cards enabled. The only supported write creates **one inactive physical product per thread** in an existing collection. Provide one cash price (TWD, HKD, JPY or USD) and a finite stock count per variant. Up to 20 variants can use color and size. No points, digital delivery, uploads, creator submissions or publishing. Other requests keep the guided path.
+
+1. Connect a dedicated OSU shared Agent account to the super 社長 OAuth client. It needs `agent.shared_account` and `products.write`. Each human approver needs a distinct OSU admin account with `agent.approve` and `products.write`. Agent writes must be enabled.
+2. Provision a dedicated Ed25519 signing key on the trusted listener host under the service account. Keep it out of the repo, interview prompt and chat. For example, run in a private directory once per environment. This prints just the base64url public key and refuses to overwrite an existing private key.
+
+   ```sh
+   bun -e 'import {generateKeyPairSync} from "node:crypto";import {writeFileSync} from "node:fs";const {privateKey,publicKey}=generateKeyPairSync("ed25519");writeFileSync("listener.pem",privateKey.export({format:"pem",type:"pkcs8"}),{flag:"wx",mode:0o600});console.log(publicKey.export({format:"jwk"}).x)'
+   ```
+
+3. In OSU Agent access → Lark product approvals, a manager registers the public key, exact app ID and group ID, then verifies and enters each approver's app-specific open ID. Only trust a host authorized to attest clicks for these people. Changing the binding invalidates previews. Clear all open IDs and save to revoke access.
+4. Set `COFFEE_LARK_PRODUCTS` to the absolute path of a host-only JSON file like `{"origin":"https://staging.example.org","keyFile":"/private/path/listener.pem"}`. Use the exact OSU HTTPS origin with no trailing slash. Restart the listener. Unset this variable and restart to return to read-only guidance.
+
+The model extracts facts only. OSU validates the draft and resolves the collection before the card is sent. A preview expires after 15 minutes. Only the original requester can tap **確認建立商品**. Text and **修改資料** cannot submit a product. A lost response is uncertain. Check the Agent action log and catalog before starting any new thread. Never use production for a test without explicit approval.
 
 ### Measure a live intake pilot
 
