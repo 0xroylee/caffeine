@@ -7,6 +7,7 @@ import { larkRequest } from "./http.ts";
 import type { Tracker } from "./github.ts";
 import type { Grill } from "./grill-flow.ts";
 import type { DeliveryBackend } from "./delivery-queue.ts";
+import type { SpoolAck, SpoolDisposition } from "./spool-channel.ts";
 import { board } from "@vercel/board";
 import { local } from "@vercel/board/backend-local";
 import { Chat } from "chat";
@@ -30,6 +31,7 @@ type BridgeOptions = {
   channelFactory?:
     | NonNullable<Parameters<typeof createLarkAdapter>[0]>["channelFactory"]
     | undefined;
+  onDisposition?: ((messageId: string, disposition: SpoolAck) => void) | undefined;
   tracker?: Tracker | undefined;
   githubRequester?: string | undefined;
   grill?: Grill | undefined;
@@ -70,6 +72,26 @@ const digest = (...fields: unknown[]) =>
 // Lark rejected these sends for parameters, group access, bot availability, or rate limits.
 const rejectedGroupSends = new Set([230001, 230002, 230006, 230013, 230020, 230035]);
 
+function classifyReadCommand(text: string) {
+  if (text === "工作清單") return { kind: "list" as const };
+  if (text === "日報" || text === "週報") return { kind: "report" as const, cadence: text === "日報" ? "daily" as const : "weekly" as const };
+  const query = /^進度(?:\s+(.+))?$/u.exec(text);
+  return query ? { kind: "status" as const, query: query[1] } : undefined;
+}
+
+type ReadCommandInput = Pick<Incoming["raw"], "rawContentType" | "mentionedBot"> & { content: string };
+
+export function readCommandInput({ content, rawContentType, mentionedBot }: ReadCommandInput) {
+  const text = rawContentType === "post" ? content
+    .replace(/!\[image\]\([^)]*\)/g, "[圖片]")
+    .replace(/<file\s+key="[^"]*"(?:\s+name="([^"]*)")?\s*\/>/g, (_match, name: string | undefined) =>
+      name ? `[附件：${name}]` : "[附件]",
+    ) : content;
+  const command = mentionedBot && (rawContentType === "text" || rawContentType === "post")
+    ? classifyReadCommand(text.trim().normalize("NFKC")) : undefined;
+  return { text, command };
+}
+
 export function openBridge({
   appId,
   appSecret,
@@ -77,6 +99,7 @@ export function openBridge({
   stateDir,
   request = fetch,
   channelFactory,
+  onDisposition,
   tracker,
   githubRequester,
   grill,
@@ -111,6 +134,50 @@ export function openBridge({
       CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY, body_hash TEXT NOT NULL, ` +
         `claimed INTEGER NOT NULL DEFAULT 0, receipt TEXT);`,
     );
+    if (onDisposition) {
+      db.exec(`CREATE TABLE IF NOT EXISTS spool_dispositions(
+        message_id TEXT PRIMARY KEY, state TEXT, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+        first_claim_at INTEGER, waiting_for_root INTEGER NOT NULL DEFAULT 0)`);
+      const columns = db.prepare("PRAGMA table_info(spool_dispositions)").all();
+      if (columns.find((column) => column.name === "state")?.notnull) {
+        const firstClaim = columns.some((column) => column.name === "first_claim_at") ? "first_claim_at" : "NULL";
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          db.exec(`CREATE TABLE spool_dispositions_u11b(
+            message_id TEXT PRIMARY KEY, state TEXT, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+            first_claim_at INTEGER, waiting_for_root INTEGER NOT NULL DEFAULT 0);
+            INSERT INTO spool_dispositions_u11b(message_id,state,attempts,at,first_claim_at)
+              SELECT message_id,state,attempts,at,${firstClaim} FROM spool_dispositions;
+            DROP TABLE spool_dispositions;
+            ALTER TABLE spool_dispositions_u11b RENAME TO spool_dispositions;`);
+          db.exec("COMMIT");
+        } catch (error) { db.exec("ROLLBACK"); throw error; }
+      } else {
+        if (!columns.some((column) => column.name === "first_claim_at")) db.exec("ALTER TABLE spool_dispositions ADD COLUMN first_claim_at INTEGER");
+        if (!columns.some((column) => column.name === "waiting_for_root")) db.exec("ALTER TABLE spool_dispositions ADD COLUMN waiting_for_root INTEGER NOT NULL DEFAULT 0");
+      }
+    }
+    const readDisposition = (id: string) => db.prepare("SELECT state, attempts, first_claim_at, waiting_for_root FROM spool_dispositions WHERE message_id=?").get(id) as { state: string | null; attempts: number; first_claim_at: number | null; waiting_for_root: number } | undefined;
+    const claimDisposition = (id: string) => {
+      const stamp = now();
+      db.prepare(`INSERT INTO spool_dispositions(message_id,state,attempts,at,first_claim_at) VALUES(?,NULL,0,?,?)
+        ON CONFLICT(message_id) DO UPDATE SET first_claim_at=COALESCE(spool_dispositions.first_claim_at, excluded.first_claim_at)
+        WHERE spool_dispositions.state IS NULL`).run(id, stamp, stamp);
+      return readDisposition(id);
+    };
+    const waitDisposition = (id: string) => {
+      const stamp = now();
+      db.prepare(`INSERT INTO spool_dispositions(message_id,state,attempts,at,first_claim_at,waiting_for_root) VALUES(?,NULL,0,?,?,1)
+        ON CONFLICT(message_id) DO UPDATE SET first_claim_at=COALESCE(spool_dispositions.first_claim_at, excluded.first_claim_at), waiting_for_root=1`).run(id, stamp, stamp);
+      return readDisposition(id);
+    };
+    const recordDisposition = (id: string, state: SpoolDisposition) => {
+      db.prepare(`INSERT INTO spool_dispositions(message_id,state,attempts,at) VALUES(?,?,?,?)
+        ON CONFLICT(message_id) DO UPDATE SET state=excluded.state,
+        attempts=spool_dispositions.attempts+excluded.attempts, at=excluded.at, waiting_for_root=0`).run(id, state, state === "failed" ? 1 : 0, now());
+      return readDisposition(id);
+    };
+    const discardClaim = (id: string) => { db.prepare("DELETE FROM spool_dispositions WHERE message_id=? AND state IS NULL").run(id); };
     const deliveryColumns = db.prepare("PRAGMA table_info(deliveries)").all();
     if (!deliveryColumns.some((column) => column.name === "sent_at")) {
       db.exec("ALTER TABLE deliveries ADD COLUMN sent_at INTEGER");
@@ -244,8 +311,8 @@ export function openBridge({
         ),
       );
     }
-    const pending = new Map<string, Promise<void>>();
-    function ingest(thread: { id: string }, msg: Incoming) {
+    const pending = new Map<string, Promise<void | "waiting-for-root">>();
+    async function ingest(thread: { id: string }, msg: Incoming) {
       const source = adapter.decodeThreadId(thread.id);
       if (
         source.chatId !== chatId ||
@@ -256,37 +323,36 @@ export function openBridge({
         msg.raw.senderIsBot ||
         (msg.raw.senderType && msg.raw.senderType !== "user") ||
         (!msg.text.trim() && !["file", "image"].includes(msg.raw.rawContentType))
-      )
+      ) {
+        onDisposition?.(msg.id, "skipped");
         return;
-      if (msg.raw.rawContentType === "post") {
-        msg = {
-          ...msg,
-          text: msg.text
-            .replace(/!\[image\]\([^)]*\)/g, "[圖片]")
-            .replace(/<file\s+key="[^"]*"(?:\s+name="([^"]*)")?\s*\/>/g, (_match, name: string | undefined) =>
-              name ? `[附件：${name}]` : "[附件]",
-            ),
-        };
       }
+      const { text, command } = readCommandInput({
+        content: msg.text, rawContentType: msg.raw.rawContentType, mentionedBot: msg.raw.mentionedBot,
+      });
+      if (msg.raw.rawContentType === "post") msg = { ...msg, text };
       const root = source.rootId;
       // Keep a reply behind its root or preceding revision, including their Lark receipts.
       const previous = pending.get(root) ?? Promise.resolve();
-      const next = previous.catch(() => {}).then(() => saveMessage(root, msg));
+      const next = previous.catch(() => {}).then(() => saveMessage(root, msg, command));
       pending.set(root, next);
-      return next.finally(() => {
+      if (onDisposition) void next.then(
+        (result) => onDisposition(msg.id, result ?? "ingested"),
+        () => onDisposition(msg.id, "failed"),
+      );
+      try {
+        await next;
+      } finally {
         if (pending.get(root) === next) pending.delete(root);
-      });
+      }
     }
     const commandReply = (root: string, msg: Incoming, text: string) =>
       deliver(root, digest("command", appId, chatId, root, msg.id), text, false, true);
-    function readCommand(root: string, text: string) {
-      if (text === "工作清單") return progress.list();
-      if (text === "日報" || text === "週報") {
-        const cadence = text === "日報" ? "daily" : "weekly";
-        return progress.report(cadence, reportPeriod(cadence, now()));
-      }
-      const query = /^進度(?:\s+(.+))?$/u.exec(text);
-      return query ? progress.status(root, query[1]) : undefined;
+    function readCommand(root: string, command: ReturnType<typeof classifyReadCommand>) {
+      if (command?.kind === "list") return progress.list();
+      if (command?.kind === "report") return progress.report(command.cadence, reportPeriod(command.cadence, now()));
+      if (command?.kind === "status") return progress.status(root, command.query);
+      return undefined;
     }
     const readIssue = async (number: string) => {
       try {
@@ -419,11 +485,14 @@ export function openBridge({
       const row = db.prepare("SELECT requester FROM intake_questions WHERE root=?").get(root) as { requester: string } | undefined;
       return row?.requester === msg.author.userId;
     }
-    async function saveMessage(root: string, msg: Incoming) {
+    async function saveMessage(root: string, msg: Incoming, command: ReturnType<typeof classifyReadCommand>): Promise<void | "waiting-for-root"> {
       const type = msg.raw.rawContentType;
+      const boardRoot = lookup(root);
       const resourceMessage = { id: msg.id, rawContentType: type, resources: msg.raw.resources ?? [], content: msg.raw.content ?? msg.text };
       if (type === "file" || type === "image") {
-        if (root === msg.id || !lookup(root) || !attachmentRequester(root, msg)) return;
+        if (root === msg.id) return;
+        if (!boardRoot) return "waiting-for-root";
+        if (!attachmentRequester(root, msg)) return;
         const recorded = attachments.record(root, resourceMessage);
         await attachments.settle(root);
         for (const item of recorded) {
@@ -432,17 +501,15 @@ export function openBridge({
         }
         return;
       }
-      if (type === "post" && msg.raw.resources?.length && root !== msg.id && lookup(root) && attachmentRequester(root, msg)) {
+      if (type === "post" && msg.raw.resources?.length && root !== msg.id && boardRoot && attachmentRequester(root, msg)) {
         attachments.record(root, resourceMessage);
         await attachments.settle(root);
       }
       const text = msg.text.trim().normalize("NFKC");
-      if (msg.raw.mentionedBot || lookup(root)) {
-        const reply = readCommand(root, text);
-        if (reply !== undefined) {
-          await commandReply(root, msg, reply);
-          return;
-        }
+      const response = readCommand(root, command);
+      if (response !== undefined) {
+        await commandReply(root, msg, response);
+        return;
       }
       const existing = /^(?:釐清|開始實作)\s+(.+)$/u.exec(text);
       if (root === msg.id && msg.raw.mentionedBot && existing) {
@@ -454,8 +521,9 @@ export function openBridge({
       if (root === msg.id && msg.raw.mentionedBot) {
         saved = await team.post("requests", { id, text: msg.text, noSync: true });
         db.prepare("INSERT OR IGNORE INTO threads VALUES(?,?)").run(root, saved.id);
-      } else if (root !== msg.id && lookup(root)) {
-        saved = await team.reply(lookup(root)!, {
+      } else if (root !== msg.id) {
+        if (!boardRoot) return "waiting-for-root";
+        saved = await team.reply(boardRoot, {
           id,
           text: msg.text,
           noSync: true,
@@ -672,6 +740,13 @@ export function openBridge({
     }
     return {
       chat,
+      readDisposition,
+      recordDisposition,
+      claimDisposition,
+      waitDisposition,
+      discardClaim,
+      readsWithoutRoot: (message: ReadCommandInput) =>
+        typeof message.content === "string" && readCommandInput(message).command !== undefined,
       adapter,
       team,
       lookup,

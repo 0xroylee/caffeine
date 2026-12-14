@@ -252,9 +252,9 @@ export function createDeliveryQueue({
     });
   }
   function claimKickoff(id: string) {
-    return Boolean(
-      db.prepare("INSERT OR IGNORE INTO implementation_events VALUES(?)").run(id).changes,
-    );
+    const claimed = Boolean(db.prepare("INSERT OR IGNORE INTO implementation_events(id) VALUES(?)").run(id).changes);
+    if (!claimed) console.error(`Kickoff already handled: ${id}`);
+    return claimed;
   }
   function fromMessageProgram(root: string, msg: Incoming, verify?: () => Promise<boolean>) {
     return Effect.gen(function* () {

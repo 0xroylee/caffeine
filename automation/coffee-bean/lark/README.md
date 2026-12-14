@@ -21,6 +21,28 @@ mkdir -p "$HOME/.config/coffee-bean"
 
 For a Node-only listener, start with the prebuilt `coffee-bean-node.tar.gz` from [Releases](https://github.com/0xroylee/coffee-bean/releases). From the extracted directory, run `npm ci --prefix automation/coffee-bean/lark`. Run the Node examples below from `automation/coffee-bean/lark`. To use Node from a source checkout, first run `./install` at the repo root to build its runtime bundles.
 
+## Share intake with super-shacho
+
+Lark delivers an event to one connection for an app. Run only one event consumer for the same Lark app: when super-shacho owns the connection, configure Coffee Bean to read its intake spool instead of opening another connection.
+
+Set `COFFEE_LARK_SOURCE=spool:/absolute/path/to/intake-spool` in the listener environment. The directory must be the super-shacho intake spool for this bot. Start super-shacho first, then restart Coffee Bean with this setting. Coffee Bean recovers claimed files on restart and removes them after recording a terminal ingest or skip. It accepts regular files up to 1 MiB in the writer's reduced format. Invalid entries go to the spool's `rejected` directory when possible. Keep the spool directory private to the listener account.
+
+At startup the listener resolves the spool path and uses that path for the lock and scans. The spool, `processing`, and an existing `rejected` directory must be owned by the listener's uid and have no group or other permission bits. Every ancestor of the resolved spool through `/` must be owned by the listener's uid or root and disallow group and other writes. On macOS all of these directories must have no `allow` ACL entries. `deny` entries are allowed. An untrusted directory such as `/tmp` makes the listener exit with code 2 before connecting.
+
+The listener holds `.listener.lock` in the spool with its PID and refuses a second live listener. A dead PID is replaced on startup. A process running as the same uid can still replace directories on the resolved path or race stale-lock replacement.
+
+If a crash leaves an empty `.listener.lock`, startup refuses it. Verify that no listener is running before removing the lock.
+
+Published files move into `processing` when claimed. An ingested or skipped message gets a durable disposition before its file is deleted. A reply requiring an absent Board root waits in `processing`; mentioned read commands can run without that root. After 24 hours from the persisted first claim, an orphan is recorded as expired and moved to `rejected`. Failed dispatches are deferred until restart; a second failure is rejected. Invalid files are quarantined. One slow or silent SDK dispatch can delay later files.
+
+`spool_dispositions` is created only for spool mode; a pending claim has no terminal state until it is ingested, skipped, failed or expired. `implementation_events` retains its original ID-only meaning: every claimed kickoff is terminal. A database briefly used with the previous #124 version can retain a nullable `pending_root` column, which is ignored. If the listener crashes after claiming a kickoff but before creating a job, send a new 「開始實作」 message after accepting the guide.
+
+To roll back, stop super-shacho, remove `COFFEE_LARK_SOURCE`, and restart Coffee Bean with the default WebSocket listener. While super-shacho is down, it cannot spool events it has not received. The gateway limits which messages reach Coffee Bean. Its writer drops numeric timestamps, and channel policy can reject a serialized `@_all` mention.
+
+A reply that needs its Board root stays in `processing/` until the root is saved or the claim expires. Other files can move past a reply waiting for its root. The reader dispatches one file at a time, so slow handling can delay the next file. A missing disposition counts as a failure after the five-minute timer expires and the SDK dispatch returns. Coffee Bean defers the file until restart and quarantines it after a second failure. The timer cannot interrupt the SDK dispatch.
+
+An authorized kickoff can resume verification and create its delivery job after a listener restart. Kickoff records saved before resumable claims were introduced remain terminal because those records could represent rejected commands.
+
 ## Open the terminal board
 
 After running the repository installer, open `bean board` from any directory with Node.js 24 or later. It shows the blueprint with no configuration. To inspect saved records, run `bean board --scope /path/to/group` or supply the three environment settings below. Relative paths such as `--blueprint ./workflow.yml` resolve from your current directory.
