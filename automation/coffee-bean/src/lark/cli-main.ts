@@ -1,3 +1,5 @@
+import { isAbsolute } from "node:path";
+import { createSpoolChannelFactory } from "./spool-channel.ts";
 import { Cause, Data, Effect, Exit } from "effect";
 import { openBridge } from "./bridge.ts";
 import { githubTracker } from "./github.ts";
@@ -17,10 +19,14 @@ const arities: Record<string, number> = {
   deliver: 1,
   reconcile: 0,
 };
+const source = process.env.COFFEE_LARK_SOURCE;
+const spoolDir = source?.startsWith("spool:") ? source.slice(6) : undefined;
+const invalidSource = source !== undefined && source !== "websocket" && !(spoolDir && isAbsolute(spoolDir));
+const spool = command === "listen" && spoolDir && !invalidSource ? createSpoolChannelFactory({ dir: spoolDir }) : undefined;
 const usage = 'Usage: node cli.mjs listen | list | reply ROOT_MESSAGE_ID EVENT_KEY "status text"' +
   ' | status ROOT_MESSAGE_ID | deliver ROOT_MESSAGE_ID | reconcile';
 
-if (!command || !(command in arities) || args.length !== arities[command]) {
+if (invalidSource || !command || !(command in arities) || args.length !== arities[command]) {
   console.error(usage);
   process.exit(2);
 } else {
@@ -32,6 +38,8 @@ if (!command || !(command in arities) || args.length !== arities[command]) {
           appSecret: process.env.LARK_APP_SECRET,
           chatId: process.env.COFFEE_LARK_CHAT_ID,
           stateDir: process.env.COFFEE_LARK_STATE,
+          channelFactory: spool,
+          onDisposition: spool?.ack,
           tracker: process.env.COFFEE_GITHUB_REPO
             ? githubTracker(process.env.COFFEE_GITHUB_REPO)
             : undefined,
@@ -49,13 +57,14 @@ if (!command || !(command in arities) || args.length !== arities[command]) {
       }),
       (value) => Effect.promise(() => value.close()),
     );
+    if (spool) spool.bind({ read: bridge.readDisposition, record: bridge.recordDisposition });
     if (command === "listen") {
       yield* Effect.acquireRelease(
         Effect.tryPromise({ try: () => bridge.chat.initialize(), catch: failure }),
         () => Effect.promise(() => bridge.chat.shutdown()),
       );
       bridge.startReconciliation();
-      console.log("Listening for mentions in the configured Lark group.");
+      console.log(spool ? `Listening for mentions (spool: ${spoolDir})…` : "Listening for mentions in the configured Lark group.");
       yield* Effect.callback<void>((resume) => {
         const stop = () => resume(Effect.interrupt);
         process.once("SIGTERM", stop);

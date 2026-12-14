@@ -21,6 +21,14 @@ mkdir -p "$HOME/.config/coffee-bean"
 
 For a Node-only listener, start with the prebuilt `coffee-bean-node.tar.gz` from [Releases](https://github.com/0xroylee/coffee-bean/releases). From the extracted directory, run `npm ci --prefix automation/coffee-bean/lark`. Run the Node examples below from `automation/coffee-bean/lark`. To use Node from a source checkout, first run `./install` at the repo root to build its runtime bundles.
 
+## Share intake with super-shacho
+
+Lark delivers an event to one connection for an app. Run only one event consumer for the same Lark app: when super-shacho owns the connection, configure Coffee Bean to read its intake spool instead of opening another connection.
+
+Set `COFFEE_LARK_SOURCE=spool:/absolute/path/to/intake-spool` in the listener environment. The directory must be the super-shacho intake spool for this bot. Start super-shacho first, then restart Coffee Bean with this setting. Coffee Bean recovers claimed files on restart and removes them after recording the ingest disposition. Invalid files are moved into the spool's `rejected` directory. Keep the spool directory private to the listener account.
+
+To roll back, stop super-shacho, remove `COFFEE_LARK_SOURCE`, and restart Coffee Bean; its default is the WebSocket listener. While super-shacho is down, it cannot spool events it has not received. The gateway limits which messages reach Coffee Bean; its writer drops numeric timestamps and the serialized `@_all` mention can be rejected by channel policy. Ordering across batches assumes the gateway writes a root before its replies.
+
 ## Open the terminal board
 
 After running the repository installer, open `bean board` from any directory with Node.js 24 or later. It shows the blueprint with no configuration. To inspect saved records, run `bean board --scope /path/to/group` or supply the three environment settings below. Relative paths such as `--blueprint ./workflow.yml` resolve from your current directory.

@@ -30,6 +30,7 @@ type BridgeOptions = {
   channelFactory?:
     | NonNullable<Parameters<typeof createLarkAdapter>[0]>["channelFactory"]
     | undefined;
+  onDisposition?: ((messageId: string, disposition: "ingested" | "skipped" | "failed") => void) | undefined;
   tracker?: Tracker | undefined;
   githubRequester?: string | undefined;
   grill?: Grill | undefined;
@@ -77,6 +78,7 @@ export function openBridge({
   stateDir,
   request = fetch,
   channelFactory,
+  onDisposition,
   tracker,
   githubRequester,
   grill,
@@ -111,6 +113,15 @@ export function openBridge({
       CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY, body_hash TEXT NOT NULL, ` +
         `claimed INTEGER NOT NULL DEFAULT 0, receipt TEXT);`,
     );
+    if (onDisposition) db.exec(`CREATE TABLE IF NOT EXISTS spool_dispositions(
+      message_id TEXT PRIMARY KEY, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`);
+    const readDisposition = (id: string) => db.prepare("SELECT state, attempts FROM spool_dispositions WHERE message_id=?").get(id) as { state: string; attempts: number } | undefined;
+    const recordDisposition = (id: string, state: "ingested" | "skipped" | "failed") => {
+      db.prepare(`INSERT INTO spool_dispositions(message_id,state,attempts,at) VALUES(?,?,?,?)
+        ON CONFLICT(message_id) DO UPDATE SET state=excluded.state,
+        attempts=spool_dispositions.attempts+excluded.attempts, at=excluded.at`).run(id, state, state === "failed" ? 1 : 0, now());
+      return readDisposition(id);
+    };
     const deliveryColumns = db.prepare("PRAGMA table_info(deliveries)").all();
     if (!deliveryColumns.some((column) => column.name === "sent_at")) {
       db.exec("ALTER TABLE deliveries ADD COLUMN sent_at INTEGER");
@@ -256,8 +267,10 @@ export function openBridge({
         msg.raw.senderIsBot ||
         (msg.raw.senderType && msg.raw.senderType !== "user") ||
         (!msg.text.trim() && !["file", "image"].includes(msg.raw.rawContentType))
-      )
+      ) {
+        onDisposition?.(msg.id, "skipped");
         return;
+      }
       if (msg.raw.rawContentType === "post") {
         msg = {
           ...msg,
@@ -273,6 +286,10 @@ export function openBridge({
       const previous = pending.get(root) ?? Promise.resolve();
       const next = previous.catch(() => {}).then(() => saveMessage(root, msg));
       pending.set(root, next);
+      if (onDisposition) void next.then(
+        () => onDisposition(msg.id, "ingested"),
+        () => onDisposition(msg.id, "failed"),
+      );
       return next.finally(() => {
         if (pending.get(root) === next) pending.delete(root);
       });
@@ -672,6 +689,8 @@ export function openBridge({
     }
     return {
       chat,
+      readDisposition,
+      recordDisposition,
       adapter,
       team,
       lookup,
