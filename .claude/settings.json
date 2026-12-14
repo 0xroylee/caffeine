@@ -1,5 +1,6 @@
 {
   "skillOverrides": {
+    "deliver-task": "user-invocable-only",
     "run-paseo-workflow": "user-invocable-only",
     "review-skill": "user-invocable-only",
     "init-agents": "user-invocable-only"

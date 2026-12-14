@@ -10,7 +10,7 @@ Set up the current product repository for Codex and Claude Code. Use the install
    node "$SKILLS_DIR/scripts/setup-project.mjs" --backup-existing "$PROJECT"
    ```
 
-4. Verify that both hosts can read the installed `intake-task` and `run-paseo-workflow` skills and the `feature-map-sync` worker. Open the feature map printed by the installer. Report the skills commit, map path, project files changed by setup, and any backup paths. Leave the project changes available for review. If setup stops partway, report the failing command and the steps that completed.
+4. Verify that both hosts can read the installed `intake-task` and `deliver-task` skills and the `feature-map-sync` worker. Open the feature map printed by the installer. Report the skills commit, map path, project files changed by setup, and any backup paths. Leave the project changes available for review. If setup stops partway, report the failing command and the steps that completed.
 5. Ask the requester whether to create the project's `AGENTS.md` (when missing) or enhance the existing one. On yes, follow the init-agents skill from `$SKILLS_DIR/skills/init-agents/SKILL.md` in this session and report the instruction files written. On no, leave them untouched. From a terminal the script asks the same question, and `--init-agents` answers yes.
 
 ## Optional: projects set up by an earlier version

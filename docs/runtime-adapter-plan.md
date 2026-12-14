@@ -1,6 +1,6 @@
 # Herdr and Paseo worker backends
 
-**Design and acceptance plan.** The requester confirmed that Herdr and Paseo can each own jobs, with one backend per job. Claude Opus 5.5 High coordinated the design through Paseo at baseline `5d070cd`. The first release covers local CLI dispatch and the Workers board. Orca is a later adapter. [Intake](../skills/intake-task/SKILL.md) · [Workflow](../skills/run-paseo-workflow/SKILL.md)
+**Design and acceptance plan.** The requester confirmed that Herdr and Paseo can each own jobs, with one backend per job. Claude Opus 5.5 High coordinated the design through Paseo at baseline `5d070cd`. The first release covers local CLI dispatch and the Workers board. Orca is a later adapter. [Intake](../automation/coffee-bean/skills/intake-task/SKILL.md) · [Workflow](../automation/coffee-bean/skills/deliver-task/SKILL.md)
 
 ## Goal and success
 
