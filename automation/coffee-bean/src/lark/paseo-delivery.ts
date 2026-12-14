@@ -15,7 +15,8 @@ import {
   statSync,
   unlinkSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { runsRoot, runDirName } from "./run-paths.ts";
+export { runDirName } from "./run-paths.ts";
 import { join, resolve } from "node:path";
 import { checkAcceptance } from "../intake-task/open-reviewed-pr.ts";
 import { assignmentMessage } from "../intake-task/initial-delivery.ts";
@@ -136,10 +137,6 @@ function validBase(base: unknown) {
       !base.endsWith("/") &&
       !base.endsWith(".lock"))
   );
-}
-const runsRoot = () => join(homedir(), ".local", "state", "paseo-plan-build-review");
-export function runDirName(repo: string, issue: string, attempt: string) {
-  return ["coffee-bean", ...repo.toLowerCase().split("/"), issue, attempt.slice(0, 8)].join("-");
 }
 type RunEndLookup = {
   runId: string;

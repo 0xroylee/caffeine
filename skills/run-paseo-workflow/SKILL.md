@@ -53,7 +53,7 @@ Read the reference for the active stage. At launch, use [worker context](referen
 | --- | --- |
 | Kickoff or resume | [Kickoff](references/kickoff.md) and [boundaries](references/safety-boundaries.md) §§1–2. Record the owner, authorization, workspace, budgets and coordinator checks. |
 | Worker launch | [Launch gate](references/launch-gate.md). Verify the attempt token and effective route before a new worker receives work. |
-| Plan | [Plan](references/plan.md). Select the planner and validate the plan. |
+| Plan | [Plan](references/plan.md). Select the planner and validate the plan. For reviewed builds, [record checkpoint progress](references/checkpoints.md) from plan acceptance through finish. |
 | Build | [Implement](references/implement.md) and boundaries §3. Parallel units need disjoint files and separate worktrees. [Reuse a worktree before creating one](references/kickoff.md#reuse-worktrees). Serialize import codemods. |
 | Review or correct | [Review](references/review.md) and boundaries §4. Assign checkpoint reviews, combine evidence and continue within budget. |
 | Timeout or failed attempt | [Recovery](references/recovery.md). Reconcile the existing worker before retrying. |

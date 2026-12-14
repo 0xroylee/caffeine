@@ -79,9 +79,9 @@ Intake runs in your assistant or in the Lark bot. It reads the code, asks about 
 | Intake | [`intake-task`](automation/coffee-bean/skills/intake-task/SKILL.md) | Turns a request or issue into a confirmed brief and hands it off once |
 | Delivery workflow | [`run-paseo-workflow`](skills/run-paseo-workflow/SKILL.md) | Coordinator instructions for plan, build, test, review and PR |
 | Lark listener | [`automation/coffee-bean/src/lark`](automation/coffee-bean/lark/README.md) | Thread interviews, issue filing, progress and reports |
-| Board | `bean board` | Terminal view of the blueprint, threads, agents and local jobs |
+| Board | `bean board` | Terminal view of the blueprint, threads, agents, local jobs and checkpoint progress |
 | Local jobs | `bean job` | Runs a job on Paseo or in a dedicated [Herdr](https://herdr.dev) session, one backend per job. [Design](docs/runtime-adapter-plan.md) |
-| `bean` CLI | [`scripts/bean`](scripts/bean) | Install, update, board, job and where |
+| `bean` CLI | [`scripts/bean`](scripts/bean) | Install, update, board, checkpoint, job and where |
 | Supporting skills | [`skills/`](skills) | Feature maps, automation design, PR labels, bug FAQ, skill authoring and review, repo instructions |
 | Map worker | [Claude](agents/claude/feature-map-sync.md) · [Codex](agents/codex/feature-map-sync.toml) | Reviews or syncs a product feature map |
 
@@ -127,6 +127,8 @@ New to all this? The [delivery handbook](docs/delivery-handbook.md) walks a smal
 | --- | --- |
 | `bean update` | Updates a Git checkout, builds its Node commands and links new skills. Run it from any folder. |
 | `bean board` | Opens the delivery blueprint in the terminal. Needs Node.js 24 or later. [More](automation/coffee-bean/lark/README.md#open-the-terminal-board) |
+| `bean board --run <run-directory>` | See passed checkpoints, review rounds, blockers, token usage and any decision you owe. Add `--snapshot` for plain text. Works without Lark. |
+| `bean checkpoint show --run <run-directory>` | Read the latest saved JSON. The coordinator [saves a revision](skills/run-paseo-workflow/references/checkpoints.md) when progress changes. |
 | `bean job` | Starts and continues a local job through Paseo or a dedicated Herdr session. The board's Workers page shows each job's backend, receipt and actions. [More](docs/runtime-adapter-plan.md#run-local-jobs) |
 | `bean bench init` / `bean bench check` | Add starter scorers or validate scorer and benchmark files. [More](automation/coffee-bean/skills/intake-task/references/repo-config.md#scorers-and-benchmarks) |
 | `bean bench harvest --pr N` | Copy a merged pull request's issue brief into a draft benchmark task. [More](#harvest-a-benchmark-task) |
