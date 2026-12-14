@@ -4,7 +4,7 @@ import { readBoard } from "../lark/board-view.ts";
 import { herdrRuntime } from "./herdr-runtime.ts";
 import { paseoRuntime } from "./paseo-runtime.ts";
 import { jobStatePath, operationPrompt, Refused, workerSettings } from "./runtime.ts";
-import type { Backend, RuntimeAdapter } from "./runtime.ts";
+import type { Backend, Binding, RuntimeAdapter } from "./runtime.ts";
 import { openJobs, readJobs } from "./store.ts";
 import type { Operation, SavedJob, Store } from "./store.ts";
 
@@ -81,14 +81,14 @@ async function refresh(store: Store, job: SavedJob) {
   return store.byId(job.id);
 }
 
-async function submit(store: Store, job: SavedJob, op: Operation) {
-  const binding = job.binding;
-  if (!binding || op.state !== "ready") return;
+function requireReady(job: SavedJob) {
   dispatchAllowed(job);
   const observed = job.observation;
   if (!observed?.send)
     throw new Refused(`Worker is ${observed?.status ?? "unavailable"}. Inspect job status.`);
-  if (!store.pinSubmit(job.id, op.seq, binding)) return;
+}
+
+async function submitClaimed(store: Store, job: SavedJob, binding: Binding, op: Operation) {
   try {
     await adapter(job).submit(job, binding, prompt(op));
   } catch (cause) {
@@ -139,7 +139,11 @@ export async function startJob(input: {
     if (job.launch === "attempted") job = await discover(store, job, true);
     job = await refresh(store, job);
     op = store.operation(job.id, 1);
-    if (job.binding && job.observation?.send) await submit(store, job, op);
+    if (job.binding && job.observation?.send && op.state === "ready") {
+      requireReady(job);
+      if (store.pinSubmit(job.id, op.seq, job.binding))
+        await submitClaimed(store, job, job.binding, op);
+    }
     await refresh(store, store.byId(job.id));
     return store.view(job.id, store.operation(job.id, 1));
   } finally {
@@ -153,8 +157,8 @@ export async function sendJob(id: string, key: string, content: string) {
   try {
     const job = await refresh(store, store.byId(id));
     if (!job.binding) throw new Refused("The job has no verified worker. Inspect job status.");
-    const op = store.reserve(id, key, content);
-    await submit(store, job, op);
+    const { op, claimed } = store.claimSend(id, key, content, job.binding, () => requireReady(job));
+    if (claimed) await submitClaimed(store, job, job.binding, op);
     await refresh(store, store.byId(id));
     return store.view(id, store.operation(id, op.seq));
   } finally {

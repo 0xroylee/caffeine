@@ -14,6 +14,16 @@ In the [reviewer comparison](../examples/benchmarks/planning/README.md#compare-p
 
 On a case-sensitive filesystem, configure delivery for `user/product` and save the GitHub issue URL with `User/Product`. The board used the URL spelling as a directory name and missed both the handoff and worker evidence. The [board lookup](../automation/coffee-bean/src/lark/board-view.ts) now matches repository names case-insensitively and uses the spelling on disk. It refuses ambiguous directories. The [checkpoint tests](../automation/coffee-bean/test/lark/checkpoints.test.ts) check the exact path and selected run. The [Workers test](../automation/coffee-bean/test/lark/board.test.ts) exercises the same lookup for review evidence.
 
+## Why does a Paseo job still say `submitting` after the worker replied?
+
+A brief ending in a newline reached the worker once, but Paseo 0.21.3 removed trailing whitespace in its timeline. The original receipt check waited for the exact file contents. Run `bean job status JOB --json` after updating. The [receipt matcher](../automation/coffee-bean/src/workers/paseo-runtime.ts) can now recover a unique match with or without the trailing whitespace. The operation marker and the rest of the message must still match. Avoid resending a prompt that may already have run. The [receipt tests](../automation/coffee-bean/test/workers/paseo-runtime.test.ts) cover LF, CRLF, spaces, changed text and duplicate matches.
+
+## Why did a refused send block the next worker request?
+
+With a completed job, disable its backend, send a new prompt, re-enable the backend and try a different request key. Older versions saved the refused prompt as `ready`, so the new request appeared to conflict with pending work. The [send path](../automation/coffee-bean/src/workers/jobs.ts) now checks readiness before saving a new prompt. [Regression tests](../automation/coffee-bean/test/workers/jobs.test.ts) verify that the completed receipt stays readable and the next key remains available.
+
+Existing `ready` entries stay intact. If you still want the original prompt sent, re-enable its backend and retry the exact same key and text. A retry can execute that prompt. For a different request, check the original worker and operation before deciding whether to start a separate job.
+
 ## Why can a recorded Pi worker have no matching Herdr pane?
 
 Paseo can run Pi outside Herdr. For a session open in Herdr, the Board must match one recorded role to one pane. If a coordinator and a historical worker claim the same session path, copying the historical worker's record used to hide its claim and make the pane appear under Coordinator. The Board now counts claims across the workspace's saved records before deciding which worker can display a pane. Adding a duplicate keeps the ambiguous pane hidden. Saved Paseo rows remain available. [Public CLI regression test](../automation/coffee-bean/test/lark/board-herdr.test.ts)
