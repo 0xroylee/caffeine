@@ -221,6 +221,14 @@ export function openJobs(state: string) {
     ).run(id, seq, key, `[coffee-bean ${id}/${seq} ${randomUUID()}]`, content);
     return operation(id, seq);
   }
+  function pinSubmit(id: string, seq: number, binding: Binding) {
+    return (
+      db
+        .prepare(`UPDATE operations SET state='submitting' WHERE job_id=? AND seq=? AND state='ready'
+        AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND binding=?)`)
+        .run(id, seq, id, JSON.stringify(binding)).changes === 1
+    );
+  }
   return {
     close: () => db.close(),
     byId,
@@ -340,30 +348,30 @@ export function openJobs(state: string) {
         );
       });
     },
-    reserve(id: string, key: string, content: string) {
+    pinSubmit,
+    claimSend(id: string, key: string, content: string, binding: Binding, checkReady: () => void) {
       return transaction(() => {
         const existing = db
           .prepare("SELECT * FROM operations WHERE job_id=? AND request_key=?")
           .get(id, key);
+        let op: Operation;
         if (existing) {
-          const op = operationRow(existing);
+          op = operationRow(existing);
           if (op.prompt !== content)
             throw new Refused("Operation key already belongs to a different prompt.");
-          return op;
+          if (op.state !== "ready") return { op, claimed: false };
+        } else {
+          const prior = latest(db, id);
+          if (prior && prior.state !== "completed" && prior.state !== "refused")
+            throw new Refused("An earlier operation is still pending. Inspect job status.");
+          op = insertOperation(id, key, (prior?.seq ?? 0) + 1, content);
         }
-        const op = latest(db, id);
-        if (op && op.state !== "completed" && op.state !== "refused")
-          throw new Refused("An earlier operation is still pending. Inspect job status.");
-        return insertOperation(id, key, (op?.seq ?? 0) + 1, content);
+        // Both checks must succeed before a new key becomes visible to another controller.
+        checkReady();
+        if (!pinSubmit(id, op.seq, binding))
+          throw new Refused("Worker binding changed. Inspect job status.");
+        return { op, claimed: true };
       });
-    },
-    pinSubmit(id: string, seq: number, binding: Binding) {
-      return (
-        db
-          .prepare(`UPDATE operations SET state='submitting' WHERE job_id=? AND seq=? AND state='ready'
-        AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND binding=?)`)
-          .run(id, seq, id, JSON.stringify(binding)).changes === 1
-      );
     },
     receipt(id: string, seq: number, receipt: Receipt) {
       db.prepare(`UPDATE operations SET input=?, output=?, state=?, failure=NULL WHERE job_id=? AND seq=?

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,14 +47,20 @@ test("replayed start and send keys reuse durable claims across controllers and b
     expect(first.pinSubmit(one.id, 1, binding)).toBe(true);
     first.unknownOperation(one.id, 1);
     expect(second.pinSubmit(one.id, 1, binding)).toBe(false);
-    expect(() => second.reserve(one.id, "follow", "continue")).toThrow(/still pending/);
+    const ready = () => {};
+    const claim = (store: typeof first, prompt = "continue") =>
+      store.claimSend(one.id, "follow", prompt, binding, ready);
+    expect(() => claim(second)).toThrow(/still pending/);
     second.receipt(one.id, 1, { input: "native-input", output: "native-output" });
 
-    const later = second.reserve(one.id, "follow", "continue");
-    expect(later.seq).toBe(2);
-    expect(first.reserve(one.id, "follow", "continue").seq).toBe(2);
-    expect(() => first.reserve(one.id, "follow", "changed")).toThrow(/different prompt/);
-    expect(first.pinSubmit(one.id, 2, binding)).toBe(true);
+    const later = claim(second);
+    expect(later.op.seq).toBe(2);
+    expect(later.claimed).toBe(true);
+    const replay = claim(first);
+    expect(replay.op.seq).toBe(2);
+    expect(replay.claimed).toBe(false);
+    expect(() => claim(first, "changed")).toThrow(/different prompt/);
+    expect(first.pinSubmit(one.id, 2, binding)).toBe(false);
     expect(second.pinSubmit(one.id, 2, binding)).toBe(false);
     expect(readJobs(state).jobs[0]?.operation?.state).toBe("submitting");
   } finally {
@@ -104,5 +111,91 @@ test("the read-only job view keeps an unreadable database intact", () => {
     expect(readFileSync(file, "utf8")).toBe(bytes);
   } finally {
     rmSync(directory, { recursive: true });
+  }
+});
+
+test("a disabled backend cannot strand a new operation after refusing a send", () => {
+  const directory = mkdtempSync(join(tmpdir(), "bean-disabled-"));
+  const state = join(directory, "state");
+  const config = join(directory, "workers.yaml");
+  const store = openJobs(state);
+  try {
+    const job = store.start({
+      checkout: directory,
+      key: "first",
+      content: "initial brief",
+      runtime: paseo,
+      explicitBackend: undefined,
+      pane: undefined,
+    });
+    const binding = { target: "test", session: null, generation: null, endpoint: null };
+    store.pinLaunch(job.id);
+    store.bind(job.id, binding);
+    store.pinSubmit(job.id, 1, binding);
+    store.receipt(job.id, 1, { input: "first-in", output: "first-out" });
+    const { op: follow } = store.claimSend(
+      job.id,
+      "completed",
+      "first follow-up",
+      binding,
+      () => {},
+    );
+    store.receipt(job.id, follow.seq, { input: "in", output: "out" });
+    const send = (key: string, text: string) =>
+      spawnSync(
+        process.execPath,
+        [
+          join(import.meta.dirname, "../../workers/job.mjs"),
+          "send",
+          job.id,
+          "--key",
+          key,
+          text,
+          "--json",
+        ],
+        {
+          env: {
+            HOME: directory,
+            PATH: directory,
+            COFFEE_WORKER_STATE: state,
+            COFFEE_WORKER_CONFIG: config,
+          },
+          encoding: "utf8",
+        },
+      );
+    writeFileSync(config, "schemaVersion: 1\nbackends: {paseo: {enabled: false}}\n");
+    const result = send("blocked", "follow up");
+    expect(result.status).toBe(3);
+    expect(JSON.parse(result.stdout).error).toContain("disabled");
+    expect(store.latest(job.id)?.state).toBe("completed");
+    const replay = send("completed", "first follow-up");
+    expect(replay.status).toBe(0);
+    expect(JSON.parse(replay.stdout).operation.output).toBe("out");
+    expect(send("completed", "different content").status).toBe(3);
+    // The empty PATH also simulates an unavailable worker after re-enabling.
+    writeFileSync(config, "schemaVersion: 1\n");
+    const offline = send("offline", "try again");
+    expect(offline.status).toBe(3);
+    expect(JSON.parse(offline.stdout).error).toContain("unavailable");
+    expect(store.latest(job.id)?.seq).toBe(follow.seq);
+    // A late refusal after insertion must roll the transaction back as well.
+    expect(() =>
+      store.claimSend(job.id, "late", "late refusal", binding, () => {
+        expect(store.latest(job.id)?.state).toBe("ready");
+        throw new Error("disabled during reservation");
+      }),
+    ).toThrow(/disabled during reservation/);
+    expect(store.latest(job.id)?.seq).toBe(follow.seq);
+    const stale = { ...binding, target: "other" };
+    expect(() => store.claimSend(job.id, "stale", "stale worker", stale, () => {})).toThrow(
+      /binding changed/,
+    );
+    expect(store.latest(job.id)?.seq).toBe(follow.seq);
+    const next = store.claimSend(job.id, "different", "new request", binding, () => {});
+    expect(next.op.seq).toBe(follow.seq + 1);
+    expect(next.claimed).toBe(true);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
   }
 });

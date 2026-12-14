@@ -36,6 +36,8 @@ Send:   ready → submitting → accepted → completed
         submitting + missing backend evidence → remain submitting
 ```
 
+A disabled or unavailable worker refuses a new follow-up before saving it. Replaying a completed key with the original text still returns its receipt. [Send and retry tests](../automation/coffee-bean/test/workers/jobs.test.ts)
+
 Retrying the same start key returns the original job even if the default has changed. New text under a saved key is refused. A job accepts one unresolved prompt at a time. Recovery reads evidence and never blindly replays a claimed effect. Unreadable data stays on disk. Herdr sends through a private Pi endpoint whose session ID and generation must match the binding saved for that operation. [Job store](../automation/coffee-bean/src/workers/store.ts) · [Pi endpoint](../automation/coffee-bean/workers/herdr-submit.ts)
 
 **Proof of acceptance and completion.** For Paseo, collect the unique matching `user_message` in the bound agent's timeline and record its `messageId`. Correlate the timeline and any native session evidence by the bound session and unique operation marker. Keep the Paseo and native message IDs in separate fields. A Paseo continuation received a different timeline ID from its Pi entry in the sandbox. For Herdr, read the Pi session file reported by the integration and match the user entry containing `[coffee-bean <jobId>/<op> <nonce>]`. Completion requires a result attributable to that entry and a fresh settled observation. Leave completion pending when intervening activity makes attribution ambiguous. Treat `prompt --wait` and terminal text as observations.
@@ -146,7 +148,7 @@ An Orca adapter must pass the same deletion and uniqueness checks. The recorded 
 
 The bundled CLI was exercised against Herdr 0.9.0, Paseo 0.20.3 and Pi 1.7.0 in separate local runtime profiles with one disposable checkout. The harness discarded both launch responses and one Paseo submit response after the corresponding backend calls succeeded. It recovered all three records, ran one continuation per backend, and verified the saved owners and receipts in the Workers snapshot. After restarting the dedicated Herdr runtime, it resumed the same Pi session, rejected a request with the old generation and sent one valid continuation. A replacement worker in the same pane received zero instructions from the old job.
 
-The Paseo receipt check also covers a turn with 108 tool items and multiple assistant messages. It looks up the full text timeline and leaves completion pending if an intervening user message makes the result ambiguous. [Paseo receipt regression test](../automation/coffee-bean/test/workers/paseo-runtime.test.ts)
+Paseo may strip trailing whitespace from a prompt file. The receipt check accepts the exact prompt or its right-trimmed form only when one user entry matches across both forms. It also covers a turn with 108 tool items and multiple assistant messages. It looks up the full text timeline and leaves completion pending if an intervening user message makes the result ambiguous. [Paseo receipt regression test](../automation/coffee-bean/test/workers/paseo-runtime.test.ts)
 
 Baseline verification used Bun 1.4.4 and passed 10 existing tests for Herdr board attribution, Paseo delivery and worker interruption. [Herdr agent automation](https://herdr.dev/tui/docs/agent-automation/) · [Paseo CLI](https://paseo.sh/docs/cli)
 
