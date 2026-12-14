@@ -1,4 +1,4 @@
-# Install Coffee Bean in this project
+# Install Coffee Bean Factory in this project
 
 Set up the current product repository for Codex and Claude Code. Use the installer from `https://github.com/0xroylee/coffee-bean.git`.
 
@@ -15,4 +15,4 @@ Set up the current product repository for Codex and Claude Code. Use the install
 
 ## Optional: projects set up by an earlier version
 
-Coffee Bean no longer uses CodeGraph. To remove it from such a project, run `codegraph uninit "$PROJECT"` (this deletes `.codegraph/`) and, from the project, `codegraph uninstall --location=local --keep-cli`. Keeping it is fine too.
+Coffee Bean Factory no longer uses CodeGraph. To remove it from such a project, run `codegraph uninit "$PROJECT"` (this deletes `.codegraph/`) and, from the project, `codegraph uninstall --location=local --keep-cli`. Keeping it is fine too.

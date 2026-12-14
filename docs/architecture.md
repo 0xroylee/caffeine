@@ -1,6 +1,6 @@
-# How Coffee Bean works
+# How Coffee Bean Factory works
 
-Coffee Bean turns a request into a reviewed pull request. It has no agent loop, no model client and no process host of its own. Claude Code, Codex, Pi and OpenCode write the code. Paseo and Herdr host the agents. Bean decides what gets built, who checks it, when to stop and what may leave the machine.
+Coffee Bean Factory turns a request into a reviewed pull request. It has no agent loop, no model client and no process host of its own. Claude Code, Codex, Pi and OpenCode write the code. Paseo and Herdr host the agents. Bean decides what gets built, who checks it, when to stop and what may leave the machine.
 
 This page walks through that split one layer at a time. It uses the vocabulary of akari's article [Harness, Loop and Graph](https://x.com/akarixbt/status/2129927765109416007). A harness is the space an agent works in. A loop is how long it keeps trying and when it stops. A graph is the order of steps and who picks the next one.
 
@@ -11,7 +11,7 @@ OpenAI described the split that most agent products now make. Applications "cont
 ```mermaid
 flowchart TB
     L5["5. Entry and output<br>In: Claude Code or Codex chat, Lark, GitHub issue<br>Out: GitHub pull request"]
-    L4["4. Coffee Bean: the delivery process<br>Brief, confirmation, routes, one handoff,<br>frozen review, round limits, budgets, publish gate"]
+    L4["4. Coffee Bean Factory: the delivery process<br>Brief, confirmation, routes, one handoff,<br>frozen review, round limits, budgets, publish gate"]
     L3["3. Runtime<br>Paseo: hosts, workspaces, worktrees, agent sessions, timelines<br>Herdr: local Pi jobs and reviewed diffs"]
     L2["2. Harness<br>Claude Code, Codex, Pi, OpenCode"]
     L1["1. Model<br>Claude, GPT through Codex or Pi, DeepSeek and GLM through OpenCode"]
@@ -45,13 +45,15 @@ When a harness improves, Bean gets the improvement without a code change. Change
 
 ## Layer 3: runtimes
 
-Coffee Bean [checks compatibility](runtime-adapter-plan.md#check-runtime-compatibility) for the requested operation before dispatch. Paseo hosts Lark and PR delivery. It runs hosts, workspaces, Git worktrees and agent sessions for each supported provider, and it keeps every agent's timeline. Bean starts the coordinator with `paseo run`, passing the provider, model, effort and workspace. It queues the brief with `paseo send` and reads `paseo logs` to prove the brief arrived. [Dispatch helper](../automation/coffee-bean/src/intake-task/dispatch-once.ts)
+Coffee Bean Factory [checks compatibility](runtime-adapter-plan.md#check-runtime-compatibility) for the requested operation before dispatch. Paseo hosts Lark and PR delivery. It runs hosts, workspaces, Git worktrees and agent sessions for each supported provider, and it keeps every agent's timeline. Bean starts the coordinator with `paseo run`, passing the provider, model, effort and workspace. It queues the brief with `paseo send` and reads `paseo logs` to prove the brief arrived. [Dispatch helper](../automation/coffee-bean/src/intake-task/dispatch-once.ts)
 
 Herdr runs agents in terminal sessions. `bean job` can start a local job on Paseo or on Herdr, and each job keeps one backend for its whole life. Follow-ups go to the worker recorded on the job, never to whichever pane shares the checkout. Herdr jobs are off by default and run Pi only. For local delivery, `bean delivery` binds two Pi sessions to one checkpoint. The controller stores the brief, role assignments and check commands in local worker state. It freezes the checkout with a temporary Git index, verifies checks and reads the independent report from the reviewer's native session. Lark delivery always runs on Paseo. [Runtime adapter plan](runtime-adapter-plan.md)
 
 Bean doesn't schedule processes, manage sandboxes or store transcripts. It treats the runtime's timeline as evidence. akari borrows Anthropic's split of an agent into brain, hands and session. In a Bean run the harness is the brain and Paseo or Herdr are the hands. The session record lives in three places Bean can reread after a crash: the Paseo timeline, Bean's run record and the GitHub issue.
 
-## Layer 4: Coffee Bean
+<a id="layer-4-coffee-bean"></a>
+
+## Layer 4: Coffee Bean Factory
 
 This is the layer Bean owns. It is mostly Markdown skills, plus a few small TypeScript helpers for the steps that must happen exactly once.
 
@@ -132,7 +134,7 @@ A corrected candidate needs a new freeze. Concurrent reviewers share a round. An
 | Issues, branches, PRs | GitHub | Uses the issue as the task record and the PR as the output |
 | Chat | Claude Code, Codex, Lark | Runs intake where the request arrives |
 | Interview method | `grilling` | Loads it when a decision is open |
-| Repo settings format | [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) | Reads supported fields and Coffee Bean extensions from the product repo |
+| Repo settings format | [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) | Reads supported fields and Coffee Bean Factory extensions from the product repo |
 
 ## Why keep the layers apart
 

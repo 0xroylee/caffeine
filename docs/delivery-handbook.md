@@ -1,4 +1,4 @@
-# Deliver your first change with Coffee Bean
+# Deliver your first change with Coffee Bean Factory
 
 Start with a small GitHub issue. In this walkthrough, you will fix a broken installation link, verify the result, and read the independent review on the pull request (PR).
 
@@ -6,11 +6,11 @@ Start with a small GitHub issue. In this walkthrough, you will fix a broken inst
 
 ## Set up a Paseo host
 
-A host is the computer that runs your coding agents. You can use your own computer. This walkthrough uses one machine and one user account for Coffee Bean, Paseo, the agents, and GitHub. Keep the host running during delivery.
+A host is the computer that runs your coding agents. You can use your own computer. This walkthrough uses one machine and one user account for Coffee Bean Factory, Paseo, the agents, and GitHub. Keep the host running during delivery.
 
 ### Prepare the project and GitHub access
 
-1. Follow the [Coffee Bean quick start](../README.md#quick-start) on the host. Check that `bean where` prints the installation path.
+1. Follow the [Coffee Bean Factory quick start](../README.md#quick-start) on the host. Check that `bean where` prints the installation path.
 2. Install the [GitHub CLI](https://cli.github.com/) and open a terminal in the Git checkout you want to change.
 3. Run `gh auth status`. If you're signed out, run [`gh auth login`](https://cli.github.com/manual/gh_auth_login). Choose your GitHub host and follow the prompts. For HTTPS, accept the option to authenticate Git. For SSH, use a key with access to the repository.
 4. Check the repository and account before you give Bean a task.
@@ -97,12 +97,12 @@ If two outcomes would make sense to the user, a concrete example helps settle th
 
 ## Start from Lark
 
-Mention Coffee Bean in the configured group. For an existing issue, send `釐清 #123` with the real issue number. For a new issue, describe the requested outcome and answer the bot in its thread. Team members can send `確認需求` to save a brief on the Board. The configured requester can send `確認，只建 Issue` to file their own new issue. When the bot invites the requester to start delivery, mention Coffee Bean and send `開始實作` in the same thread. The PR link or the reason delivery stopped appears there. For an existing issue, respond to the bot’s latest brief before starting delivery. [Lark setup and delivery](../automation/coffee-bean/lark/README.md#take-the-issue-to-a-reviewable-pr)
+Mention Coffee Bean Factory in the configured group. For an existing issue, send `釐清 #123` with the real issue number. For a new issue, describe the requested outcome and answer the bot in its thread. Team members can send `確認需求` to save a brief on the Board. The configured requester can send `確認，只建 Issue` to file their own new issue. When the bot invites the requester to start delivery, mention Coffee Bean Factory and send `開始實作` in the same thread. The PR link or the reason delivery stopped appears there. For an existing issue, respond to the bot’s latest brief before starting delivery. [Lark setup and delivery](../automation/coffee-bean/lark/README.md#take-the-issue-to-a-reviewable-pr)
 
 ## Check progress
 
 - To explore the blueprint, run `bean board` after installation. On the Lark listener host, open a second terminal and run `bun --env-file="$HOME/.config/coffee-bean/lark.env" run board` from `automation/coffee-bean`. Press `2` to select your thread, `1` for the flow, `3` for its history or `4` to see which agents worked on it. [Terminal board](../automation/coffee-bean/lark/README.md#open-the-terminal-board)
-- In chat, say “Check the status of the same issue and continue the existing run.” In Lark, mention Coffee Bean and send `進度` or `進度 #123`. If you see `pending`, check the original run before starting another. [Progress in Lark](../automation/coffee-bean/lark/README.md#check-progress-and-reports)
+- In chat, say “Check the status of the same issue and continue the existing run.” In Lark, mention Coffee Bean Factory and send `進度` or `進度 #123`. If you see `pending`, check the original run before starting another. [Progress in Lark](../automation/coffee-bean/lark/README.md#check-progress-and-reports)
 - Run records live under `~/.local/state/paseo-plan-build-review/` on the Paseo host. To trace a worker, run `paseo agent logs <agent-id>`. [Launch and verification guide](../automation/coffee-bean/skills/deliver-task/references/launch-gate.md)
 - The coordinator continues ready work under your confirmed brief. Expect a question when delivery depends on a decision from you or needs additional permission. A verified PR link completes a request to open a PR. [Continue the confirmed work](../automation/coffee-bean/skills/deliver-task/references/kickoff.md#consume-the-confirmed-intake) · [PR completion](../automation/coffee-bean/skills/intake-task/references/review-to-pr.md)
 - All parallel reviews of one checkpoint count as one round. The coordinator investigates blockers in depth from round three and continues within budget unless you set a round cap. Missing required evidence keeps the same round on the same freeze. The coordinator diagnoses recurring failures and implements revised fixes within the original scope and budget. [Review decisions](../automation/coffee-bean/skills/deliver-task/references/review.md#decide-and-act)
@@ -146,7 +146,7 @@ flowchart TD
 
 During development the implementer checks the changed behavior. At a checkpoint the coordinator verifies its acceptance cases and any affected earlier cases. Reviewers share those results on the same frozen version and investigate gaps independently. Before publication the coordinator verifies the complete required suite on the integrated version. A passing result can be reused on that version when its inputs and environment still match. Project-specific check requirements still apply.
 
-For changes that cross components, test the user action through the relevant entry point. The [local checkpoint exercise](../examples/benchmarks/planning/README.md#exercise-checkpoint-delivery-locally) shows which parts of Coffee Bean run locally and which external effects are simulated.
+For changes that cross components, test the user action through the relevant entry point. The [local checkpoint exercise](../examples/benchmarks/planning/README.md#exercise-checkpoint-delivery-locally) shows which parts of Coffee Bean Factory run locally and which external effects are simulated.
 
 ## Read review priorities
 

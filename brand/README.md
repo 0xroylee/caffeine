@@ -1,76 +1,63 @@
-# Coffee Bean brand kit
+# Coffee Bean Factory brand kit
 
-Open [index.html](index.html) in a browser for the full kit with every asset on one page. This file is the short version.
+[Open the gallery](index.html) to compare logo sizes, meet the crew and download the artwork. Write **Coffee Bean Factory** in prose and **Bean** for the foreman. The command is `bean`.
 
-<img src="mascot/poses/hello.svg" alt="Bean waving hello" width="220">
+![Coffee Bean Factory. Requests in. Reviewed pull requests out.](social/readme-hero.svg)
 
-## Bean
+## Choose an asset
 
-Bean is a soft cream plush in a hooded suit who always wears coffee-bean headphones. The ear cups are roasted coffee beans with the S-crease facing out. They make Bean a bean, and each cup is the logo mark. Bean's personality is a **calm craftsperson**. It never rushes and never panics, does the boring work, and says plainly what it checked.
-
-| Need | File |
+| Use | Files |
 | --- | --- |
-| Turnaround (front, three-quarter, side, back) | [`mascot/turnaround.svg`](mascot/turnaround.svg) · [single views](mascot/turnaround/) |
-| Proportions | [`mascot/construction.svg`](mascot/construction.svg) |
-| Expression for a product state | [`mascot/expressions/`](mascot/expressions/) (plush) · smooth head crops in [`mascot/heads/`](mascot/heads/) · smooth full body in [`mascot/flat/`](mascot/flat/) |
-| Pose for a capability | [`mascot/poses/`](mascot/poses/): hello, benchmark, blueprint, automation, review, shipped |
-| Custom emoji for Lark, Slack and GitHub | [`emoji/`](emoji/), 128px PNG |
-| 3D plush renders | [3D prompt pack](3d-prompt-pack.md) |
+| Profile picture | [Avatar SVG](logo/avatar.svg) · [1024px PNG](png/avatar-1024.png) |
+| App icon | [Paper](logo/app-icon.svg) · [Tomato](logo/app-icon-tomato.svg) · [1024px PNG](png/app-icon-1024.png) · [180px PNG](png/app-icon-180.png) |
+| Small spaces | [Favicon](logo/favicon.svg) · [32px PNG](png/favicon-32.png) · [Bean mark](logo/mark.svg) · [Reversed](logo/mark-dark.svg) |
+| Horizontal lettering | [Light](logo/wordmark.svg) · [Dark](logo/wordmark-dark.svg) |
+| Stacked lettering | [Light](logo/wordmark-stacked.svg) · [Dark](logo/wordmark-stacked-dark.svg) |
+| Head with name | [Light](logo/lockup.svg) · [Dark](logo/lockup-dark.svg) · [Stacked light](logo/lockup-stacked.svg) · [Stacked dark](logo/lockup-stacked-dark.svg) |
+| README, 1280 × 440 | [Light](social/readme-hero.svg) · [Dark](social/readme-hero-dark.svg) |
+| Repository social preview, 1200 × 630 | [PNG for upload](png/og-card.png) · [SVG](social/og-card.svg) |
 
-| Expression | State |
-| --- | --- |
-| `calm` | Ready |
-| `focused` | Running |
-| `thinking` | Planning |
-| `asking` | Needs you |
-| `oops` | Check failed |
-| `happy` | Passed |
-| `sleepy` | Paused |
-| `wink` | Handed off |
+Use the square avatar as supplied. It leaves room for a circular crop. At sizes below 32px, use the single coffee bean. Keep the lettering proportional and leave at least half a capital letter’s height clear on every side. The first O carries the bean crease.
 
-## Logo
+## Meet the crew
 
-The mark is one of Bean's headphone cups: a roasted coffee bean with its crease. It works down to 16px. Never put Bean's face in the logo.
-
-| Use | File |
-| --- | --- |
-| Lockup on light / dark | [`logo/lockup.svg`](logo/lockup.svg) · [`logo/lockup-dark.svg`](logo/lockup-dark.svg) |
-| Stacked lockup | [`logo/lockup-stacked.svg`](logo/lockup-stacked.svg) |
-| Mark, favicon | [`logo/mark.svg`](logo/mark.svg) · [`logo/favicon.svg`](logo/favicon.svg) |
-| App icon | [`logo/app-icon.svg`](logo/app-icon.svg) · [`png/app-icon-1024.png`](png/app-icon-1024.png) |
-| README hero, social card | [`social/`](social/) · [`png/og-card.png`](png/og-card.png) |
-
-Write **Coffee Bean** in sentences. The wordmark is lowercase **coffee bean**. The command is `bean`.
-
-## Colour and type
-
-| Token | Hex | Use |
+| | Character | Job |
 | --- | --- | --- |
-| espresso | `#2A1A12` | Text, eyes |
-| fur | `#E9D6B9` | Bean's plush body |
-| skin | `#F3DDC8` | Bean's face |
-| roast | `#8B5A3C` | Bean's coffee-bean ear cups, brand surfaces |
-| latte | `#D9B48C` | The bean crease |
-| crema | `#F4E8D6` | Background |
-| foam | `#FFFAF2` | Paper, text on dark |
-| tomato | `#E0442C` | The one accent: primary actions, and Bean's blush |
-| tomatoDeep | `#B5321D` | Accent text and links on light backgrounds (5:1) |
+| <img src="mascot/crew/bean.svg" height="72" alt=""> | [Bean](mascot/crew/bean.svg) | The foreman wears a teal factory cap and coffee-bean headphones. |
+| <img src="mascot/crew/sketch.svg" height="72" alt=""> | [Sketch](mascot/crew/sketch.svg) | Checks the plan against the request. |
+| <img src="mascot/crew/bolt.svg" height="72" alt=""> | [Bolt](mascot/crew/bolt.svg) | Builds the change with a wrench almost as big as the builder. |
+| <img src="mascot/crew/scout.svg" height="72" alt=""> | [Scout](mascot/crew/scout.svg) | Gives the work an independent review. |
+| <img src="mascot/crew/pop.svg" height="72" alt=""> | [Pop](mascot/crew/pop.svg) | Delivers the reviewed pull request. |
 
-The full set and the contrast ratios are in [`tokens.json`](tokens.json). [`tokens.css`](tokens.css) holds the same values as CSS variables. Headlines use Bricolage Grotesque at 800 weight and 88 width. Body text uses Bricolage Grotesque, and commands use JetBrains Mono.
+Keep the uneven espresso outlines, flat colors and individual silhouettes. For a group scene, vary the heights and let the crew share a task. Avoid texture, shading and gradients.
 
-## Rules
+## Color and type
 
-- Match Bean's expression to the actual state of the run.
-- Use one Bean per view. Use plush art for large sizes and the smooth set for icons and emoji.
-- Don't stretch Bean, recolour it, or dress it. Bean wears only its headphones.
-- Don't put Bean on billing, security or error-detail screens, or use it as the logo.
+| Ink | Value | Use |
+| --- | --- | --- |
+| Espresso | `#542D22` | Lettering and outlines |
+| Paper | `#FFFBF3` | Light background, lettering on dark |
+| Factory teal | `#36B49A` | Bean’s cap and Bolt |
+| Butter yellow | `#F9D83E` | Sketch |
+| Workshop blue | `#65B9E7` | Scout |
+| Tomato | `#E84A32` | Pop |
 
-## Edit the kit
+Use espresso on paper and paper on night for text. [JSON tokens](tokens.json) include contrast ratios and supporting colors. [CSS variables](tokens.css) use the `--cb-` prefix.
 
-All artwork is generated. Edit [`scripts/bean.mjs`](scripts/bean.mjs) for the character and [`scripts/build.mjs`](scripts/build.mjs) for layouts and the kit page, then run the build. PNG export needs `rsvg-convert` (`brew install librsvg`).
+The wordmark is custom lettering. Use Bricolage Grotesque for headings and body copy and JetBrains Mono for commands. The banner tagline uses outlined Bricolage Grotesque at weight 600.
+
+## Build the kit
+
+From the repository root, with Node and `rsvg-convert` available (`brew install librsvg` on macOS), run
 
 ```sh
 node brand/scripts/build.mjs
 ```
 
-The wordmark is converted to outlines in [`scripts/wordmark.json`](scripts/wordmark.json), so logos render without the font installed. To change the wordmark text, download [Bricolage Grotesque](https://github.com/google/fonts/tree/main/ofl/bricolagegrotesque) (SIL Open Font License) and run `python3 -I brand/scripts/outline-wordmark.py <font.ttf> > brand/scripts/wordmark.json`.
+Edit [the crew](scripts/factory.mjs), [the capitals](scripts/lettering.mjs) or [the layouts and tokens](scripts/build.mjs), then rebuild. The [original concept and prompt](sources/README.md) document the artwork’s origin. Every production SVG is self-contained.
+
+To change the tagline, edit the text in [the outline script](scripts/outline-wordmark.py) and the banner generator. With fontTools installed and the [Bricolage Grotesque variable font](https://github.com/google/fonts/tree/main/ofl/bricolagegrotesque) available, run `python3 -I brand/scripts/outline-wordmark.py <font.ttf> > brand/scripts/wordmark.json` before rebuilding.
+
+## Legacy artwork
+
+The original plush [turnaround](mascot/turnaround.svg), [poses](mascot/poses/), [expressions](mascot/expressions/), [emoji](emoji/) and [3D prompt pack](3d-prompt-pack.md) remain available for existing uses. Use the factory crew for new work.

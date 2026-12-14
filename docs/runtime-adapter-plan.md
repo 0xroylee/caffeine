@@ -22,11 +22,11 @@ Pi is the first fixture provider because both backends can run it and its native
 | Paseo | **0.20.3** with the local daemon | Start, continuation and prompt receipt recovery passed with a Pi worker in the loopback sandbox. The planned Claude launch profile still needs its own adapter acceptance check. |
 | Orca | Future release | **1.4.302** was used for the recorded pane attribution benchmark. The duplicate session case reproduced in all three trials. |
 
-The Coffee Bean package requires Node.js 24 or later and Bun 1.4.4 or later. The design environment uses Node.js 24.7.0 and Bun 1.4.4. V1 acceptance covers the pinned backend versions above. Other versions, platforms, remote hosts and Herdr agent types need their own compatibility runs. [Package requirements](../automation/coffee-bean/package.json)
+The Coffee Bean Factory package requires Node.js 24 or later and Bun 1.4.4 or later. The design environment uses Node.js 24.7.0 and Bun 1.4.4. V1 acceptance covers the pinned backend versions above. Other versions, platforms, remote hosts and Herdr agent types need their own compatibility runs. [Package requirements](../automation/coffee-bean/package.json)
 
 ## Check runtime compatibility
 
-Use `bean runtime check` before starting work. It reads settings locally, without launching an agent, connecting to a daemon or creating a job. It reports whether Coffee Bean supports the operation. Live host and model availability still need their own checks.
+Use `bean runtime check` before starting work. It reads settings locally, without launching an agent, connecting to a daemon or creating a job. It reports whether Coffee Bean Factory supports the operation. Live host and model availability still need their own checks.
 
 | Runtime | Lark and PR delivery | Local review | Local job |
 | --- | --- | --- | --- |
@@ -178,11 +178,11 @@ This probe covers stale identity after a controlled restart or replacement. The 
 
 - **P1.** Does `herdr agent list` show the `start` name, or another stable ID, after a lost response? If not, a lost Herdr start can only end as `launch-unknown`.
 - **P2.** Does the Pi session file record each submitted prompt verbatim and promptly, with an entry ID, followed by the reply? Herdr receipts depend on it. If it fails, prove equivalent provider-native evidence before enabling Herdr writes for that profile. Keep status and Paseo work available during that investigation.
-- **P3.** Can Coffee Bean establish a ready shell, verify the checkout and run the allowed Pi profile inside a dedicated Herdr session with the intended tool privileges?
+- **P3.** Can Coffee Bean Factory establish a ready shell, verify the checkout and run the allowed Pi profile inside a dedicated Herdr session with the intended tool privileges?
 - **P4.** Can a pane be replaced or repurposed between validation and prompt submission? Prove selection is tied to the recorded worker under the supported runtime and pane ownership policy.
 - **P5.** After a stall, does the typed text stay in the input box?
 
-Coffee Bean can guarantee at most one submission attempt per effect. The Pi evidence probe determines whether the UI can confirm acceptance and completion.
+Coffee Bean Factory can guarantee at most one submission attempt per effect. The Pi evidence probe determines whether the UI can confirm acceptance and completion.
 
 ## Vertical units and entry-point checks
 

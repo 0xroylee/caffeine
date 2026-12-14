@@ -1,5 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Coffee Bean"><rect width="64" height="64" rx="14" fill="#F4E8D6"/><g transform="rotate(-18 32 32)">
-  <clipPath id="mark-clip"><ellipse cx="32" cy="32" rx="20.5" ry="27"/></clipPath>
-  <ellipse cx="32" cy="32" rx="20.5" ry="27" fill="#2A1A12"/>
-  <path d="M30 4C41 17 22 26 32 35C40 42 29 52 32 61" fill="none" stroke="#D9B48C" stroke-width="5.2" stroke-linecap="round" clip-path="url(#mark-clip)"/>
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t" width="64" height="64" viewBox="0 0 64 64">
+<title id="t">Coffee Bean Factory</title>
+<rect width="100%" height="100%" fill="#FFFBF3"/><g transform="rotate(34 32 32)">
+    <ellipse cx="32" cy="32" rx="22" ry="29" fill="#542D22"/>
+    <path d="M32 8C19 29 45 35 32 56" fill="none" stroke="#FFFBF3" stroke-width="6" stroke-linecap="round"/>
+  </g>
+</svg>
