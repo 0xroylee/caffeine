@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { advancePaseo, initPaseo, showPaseo } from "./paseo.ts";
+import { advancePaseo, escalatePaseo, initPaseo, showPaseo } from "./paseo.ts";
 
 try {
   const [command, ...args] = process.argv.slice(2);
@@ -11,12 +11,19 @@ try {
       run: { type: "string" },
       settings: { type: "string" },
       checkpoints: { type: "string" },
+      tree: { type: "string" },
+      reason: { type: "string" },
       decision: { type: "string" },
     },
   });
-  if (!values.run || !values.settings || positionals.length)
+  if (
+    !values.run ||
+    !values.settings ||
+    positionals.length ||
+    (command !== "escalate" && (values.tree !== undefined || values.reason !== undefined))
+  )
     throw new Error(
-      "Usage: bean workflow paseo <init|current|advance> --run DIR --settings FILE [--checkpoints FILE | --decision FILE]",
+      "Usage: bean workflow paseo <init|current|advance|escalate> --run DIR --settings FILE [--checkpoints FILE | --decision FILE | --tree TREE --reason TEXT]",
     );
   const json = (file: string) => JSON.parse(readFileSync(file, "utf8"));
   const settings = json(values.settings);
@@ -27,7 +34,17 @@ try {
     result = showPaseo(values.run, settings);
   else if (command === "advance" && values.decision && !values.checkpoints)
     result = advancePaseo(values.run, settings, json(values.decision));
-  else throw new Error("Invalid workflow command or arguments.");
+  else if (
+    command === "escalate" &&
+    values.tree &&
+    values.reason &&
+    !values.decision &&
+    !values.checkpoints
+  ) {
+    result = escalatePaseo(values.run, settings, values.tree, values.reason);
+    process.exitCode =
+      result.status === "selected" ? 0 : result.status === "needs-approval" ? 5 : 6;
+  } else throw new Error("Invalid workflow command or arguments.");
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 } catch (error) {
   console.error((error as Error).message);

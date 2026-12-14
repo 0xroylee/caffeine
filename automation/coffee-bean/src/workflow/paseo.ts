@@ -31,21 +31,40 @@ import {
 import { parseWorkflowPolicy, type WorkflowPolicy } from "./policy.ts";
 import { recordDelivery } from "../performance/collect.ts";
 
+import { validateAdjudication, validateDispute } from "./adjudication.ts";
+import {
+  correctionAction,
+  pinRecovery,
+  switchRoute,
+  validateRecovery,
+  verifyBuilder,
+  type RecoveryPin,
+} from "./recovery.ts";
+
 export const managedMarker = "paseo-workflow.json";
-type Settings = {
+export type Settings = {
   runtime?: string;
   baseline_commit: string;
   required_checks: string[];
   review_scopes?: ScopeSetting[];
   blueprint?: Workflow["blueprint"];
   workflow_policy?: WorkflowPolicy;
-  adaptive?: { complexity: string; recoveryPolicy?: { ineffectiveCorrection?: "escalate" } };
+  adaptive?: {
+    complexity: string;
+    workload?: { budget?: string };
+    recoveryPolicy?: { ineffectiveCorrection?: "escalate" };
+  };
 };
-type State = {
-  version: 1;
+export type State = {
+  recoveryPin?: RecoveryPin;
+  version: 1 | 2;
   settings: Settings;
   flow: Workflow;
-  decisions: Decision[];
+  decisions: (Decision & {
+    verifiedThrough?: number;
+    recoveryToken?: string;
+    verifiedRoute?: import("../routes/resolve.ts").Route;
+  })[];
   startedAt?: number;
   tree?: string;
 };
@@ -58,6 +77,9 @@ export type Decision = {
   receipts?: unknown;
   reviewPlan?: unknown;
   review?: string;
+  workerRunId?: string;
+  correction?: { failedTree: string; cause: string; plan: string };
+  dispute?: { attempt: string; reason: string };
   measurement?: {
     model: string;
     provider: string;
@@ -186,6 +208,14 @@ function receiptOutcome(receipts: ReturnType<typeof checkReceipts>, ids: string[
   if (matches.some((r) => r?.status === "FAIL")) return "fail";
   return matches.some((r) => !r) ? "missing" : "pass";
 }
+function pendingDispute(state: State) {
+  for (let i = state.decisions.length - 1; i >= 0; i--) {
+    const d = state.decisions[i]!;
+    if (d.outcome !== "missing") break;
+    if (d.dispute) return d;
+  }
+  return undefined;
+}
 function apply(state: State, decision: Decision): State {
   const { flow, settings } = state,
     stage = current(flow);
@@ -200,6 +230,7 @@ function apply(state: State, decision: Decision): State {
   if (decision.outcome === "missing" && state.decisions.some((d) => isDeepStrictEqual(d, decision)))
     throw new Error("This missing-evidence decision was already recorded.");
   const action = stage.action;
+  validateRecovery(state, decision);
   if (decision.measurement !== undefined) {
     const m = decision.measurement;
     const validLabel = (v: unknown) =>
@@ -258,6 +289,11 @@ function apply(state: State, decision: Decision): State {
       throw new Error(
         "A valid independent review plan for the active checkpoint, round and tree is required.",
       );
+    if (
+      state.recoveryPin &&
+      plan.assignments.some((a) => state.decisions.some((d) => d.workerRunId === a.reviewerRunId))
+    )
+      throw new Error("An earlier implementer cannot supply independent review.");
     const reports = readReports(decision.review);
     if (
       reports &&
@@ -294,7 +330,15 @@ function apply(state: State, decision: Decision): State {
     });
     const outcome =
       result.verdict === "PASS" ? "pass" : result.verdict === "NEEDS_CHANGES" ? "fail" : "missing";
-    if (outcome !== decision.outcome)
+    const disputed = pendingDispute(state);
+    if (disputed) validateAdjudication(disputed, decision);
+    if (decision.dispute !== undefined) {
+      if (disputed || outcome !== "fail")
+        throw new Error("Only one confirmed blocker can be disputed.");
+      if (receiptOutcome(receipts!, settings.required_checks) !== "pass")
+        throw new Error("A dispute requires complete passing check receipts.");
+      validateDispute(decision, plan);
+    } else if (outcome !== decision.outcome)
       throw new Error("Review and check evidence does not establish this outcome.");
   }
   const next = step(flow, decision.outcome, decision.tree);
@@ -310,7 +354,9 @@ function load(run: string, settings: Settings): State {
   validateSettings(settings);
   const state = read(stateFile(run)) as State;
   if (
-    state.version !== 1 ||
+    (state.version !== 1 && state.version !== 2) ||
+    (state.version === 2) !== !!state.recoveryPin ||
+    (state.version === 2 && (!settings.adaptive?.recoveryPolicy || !state.recoveryPin?.routes)) ||
     !Array.isArray(state.decisions) ||
     !state.flow ||
     !isDeepStrictEqual(state.settings, jsonCopy(settings)) ||
@@ -319,9 +365,10 @@ function load(run: string, settings: Settings): State {
     throw new Error("Managed workflow state or settings pin is missing or mismatched.");
   validateWorkflow(state.flow);
   let replay: State = {
-    version: 1,
+    version: state.version,
     settings: jsonCopy(settings),
     flow: create(settings, state.flow.checkpoints),
+    ...(state.recoveryPin ? { recoveryPin: state.recoveryPin } : {}),
     decisions: [],
     ...(state.startedAt !== undefined ? { startedAt: state.startedAt } : {}),
   };
@@ -339,16 +386,19 @@ export function initPaseo(
   return locked(run, () => {
     validateSettings(settings);
     const flow = create(settings, checkpoints);
-    if (settingsFile) pinMarker(settingsFile, run);
     if (existsSync(stateFile(run))) {
       const old = load(run, settings);
       if (!isDeepStrictEqual(old.flow.checkpoints, checkpoints))
         throw new Error("Checkpoint plan differs from the saved workflow.");
+      if (settingsFile) pinMarker(settingsFile, run);
       saveWorkflow(run, old.flow);
       return old.flow;
     }
+    const recoveryPin = pinRecovery(settings, settingsFile);
+    if (settingsFile) pinMarker(settingsFile, run);
     save(run, {
-      version: 1,
+      version: recoveryPin ? 2 : 1,
+      ...(recoveryPin ? { recoveryPin } : {}),
       settings: jsonCopy(settings),
       flow,
       decisions: [],
@@ -362,6 +412,12 @@ export function advancePaseo(run: string, settings: Settings, decision: Decision
     const previous = load(run, settings);
     const action = current(previous.flow).action;
     const updated = apply(previous, decision);
+    if (
+      ["verifiedRoute", "verifiedThrough", "recoveryToken"].some((k) => Object.hasOwn(decision, k))
+    )
+      throw new Error("Route evidence is controller-owned.");
+    const verified = verifyBuilder(previous, decision);
+    if (verified) Object.assign(updated.decisions.at(-1)!, verified);
     save(run, updated);
     const history = updated.flow.history.filter(
       (event) => event.checkpoint === decision.checkpoint,
@@ -434,7 +490,9 @@ export function advancePaseo(run: string, settings: Settings, decision: Decision
         runtime: "paseo",
         category: "run",
         status: decision.outcome === "fail" ? "failed" : "passed",
-        retries: allBuilds.filter((event) => updated.flow.blueprint.stages[event.stage]!.action === "fix").length,
+        retries: allBuilds.filter(
+          (event) => updated.flow.blueprint.stages[event.stage]!.action === "fix",
+        ).length,
         defects: updated.flow.history.filter((event) => event.outcome === "fail").length,
         ...(updated.startedAt !== undefined
           ? { durationMs: Math.max(0, Date.now() - updated.startedAt) }
@@ -456,22 +514,27 @@ export function showPaseo(run: string, settings: Settings) {
       tree: state.tree,
       maxReviewers: settings.workflow_policy?.review?.maxReviewers,
       parallel: settings.workflow_policy?.review?.parallel ?? true,
+      checks: state.flow.stage === "end" ? [] : stageChecks(state.flow),
       recovery: recovery(state.flow),
-      ...(state.flow.stage !== "end" && current(state.flow).action === "fix" && settings.adaptive
+      ...(state.flow.stage !== "end" && current(state.flow).action === "fix"
         ? {
-            nextAction:
-              recovery(state.flow).remaining === 0
-                ? "stop"
-                : recovery(state.flow).investigate
-                  ? settings.adaptive.recoveryPolicy?.ineffectiveCorrection === "escalate"
-                    ? "replan-and-escalate"
-                    : "replan"
-                  : "same-worker",
+            nextAction: correctionAction(state),
+            ...(state.recoveryPin && recovery(state.flow).remaining !== 0
+              ? { recoveryToken: state.decisions.at(-1)?.recoveryToken }
+              : {}),
           }
         : {}),
-      checks: state.flow.stage === "end" ? [] : stageChecks(state.flow),
+      ...(pendingDispute(state)
+        ? { nextAction: "adjudicate", dispute: pendingDispute(state)!.dispute }
+        : {}),
+      ...(state.recoveryPin
+        ? { requiresWorkerIdentity: true, routePinned: !!state.recoveryPin.routes }
+        : {}),
     };
   });
+}
+export function escalatePaseo(run: string, settings: Settings, tree: string, reason: string) {
+  return locked(run, () => switchRoute(load(run, settings), tree, reason));
 }
 export function validatePaseoPublication(
   requiredFile: string | undefined,
@@ -483,6 +546,7 @@ export function validatePaseoPublication(
   validateSettings(settings);
   const markerFile = join(dirname(resolve(requiredFile)), managedMarker);
   if (!existsSync(markerFile)) {
+    // Legacy unmanaged pins can include routing preferences without a managed workflow.
     if (settings.blueprint !== undefined || settings.workflow_policy !== undefined)
       throw new Error("Custom blueprint or policy requires a managed Paseo workflow marker.");
     return;
@@ -492,6 +556,11 @@ export function validatePaseoPublication(
     throw new Error("Managed Paseo workflow is not initialized.");
   return locked(marker.run, () => {
     const state = load(marker.run, settings);
+    if (
+      state.recoveryPin &&
+      !isDeepStrictEqual(pinRecovery(settings, requiredFile), state.recoveryPin)
+    )
+      throw new Error("Publication requires the original recovery route pin.");
     if (
       (state.flow.stage !== "end" && current(state.flow).action !== "deliver") ||
       !oid(tree) ||

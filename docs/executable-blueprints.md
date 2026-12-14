@@ -69,7 +69,7 @@ workflowPolicy:
 
 - With `adaptive`, the coordinator chooses testable checkpoint goals based on the task. Local Herdr defaults to a single goal. With `explicit`, supply the goals with `--checkpoints`. Paseo always takes the coordinator's ordered checkpoint IDs.
 - Choose one to three reviewers. Keep correctness required. Use [review scopes](../automation/coffee-bean/skills/intake-task/references/repo-config.md#review-scopes) for focus and mode. Herdr uses dedicated Pi panes and can group compatible required scopes. Sequential local review prioritizes mandatory work and records skipped advisory scopes. Paseo coordinators follow the pinned parallel setting and reviewer limit.
-- `maxAttempts` sets an optional per-checkpoint implementation limit from 1 to 1000. The local CLI defaults to 20, and its flag can lower a configured limit. Investigation starts on repeated stage failures or the configured count of failed reviews. The coordinator still owns diagnosis, permission, time and token accounting across checkpoints.
+- `maxAttempts` sets an optional per-checkpoint implementation limit from 1 to 1000. The local CLI defaults to 20, and its flag can lower a configured limit. Investigate after two failed attempts on a checkpoint, even across different stages, or earlier if the failed-review threshold is reached. See [checkpoint recovery](model-performance.md#recover-a-failed-checkpoint). The coordinator still owns diagnosis, permission, time and token accounting across checkpoints.
 - `local` excludes publication. The `pr` target requires Paseo. Omit the target to reuse one graph on both routes. Only a separately authorized publication can open a PR.
 
 ## Execution and migration

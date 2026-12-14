@@ -78,3 +78,36 @@ bean route ls --repo . --task task.json --check
 Any declared risk or two previous failures promotes the build to complex. A constrained budget keeps the current build route for complex work. A task-level `routing` block replaces the repository policy. Set `{"strategy":"fixed"}` to use standard role resolution. Without a policy, existing defaults stay in effect. Herdr uses the fixed host Pi profile and refuses adaptive role overrides. The coordinator, authorization and independent review rules stay unchanged.
 
 The workflow pins the decision. After a repeat failure, diagnose and replan. When an ineffective correction calls for escalation, use only a verified and authorized route from the saved run. An instruction to escalate does not permit a provider change, an extra budget or a new charge. Never use an observed benchmark result to rewrite an in-flight pin.
+
+## Recover a failed checkpoint
+
+New managed Paseo runs opt in through the `routing.recovery` block in the example above. Put the verified `routes.json` next to `required-checks.json` before initialization. The controller pins its digest and checks the route journal when a worker finishes. New adaptive recovery runs require that pin. After each failure, read `recoveryToken` from `bean workflow paseo current`. Request that exact READY reply and pass its token to `bean route verify` with the pin and fix role before assigning the correction. Each failure issues a new token, even when the worker and candidate are unchanged. Existing runs retain their original evidence contract. Herdr keeps its approved Pi profile and follows the shared investigation threshold.
+
+| Evidence | Coordinator action |
+|---|---|
+| First failure | Send the reproducer to the same worker unless the blueprint explicitly assigns another fix role. |
+| Second failed attempt or earlier configured investigation | Identify the failed assumption and replan with that worker. |
+| Failed revised correction with escalation enabled | Replace the implementer. A model change requires a previously pinned fallback and permission for provider or billing changes. |
+| Constrained budget | Keep the worker and route. Diagnose and replan within the remaining budget. |
+| No attempts left | Preserve the last candidate and open findings. Continue independent units without resetting the budget. |
+| Disputed required finding | Request [independent adjudication](../automation/coffee-bean/skills/deliver-task/references/review.md#resolve-a-disputed-review) before recording a failed review. |
+
+For example, a preview still changes persistent directory timestamps after a correction. Read `bean workflow paseo current` and verify the worker. A replan decision for the default graph can look like this.
+
+```json
+{
+  "checkpoint": "preview",
+  "stage": "fix",
+  "round": 3,
+  "outcome": "pass",
+  "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "workerRunId": "verified-agent-id",
+  "correction": {
+    "failedTree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "cause": "The temporary directory resolves inside the live store.",
+    "plan": "Check directory identity before writing and test linked store paths."
+  }
+}
+```
+
+Replace both tree IDs with actual frozen trees. The fix returns to required checks. The coordinator still needs an independent passing review before delivery. If this revised approach fails, follow the [pinned escalation procedure](../automation/coffee-bean/skills/intake-task/references/routes.md#recover-an-ineffective-correction). Escalation selects a route. The coordinator launches and verifies the worker.

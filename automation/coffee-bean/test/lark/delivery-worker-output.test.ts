@@ -16,6 +16,8 @@ async function withWorker(script: string, check: (delivery: any) => Promise<void
   const dir = mkdtempSync(join(tmpdir(), "coffee-worker-output-"));
   try {
     cpSync(join(root, "src"), join(dir, "src"), { recursive: true });
+    const defaults = "skills/intake-task/references/routes.default.json";
+    cpSync(join(root, defaults), join(dir, defaults));
     cpSync(join(root, "package.json"), join(dir, "package.json"));
     symlinkSync(join(root, "node_modules"), join(dir, "node_modules"), "dir");
     writeFileSync(join(dir, "src/lark/delivery-worker-main.ts"), script);
