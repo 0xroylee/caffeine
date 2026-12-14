@@ -65,7 +65,7 @@ The task record is a GitHub issue in the product repo. It outlives every agent s
 
 The delivery path is a graph you can open in a text editor. The [board blueprint](../automation/coffee-bean/lark/blueprint.yaml) lists its stages: intake, kickoff, plan, build, review, fix, stop and publish. A checkpoint pass starts the next eligible behavior, and the final integrated pass allows publication. Missing required evidence stays in the same round. A blocker triggers a correction within budget. On recurrence the coordinator tests the cause and revises the approach.
 
-Bean fixes structure only at gates and at places where state must survive. The gates are your confirmation, the frozen candidate, the independent verdict, and your authorization to publish or merge. Between gates the coordinator decides. It does the work itself or delegates, chooses a planner, splits units and picks the checks that prove the result. akari reaches the same rule for their example agent: "put structure where it carries state or a gate, and leave the rest to the model."
+Bean checks your confirmation, the exact version under review, the independent verdict, and permission to publish. A merge requires your authorization unless the PR meets every condition for the [low-risk integration exception](../automation/coffee-bean/skills/deliver-task/references/safety-boundaries.md#1-authorization). Deployment needs separate permission each time. Between these decisions the coordinator can do the work itself or delegate, choose a planner, split units, and pick the checks that prove the result.
 
 You can stop the graph early. Delivery can end at the brief, a design, a review verdict, or a reviewed local diff with no PR. [Delivery routes](../automation/coffee-bean/skills/deliver-task/SKILL.md#route-the-request)
 
@@ -100,7 +100,7 @@ Requests come from Claude Code or Codex (`/intake-task` or `$intake-task`), a Gi
 
 **Project knowledge.** A product repo can carry an `AGENTS.md`, a feature map linking each outcome to its entry point and checks, a bug FAQ and optional settings under `.coffee-bean/`. Intake, planners and reviewers read them. In akari's terms these files are the map: short pointers to where things live.
 
-**Settings format.** Today Bean reads `.coffee-bean/config.json`. A change that isn't on `main` yet moves repo settings to `.coffee-bean/factory.yaml` and `workers/<role>/worker.md` from Warp's [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec). Adopting an open format beats inventing another one.
+**Settings format.** Bean reads optional [project settings](../automation/coffee-bean/skills/intake-task/references/repo-config.md) from `.coffee-bean/factory.yaml` and role settings from `.coffee-bean/workers/<role>/worker.md` at the confirmed Git revision. An old `.coffee-bean/config.json` blocks intake. Move its settings to the supported files and remove the old file before committing the migration.
 
 **Borrowed skills.** Intake can use Matt Pocock's `grilling` skill for the interview, and planners and reviewers use his `codebase-design` when a module interface changes. Cursor's pstack supplies idempotency, prototype and state chart methods for planning and a blast-radius check for review. Bean links both collections at tested revisions instead of copying them. The Codex Capture plugin records screenshots and videos for UI review. [Allowlisted sources](../automation/coffee-bean/README.md#worker-context)
 
@@ -108,7 +108,7 @@ Requests come from Claude Code or Codex (`/intake-task` or `$intake-task`), a Gi
 
 ## One request through the layers
 
-Take the README example: `/intake-task Add a "Cancel order" button that refunds orders cancelled before shipment.`
+Consider a request in Claude Code to add a “Cancel order” button that refunds orders cancelled before shipment.
 
 | Step | Bean decides | Runs on |
 | --- | --- | --- |
@@ -132,7 +132,7 @@ A corrected candidate needs a new freeze. Concurrent reviewers share a round. An
 | Issues, branches, PRs | GitHub | Uses the issue as the task record and the PR as the output |
 | Chat | Claude Code, Codex, Lark | Runs intake where the request arrives |
 | Interview method | `grilling` | Loads it when a decision is open |
-| Repo settings format | Open Factory Spec, once the change lands | Reads it from the product repo |
+| Repo settings format | [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) | Reads supported fields and Coffee Bean extensions from the product repo |
 
 ## Why keep the layers apart
 
@@ -144,4 +144,4 @@ What stays in Bean is what no single harness or runtime can see. A harness sees 
 
 - A fully unattended issue-to-PR run hasn't been verified. Supervised runs went from issue #17 to PR #21 and from a Lark request to PR #41. [Test record](../automation/coffee-bean/README.md#what-has-been-tested)
 - OpenCode routes are tested on fixtures only.
-- The Open Factory Spec change isn't merged, and compatibility with Warp's own product hasn't been tested.
+- Compatibility with Warp's own product hasn't been tested.
