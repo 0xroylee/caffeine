@@ -67,7 +67,7 @@ Compatibility with Warp's product is untested. Warp's published examples use `sc
 
 ## Runtime selection
 
-Use `x-coffee-bean.runtime` in the baseline factory file for the repository preference. For example, add `runtime: paseo` alongside `requiredChecks`. An explicit task preference such as `{"requiredChecks":[],"runtime":"herdr"}` overrides it. The known names are `paseo`, `herdr` and `orca`. Only Paseo supports managed delivery today. The example Herdr request returns an incompatibility before dispatch. For Lark, include `Delivery runtime: NAME` on its own line in the confirmed brief only for an explicit request.
+Use `x-coffee-bean.runtime` in the baseline factory file for the repository preference. For example, add `runtime: paseo` alongside `requiredChecks`. An explicit task preference such as `{"requiredChecks":[],"runtime":"herdr"}` overrides it. The known names are `paseo`, `herdr` and `orca`. Paseo handles Lark and PR delivery. For a local Herdr change, use [local Pi delivery](../../deliver-task/references/runtime.md#local-herdr-delivery) and name at least one required check. The example Herdr request is incompatible with the PR handoff. For Lark, include `Delivery runtime: NAME` on its own line in the confirmed brief only for an explicit request.
 
 The settings and route pins preserve an explicit selection. With no preference, both keep their original format and default to Paseo. On resume use the [saved runtime](../../deliver-task/references/runtime.md#resume). Local jobs have separate host settings.
 

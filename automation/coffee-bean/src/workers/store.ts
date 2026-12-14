@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -119,15 +120,18 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
       job.observation?.lastStatus && job.observation.lastAt
         ? { status: job.observation.lastStatus, at: job.observation.lastAt }
         : null,
-    actions: [
-      "status",
-      ...((status === "needs resume" || status === "unavailable") &&
-      job.runtime.backend === "herdr" &&
-      job.binding
-        ? ["resume"]
-        : []),
-      ...(terminal && job.observation?.send ? ["send"] : []),
-    ],
+    actions:
+      job.runtime.backend === "herdr" && job.runtime.delivery
+        ? ["status", "bean delivery resume"]
+        : [
+            "status",
+            ...((status === "needs resume" || status === "unavailable") &&
+            job.runtime.backend === "herdr" &&
+            job.binding
+              ? ["resume"]
+              : []),
+            ...(terminal && job.observation?.send ? ["send"] : []),
+          ],
     operation: op
       ? { seq: op.seq, state: op.state, input: op.input, output: op.output, failure: op.failure }
       : null,
@@ -252,6 +256,9 @@ export function openJobs(state: string) {
           const existing = decodeJob(row);
           if (
             row.brief_hash !== hash ||
+            (((existing.runtime.backend === "herdr" && existing.runtime.delivery) ||
+              (input.runtime.backend === "herdr" && input.runtime.delivery)) &&
+              !isDeepStrictEqual(existing.runtime, input.runtime)) ||
             (input.explicitBackend && input.explicitBackend !== existing.runtime.backend) ||
             (input.pane && input.pane !== existing.pane)
           )

@@ -1,6 +1,6 @@
 ---
 name: intake-task
-description: Turn a delivery request or GitHub issue into a confirmed brief for Paseo or intake-only delivery.
+description: Turn a delivery request or GitHub issue into a confirmed brief for Paseo, local Herdr delivery or intake only.
 ---
 
 # Intake a task
@@ -14,6 +14,8 @@ The brief explains the affected user's goal, why it matters, the scope, and how 
 Use the supplied issue or match its source link or stable intake ID. Create one when asked. Reconcile an uncertain create before retrying. A chat-only draft can retain a pending filing step. Reuse existing decisions from the issue, map and code. Carry testable uncertainties into planning.
 
 ## Who owns delivery
+
+For a confirmed local Herdr change, keep the current coordinator and follow [local Pi delivery](../deliver-task/references/runtime.md#local-herdr-delivery). Resume the recorded run for repeated requests. Keep Lark and PR requests on the managed handoff path.
 
 For managed work, [check runtime compatibility](../deliver-task/references/runtime.md) and [select the coordinator](references/handoff.md#choose-the-coordinator) before detailed design and show the requester the run length, reason, model and effort. Leave design choices that affect later work with that owner. Translate reviewer instructions into [task review scopes](references/repo-config.md#review-scopes). Pin [baseline repo settings](references/repo-config.md) and managed handoff routes before dispatch. Propose commit, task-branch push and PR creation for new GitHub implementations. Honor local-only delivery. If the requester authorizes a merge after review, record their words in the brief. Explain that the parent handles worker permission prompts within the confirmed scope.
 
