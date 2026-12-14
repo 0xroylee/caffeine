@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -328,6 +328,177 @@ test("command-like option labels are only model answers and old cards expire aft
     await f.restart();
     expect(answers).toEqual([null, "想改按鈕名稱", "A. 確認,只建 Issue", "B. 開始實作"]);
     expect(f.created()).toBe(0);
+  } finally {
+    await f.stop();
+  }
+});
+
+const storeGuide = {
+  create: "https://admin.example.org/store/new",
+  catalog: "https://admin.example.org/store",
+  creator: "https://creator.example.org/products/new",
+  custom: "https://creator.example.org/products/new/custom",
+};
+function guidedModel(generate: (answer: string | null) => object) {
+  const tmp = mkdtempSync(join(tmpdir(), "store-guidance-"));
+  try {
+    const path = join(tmp, "grill.json");
+    writeFileSync(path, JSON.stringify({ storeGuide }));
+    return createGrill(
+      path,
+      (input) => {
+        expect(input.instructions).toContain("Ordinary store product creation");
+        return JSON.stringify(generate((input.conversation as { answer: string | null }).answer));
+      },
+      { cards: true },
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+test("a store operation asks for product details, skips unknowns, and cannot authorize delivery", async () => {
+  const f = fixture(
+    guidedModel((answer) => {
+      if (answer === "先整理清單") throw new Error("Must reuse saved fields.");
+      if (answer === "其實想改功能") return { intent: "feature", questions: [intent] };
+      return {
+        intent: "product",
+        fields: answer ? { name: "貓咪 T 恤", price: "TWD 790", stock: "0" } : {},
+      };
+    }),
+    true,
+  );
+  await f.start();
+  try {
+    await f.emit("我想新增一個產品");
+    const first = JSON.stringify(f.sent[0].content);
+    expect(first).toContain("例如");
+    expect(first).toContain("其實想改功能");
+    expect(first).toContain(storeGuide.create);
+    expect(first).not.toMatch(/確認需求|Issue|驗收|Run length/);
+    await f.emit("貓咪 T 恤 TWD 790 庫存 0", "om_product");
+    const partial = JSON.stringify(f.sent[1].content);
+    expect(partial).toContain("請 @我 補上規格");
+    expect(partial).not.toContain("補上商品名稱");
+    expect(f.click(0, 1).toast.type).toBe("warning");
+    expect(f.click(1, 0).toast.type).toBe("success");
+    await f.restart();
+    const list = JSON.stringify(f.sent[2].content);
+    expect(list).toContain("商品填表清單");
+    expect(list).toContain("庫存　0");
+    expect(list).toContain("規格　待補");
+    expect(list).toContain("停用");
+    expect(list).toContain("不限量");
+    expect(list).not.toMatch(/確認需求|Issue|驗收|Run length/);
+    await f.emit("確認需求", "om_accept");
+    await f.emit("確認，只建 Issue", "om_file");
+    await f.emit("開始實作", "om_start");
+    for (const r of f.sent.slice(3)) expect(r.content.text).toContain("操作協助");
+    const db = f.db();
+    expect(db.prepare("SELECT confirmed,summary_sent FROM github_intake").get()).toMatchObject({
+      confirmed: 0,
+      summary_sent: 0,
+    });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM grill_board_confirmations").get()?.n).toBe(0);
+    db.close();
+    expect(f.created()).toBe(0);
+    expect(f.click(2, 0).toast.type).toBe("success");
+    await f.restart();
+    expect(f.sent.at(-1).content.header.title.content).toContain(intent.question);
+  } finally {
+    await f.stop();
+  }
+});
+
+test("troubleshooting comes before bug reporting and switching from a feature invalidates its summary", async () => {
+  const f = fixture(
+    guidedModel((answer) => {
+      if (!answer) return { intent: "feature", brief: "增加顏色選項" };
+      if (answer.includes("回報 Bug"))
+        return { intent: "bug", brief: "儲存時顯示錯誤，無法儲存。" };
+      return {
+        intent: "troubleshoot",
+        text: "請核對必填欄位，畫面有什麼錯誤？",
+        destination: "create",
+      };
+    }),
+    true,
+  );
+  await f.start();
+  try {
+    await f.emit("增加顏色選項");
+    await f.emit("剛才新增商品時儲存失敗", "om_trouble");
+    expect(f.click(0, 0).toast.type).toBe("warning");
+    expect(JSON.stringify(f.sent[1])).toContain("一起排查");
+    expect(JSON.stringify(f.sent[1])).not.toContain("確認需求");
+    await f.emit("確認，只建 Issue", "om_early");
+    expect(f.created()).toBe(0);
+    expect(f.click(1, 0).toast.type).toBe("success");
+    await f.restart();
+    expect(JSON.stringify(f.sent.at(-1))).toContain("確認需求");
+    expect(f.created()).toBe(0);
+  } finally {
+    await f.stop();
+  }
+});
+
+test("other operations and help use trusted entry points with no product interview", async () => {
+  for (const [intent, destination] of [
+    ["operation", "catalog"],
+    ["help", "custom"],
+    ["operation", "creator"],
+  ] as const) {
+    const f = fixture(guidedModel(() => ({ intent, text: "請開啟對應頁面。", destination })));
+    await f.start();
+    try {
+      await f.emit("操作指引");
+      const content = JSON.stringify(f.sent[0].content);
+      expect(content).toContain(storeGuide[destination]);
+      expect(content).not.toMatch(/確認需求|待補|驗收|Issue/);
+    } finally {
+      await f.stop();
+    }
+  }
+});
+
+test("store mode rejects unsupported actions, untrusted destinations and unclassified briefs", async () => {
+  for (const value of [
+    { intent: "operation", text: "test", destination: "https://example.net" },
+    { intent: "product", fields: {}, brief: "fake" },
+    { brief: "no classification" },
+    { intent: "publish" },
+  ]) {
+    const model = guidedModel(() => value);
+    await expect(model({ request: "我想新增商品" })).rejects.toThrow();
+  }
+});
+
+test("a partial product only needs the missing currency and a filled list can be corrected", async () => {
+  const f = fixture(
+    guidedModel((answer) => ({
+      intent: "product",
+      fields: {
+        name: "海邊 T 恤",
+        collection: "待補",
+        variants: "S、M",
+        stock: "S 2、M 0",
+        price: answer ? "HKD 120" : "120（幣別待補）",
+      },
+    })),
+  );
+  await f.start();
+  try {
+    await f.emit("海邊 T 恤，系列待補，120，S 2、M 0");
+    expect(JSON.stringify(f.sent[0])).toContain("請 @我 補上幣別。");
+    expect(JSON.stringify(f.sent[0])).toContain("例如");
+    await f.emit("港幣", "om_currency");
+    const content = JSON.stringify(f.sent[1]);
+    expect(content).toContain("商品填表清單");
+    expect(content).toContain("HKD 120");
+    expect(content).toContain("S 2、M 0");
+    expect(content).not.toContain("請 @我 補上");
+    expect(content).not.toContain("確認需求");
   } finally {
     await f.stop();
   }

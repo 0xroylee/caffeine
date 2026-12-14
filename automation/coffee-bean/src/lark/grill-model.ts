@@ -1,3 +1,4 @@
+import { guideDecision, skip, storeInstructions, storeLinks } from "./store-guide.ts";
 import type { Option, Question } from "./intake-cards.ts";
 import { resolveRoutes } from "../routes/resolve.ts";
 import { meteredPi } from "./metered-pi.ts";
@@ -253,6 +254,7 @@ export function createGrill(
       "skills",
       "skillCheckouts",
       "featureMap",
+      "storeGuide",
     ];
     if (
       !config ||
@@ -301,9 +303,10 @@ export function createGrill(
       'Only for explicit reviewer scope instructions, end the brief with one line Review scopes: [{"id":"architecture","mode":"advisory","when":"Interface changes","focus":"Module boundaries"}] using the requested values. Use lowercase hyphenated IDs. For existing scopes include only the changes. To disable an optional scope use mode "disabled". Never disable or downgrade correctness or required checks.',
       "Honor explicit run length; use long for joint planning, dependent milestones or consequential open design.",
     ].join("\n\n");
-    return { model, effort: route.effort, instructions, maxQuestions, featureMap };
+    const guideLinks = yield* Effect.try({try: () => storeLinks(config.storeGuide), catch: failure});
+    return { model, effort: route.effort, instructions, maxQuestions, featureMap, guideLinks };
   });
-  const { model, effort, instructions, maxQuestions, featureMap } = runLegacy(
+  const { model, effort, instructions, maxQuestions, featureMap, guideLinks } = runLegacy(
     configured.pipe(Effect.catchDefect((cause) => Effect.fail(failure(cause)))),
   );
   return async (input: unknown, startAttempt?: StartAttempt) => {
@@ -312,9 +315,18 @@ export function createGrill(
     const {
       images: value,
       targetRepo,
+      existingIssue,
       featureMap: _suppliedMap,
       ...conversation
     } = input as Record<string, unknown>;
+    const links = existingIssue ? undefined : guideLinks;
+    // A button requesting the current list must preserve every saved field, even offline.
+    if (links && conversation.answer === skip && Array.isArray(conversation.history)) {
+      const previous = conversation.history.at(-1)?.decision?.guide;
+      if (previous?.intent === "product") {
+        return { guide: guideDecision({ intent: "product", fields: previous.fields, checklist: true }, links) };
+      }
+    }
     const priorAnswers = Array.isArray(conversation.history)
       ? conversation.history.map((turn) => turn?.answer)
       : [];
@@ -340,7 +352,7 @@ export function createGrill(
       const ask = (extra: string) => {
         const input = {
           model,
-          instructions: instructions + mapInstructions + extra,
+          instructions: instructions + mapInstructions + (links ? "\n\n" + storeInstructions : "") + extra,
           conversation: evidence ? { ...conversation, featureMap: evidence } : conversation,
           images,
         };
@@ -350,7 +362,13 @@ export function createGrill(
       };
       const decide = (raw: string) =>
         Effect.try({
-          try: () => validateDecision(JSON.parse(raw.trim()), maxQuestions),
+          try: () => {
+            const value = JSON.parse(raw.trim());
+            if (!links || (value?.reply && !value.intent)) return validateDecision(value, maxQuestions);
+            const { intent, ...delivery } = value;
+            if (intent === "feature" || intent === "bug") return validateDecision(delivery, maxQuestions);
+            return {guide: guideDecision(value, links)};
+          },
           catch: (cause) =>
             failure(
               Object.assign(cause as Error, {

@@ -121,6 +121,27 @@ Verify with one marked test request. Tap a choice, check the selection appears a
 
 If clicks do not arrive, set the flag back to `0`, restart the listener and continue with text in the same thread. With cards enabled, SQLite resumes pending clicks after a restart. The listener falls back to text once on an explicit Lark rejection. For a missing receipt, inspect the thread and reconcile the existing delivery before retrying. Keep the original group state directory.
 
+### Guide store operations
+
+For a Traditional Chinese store team, add the optional `storeGuide` object to the interview settings. Replace all four example HTTPS links with the team's trusted entry points. In `promptFile`, describe the actual form, permissions, defaults and stock rules. The built-in checklist assumes a store with cash or points, optional collections, size or color variants, unlimited inventory when blank and an active default. Restart the listener after changing the settings.
+
+```json
+{
+  "storeGuide": {
+    "create": "https://admin.example.org/store/new",
+    "catalog": "https://admin.example.org/store",
+    "creator": "https://creator.example.org/products/new",
+    "custom": "https://creator.example.org/products/new/custom"
+  }
+}
+```
+
+- **我想新增一個產品** starts a product worksheet. Send the name, optional collection, amount and currency or points, variants and stock in one message. Reply with missing details, write **待補** or choose **先整理清單** to keep unknowns visible. Open the form and check the data before saving it yourself. The listener has no store write access.
+- **其實想改功能** switches to a software request. Other operations get instructions, creator products get their own links and how-to questions get direct answers. A failed save gets troubleshooting first. Ask to report a bug or say it still fails to start a bug interview.
+- Only the host supplies button URLs. The guide also works with text replies. While a guide is active, confirmation and kickoff commands cannot file issues or launch delivery. Existing linked issues keep their original interview.
+
+Run `bun test test/lark/intake-cards.test.ts` to check with a simulated channel. To disable guidance, remove `storeGuide` and restart. Keep the group state directory.
+
 ### Measure a live intake pilot
 
 Set `COFFEE_LARK_INTAKE_PILOT=1` in the listener environment before starting it. Once the listener is connected, start the cohort from the Coffee Bean package directory. Use the same group settings as the listener.

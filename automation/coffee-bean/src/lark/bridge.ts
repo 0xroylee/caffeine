@@ -565,6 +565,7 @@ export function openBridge({
         if (await handleExistingReply(root, msg, text)) return;
         if (
           queue &&
+          !intake.guiding(root) &&
           (await queue.fromMessage(root, msg, async () => {
             const url = issues.row(root)?.url;
             if (url && queue.forIssue(url)) {

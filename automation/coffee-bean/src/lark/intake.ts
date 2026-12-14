@@ -140,6 +140,11 @@ export function createIntake(db: DatabaseSync, send: Send, issues: Issues, grill
       if (!saved || msg.author.userId !== saved!.requester) return;
       const text = msg.text.trim().normalize("NFKC");
       if (conversation.owns(root)) {
+        if (conversation.guiding(root) &&
+            (text === "開始實作" || /^確認(?:需求)?[。!！]?$/u.test(text) || isIssueConfirmation(text))) {
+          return yield* operation(() => send(root, "guide-only-" + msg.id,
+            "目前是操作協助，沒有變更後台資料。可在這裡 @我 補充，或說「其實想改功能」。"));
+        }
         if (saved!.kind === "github") {
           if (!issues.enabledFor(saved!.requester)) return;
           if (isIssueConfirmation(text))
@@ -218,6 +223,7 @@ export function createIntake(db: DatabaseSync, send: Send, issues: Issues, grill
     });
   }
   return {
+    guiding: conversation.guiding,
     recorded: (root: string) => Boolean(question(root)),
     ask: (root: string, requester: string, kind = "goal", request?: string, msg?: LarkMessage) =>
       execute(askProgram(root, requester, kind, request, msg)),

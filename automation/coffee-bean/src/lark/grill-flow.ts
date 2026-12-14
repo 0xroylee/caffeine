@@ -1,3 +1,4 @@
+import { guideView, type Guide } from "./store-guide.ts";
 import { optionLine, type Question } from "./intake-cards.ts";
 import { pilotAttempts, type StartAttempt } from "./intake-pilot.ts";
 import type { createAttachments } from "./attachments.ts";
@@ -8,7 +9,7 @@ import { isIssueConfirmation } from "./github.ts";
 import type { Message, Send, createIssueFlow } from "./github.ts";
 
 const retry = "暫時無法整理需求。你的補充已保留。請在這個討論串 @我 回「重試」，或直接補充細節。";
-type Decision = { questions?: Question[]; brief?: string; runLength?: string; reply?: string };
+type Decision = { guide?: Guide; questions?: Question[]; brief?: string; runLength?: string; reply?: string };
 type Turn = {
   id: string;
   stamp: number;
@@ -23,6 +24,7 @@ export type LarkMessage = Message & { text: string };
 export type Grill = (input: {
   request: string;
   targetRepo?: string;
+  existingIssue?: boolean;
   history: Array<{ answer: unknown; decision: unknown }>;
   answer: string | null;
   attachments?: unknown[];
@@ -123,6 +125,7 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
         const targetRepo = kind === "github" ? issues.row(root)?.repo : undefined;
         const attempt = yield* operation(() =>
           grill!({ request: thread(root)!.request, history, answer: saved!.answer,
+            ...(kind === "github" && issues.existing(root) ? {existingIssue:true} : {}),
             ...(targetRepo ? { targetRepo } : {}),
             ...(model?.attachments.length ? { attachments: model.attachments } : {}),
             ...(model?.images.length ? { images: model.images } : {}) }, startAttempt),
@@ -146,6 +149,13 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
           root,
           id,
         );
+      }
+      if (decision.guide) {
+        const guide = decision.guide;
+        const view = guideView(guide);
+        const text = [view.heading, ...view.lines, view.link?.url,
+          "可在討論串 @我 補充，或回「" + view.actions.join("」、「") + "」。"].filter(Boolean).join("\n");
+        return yield* operation(() => send(root, event, text, {kind:"guide",turn:id,guide}));
       }
       // A plain reply answers a message that is not a request; it leaves no summary to confirm.
       if (decision.reply) return yield* operation(() => send(root, event, decision!.reply!));
@@ -228,6 +238,7 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
   return {
     begin,
     owns: (root: string) => Boolean(thread(root)),
+    guiding: (root: string) => Boolean(JSON.parse(latest(root)?.decision ?? "null")?.guide),
     turn: (root: string, kind: string, msg: LarkMessage, answer: string | null) =>
       execute(turnProgram(root, kind, msg, answer)),
     confirm: (root: string, kind: string, msg: LarkMessage) =>

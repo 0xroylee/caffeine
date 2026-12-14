@@ -1,3 +1,4 @@
+import { guideView, type Guide } from "./store-guide.ts";
 import type { CardActionEvent } from "@larksuite/channel";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -9,6 +10,7 @@ export type Question = {
   delegable?: boolean;
 };
 export type IntakeCard =
+  | { turn: string; kind: "guide"; guide: Guide }
   | { turn: string; kind: "question"; question: Question }
   | { turn: string; kind: "board" | "linked" | "github"; brief: string };
 
@@ -25,6 +27,8 @@ export function optionLine(q: Question, i: number) {
 }
 
 function choices(card: IntakeCard) {
+  if (card.kind === "guide")
+    return guideView(card.guide).actions.map((label) => ({ label, answer: label, primary: false }));
   if (card.kind !== "question")
     return [
       { label: "✅ 確認需求", answer: "確認需求", primary: true },
@@ -47,11 +51,15 @@ const plain = (content: string) => ({ tag: "plain_text", content });
 const paragraph = (content: string) => ({ tag: "div", text: plain(content) });
 export function renderCard(card: IntakeCard, selected?: string) {
   const question = card.kind === "question" ? card.question : undefined;
-  const heading = question ? "💬 " + question.question : "✅ 我整理好了，看看有沒有理解錯。";
+  const view = card.kind === "guide" ? guideView(card.guide) : undefined;
+  const heading =
+    view?.heading ?? (question ? "💬 " + question.question : "✅ 我整理好了，看看有沒有理解錯。");
   const elements: object[] =
     card.kind === "question"
       ? card.question.options.map((_, i) => paragraph(optionLine(card.question, i)))
-      : [paragraph(card.brief)];
+      : card.kind === "guide"
+        ? view!.lines.map(paragraph)
+        : [paragraph(card.brief)];
   if (selected) {
     elements.push(paragraph("已選擇 · " + selected));
   } else {
@@ -63,6 +71,23 @@ export function renderCard(card: IntakeCard, selected?: string) {
       type: primary ? "primary_filled" : "default",
       behaviors: [{ type: "callback", value: { actionId: "coffee.intake", index } }],
     }));
+    if (view?.link) {
+      elements.push({
+        tag: "button",
+        text: plain(view.link.label),
+        type: "primary_filled",
+        width: "fill",
+        behaviors: [
+          {
+            type: "open_url",
+            default_url: view.link.url,
+            pc_url: "",
+            ios_url: "",
+            android_url: "",
+          },
+        ],
+      });
+    }
     // Limit each row to two buttons on narrow clients.
     for (let i = 0; i < buttons.length; i += 2) {
       elements.push({
@@ -76,15 +101,19 @@ export function renderCard(card: IntakeCard, selected?: string) {
         })),
       });
     }
-    elements.push(
-      paragraph(
-        card.kind === "github"
-          ? "按確認只會儲存摘要。建立 GitHub Issue 請在討論串 @我 回「確認，只建 Issue」。"
-          : question
-            ? "也可以在討論串 @我 回選項字母或補充想法。"
-            : "也可以在討論串 @我 回「確認需求」或補充修改。",
-      ),
-    );
+    if (view && card.kind === "guide") {
+      if (card.guide.intent !== "product" || view.actions.length === 1)
+        elements.push(paragraph("在討論串 @我 就能繼續補充。"));
+    } else
+      elements.push(
+        paragraph(
+          card.kind === "github"
+            ? "按確認只會儲存摘要。建立 GitHub Issue 請在討論串 @我 回「確認，只建 Issue」。"
+            : question
+              ? "也可以在討論串 @我 回選項字母或補充想法。"
+              : "也可以在討論串 @我 回「確認需求」或補充修改。",
+        ),
+      );
   }
   return {
     schema: "2.0",
@@ -137,7 +166,7 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
       stamp: row.stamp,
       card,
       answer,
-      edit: card.kind !== "question" && row.choice === 1,
+      edit: card.kind !== "question" && card.kind !== "guide" && row.choice === 1,
     };
   }
   function current(root: string, card: IntakeCard) {
