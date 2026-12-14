@@ -1,8 +1,8 @@
+import { deliveryRuntime } from "../shared/runtime-selection.ts";
 import { readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { Effect } from "effect";
-import { pinConfigEffect, resolveRouteSnapshotEffect } from "../intake-task/repo-config.ts";
+import { pinConfigEffect, resolveBaseline, resolveRouteSnapshotEffect } from "../intake-task/repo-config.ts";
 import { checkRoutes, localPaseo } from "./catalog.ts";
 import { validateOverride, roleIds } from "./resolve.ts";
 import { appendEvents, CatalogFailure, pick, pinView, readEvents, selection, verificationRoute } from "./pick.ts";
@@ -12,6 +12,7 @@ import type { Route, ResolvedRoute, RoleId } from "./resolve.ts";
 function readPin(path: string): Record<RoleId, ResolvedRoute> {
   const pin = JSON.parse(readFileSync(path, "utf8"));
   if (!pin.routes || typeof pin.routes !== "object") throw new Error("Invalid routes pin.");
+  deliveryRuntime(pin.runtime);
   return pin.routes;
 }
 try {
@@ -110,14 +111,7 @@ try {
     if (v.pin) {
       routes = readPin(v.pin);
     } else {
-      const repo = execFileSync(
-        "git",
-        ["-C", v.repo ?? process.cwd(), "rev-parse", "--show-toplevel"],
-        { encoding: "utf8" },
-      ).trim();
-      const base = execFileSync("git", ["-C", repo, "rev-parse", `${v.base ?? "HEAD"}^{commit}`], {
-        encoding: "utf8",
-      }).trim();
+      const { repo, base } = resolveBaseline(v.repo ?? process.cwd(), v.base);
       const task = v.task ? JSON.parse(readFileSync(v.task, "utf8")) : { requiredChecks: [] };
       const snapshot = Effect.runSync(resolveRouteSnapshotEffect(repo, base, task));
       routes = snapshot.routes;

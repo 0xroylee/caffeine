@@ -460,7 +460,7 @@ test("new job provisions one checkout, workspace and coordinator and resumes it"
         root: "r",
         issueUrl: "https://github.com/owner/repo/issues/7",
         request: "r",
-        accepted: "Decide the rollout order together.\n\nRun length: long",
+        accepted: "Decide the rollout order together.\nDelivery runtime: paseo\n\nRun length: long",
       };
     writeFileSync(join(home, "malformed"), "x");
     assert.equal((await d.advance(job)).state, "blocked");
@@ -482,6 +482,15 @@ test("new job provisions one checkout, workspace and coordinator and resumes it"
         "utf8",
       ),
     );
+    assert.equal(pin.runtime, "paseo");
+    const routeFile = join(checkout, "..", "routes.json");
+    const saved = JSON.parse(readFileSync(routeFile, "utf8"));
+    assert.equal(saved.runtime, "paseo");
+    writeFileSync(routeFile, JSON.stringify({ ...saved, runtime: "herdr" }));
+    const incompatible = await d.advance(job);
+    assert.equal(incompatible.state, "blocked");
+    assert.match(incompatible.reason, /Herdr/);
+    assert.equal(readFileSync(join(home, "launches"), "utf8"), "x");
     assert.deepEqual(pin.required_checks, [
       "unit-tests",
       "confirmed-acceptance",

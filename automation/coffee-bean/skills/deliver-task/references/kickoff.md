@@ -10,7 +10,7 @@ Read this once at the start of a run and again when a new unit is added.
 4. The invoker does not launch a second coordinator.
 5. For a new direct run, reuse the invoking Claude session when its verified model and effort match the intake selection. Otherwise launch the selected coordinator. After a managed intake claim, use the returned owner. An existing run, including one created before run lengths were recorded, resumes on its recorded owner and route.
 6. A reused invoker checks itself by the "Reused invoker" row in `launch-gate.md`, in the current kickoff turn. The invoker records the joined `requestRef`, model and effort before substantive work.
-7. The invoker records the Paseo agent ID for a managed session. The invoker records "unmanaged, no Paseo agent ID" and the session ID for an unmanaged session.
+7. Record the selected runtime and agent ID for a managed session. For an unmanaged owner record that fact and the native session ID.
 8. The invoker reconciles an unknown launch or send outcome under `recovery.md`.
 
 ### Find the unmanaged session ID
@@ -29,19 +29,15 @@ If intake has claimed a managed coordinator, use the returned agent ID and token
 
 Launch only if no owner is recorded and the invoker cannot be reused. Supply the model and effort selected at intake.
 
-```text
-PASEO run --no-wait --json --workspace <workspace_id> --title "<run>/coordinator/1" --provider claude --model <selected-coordinator-model> --thinking <selected-effort> --mode auto "<preflight prompt>"
-```
+Use the [managed coordinator command](paseo.md#coordinator) for the selected runtime.
 
-Launch the coordinator in Paseo `auto` mode. In `default` mode, every first use of a tool sends a permission prompt to the person.
-
-1. The invoker saves the raw launch receipt and the known IDs: agent ID, attempt token, selected effort and requested route. The invoker records the Claude session ID from `runtimeInfo.sessionId` in `~/.paseo/agents/<slug>/<agent_id>.json`.
+1. The invoker saves the raw launch receipt and the known IDs: agent ID, attempt token, selected effort and requested route. Record the native session ID with the launch receipt.
 2. The invoker verifies the exact `READY <token>` reply by the "Launch" row in `launch-gate.md`.
 3. The invoker appends the observed route and the matched `requestRef` to the run record.
 4. The invoker sends the handoff packet after step 3. The packet holds the absolute host path to `SKILL.md`, the run record path, role, token, objective, workspace, constraints and quoted authorization.
 5. The packet tells the child to read `SKILL.md` now and each reference at its stage. The child does not rely on automatic skill discovery.
 6. The coordinator owns dispatch, plan acceptance and decisions when evidence conflicts.
-7. A managed invoker watches the coordinator until the run ends with a Paseo heartbeat on its own agent: the `create_heartbeat` tool or `PASEO heartbeat create`, for example `--cron '*/20 * * * *' --expires-in 12h`. A background shell watcher stops after 2 hours in Claude Code, and a run usually lasts longer. Each heartbeat prompt checks the coordinator's status and pending permissions, answers the permissions under "Wait" in `launch-gate.md`, and reports changes to the user. A heartbeat that fires while the invoker is busy fails with "already has an active run" and does not run again. The next heartbeat runs normally. When the coordinator reports the end of the run, the invoker deletes the heartbeat with `delete_heartbeat`. The invoker records the heartbeat ID in the run record. An unmanaged invoker has no heartbeat. It tells the user that status checks occur when the user asks for them.
+7. A managed invoker [monitors the coordinator](paseo.md#coordinator) through completion. An unmanaged invoker reports status on request.
 
 ### Effort changes
 
@@ -51,17 +47,13 @@ The coordinator selects effort under Roles in `SKILL.md`. The coordinator change
 
 At the next planning decision, apply the intake rule to the remaining work. For a switch to long, save the decision that triggered it, agreed scope and permissions, decisions and reasons, completed work, and outstanding worker IDs in the run record. Keep the same owner and budgets. Mark the transition pending before changing settings. An explicit coordinator model still wins. If model and effort already match the target, record the long route and continue planning in that session.
 
-For a managed owner, use Paseo `update_agent` on its recorded agent ID with `settings: {model: "claude-opus-5-5", thinkingOptionId: "high"}`, substituting any pinned overrides. For an unmanaged Claude owner, have the requester select the target model and effort in the same chat. Verify the first subsequent model request against the [Claude record selection](launch-gate.md#claude-record-selection), including the original Claude session ID. Record the target, observed route and request reference before continuing the discussion or dispatching work.
+For a managed owner, [change settings in place](paseo.md#change-effort-or-model) on the recorded agent. For an unmanaged Claude owner, have the requester select the target model and effort in the same chat. Verify the first subsequent model request against the [Claude record selection](launch-gate.md#claude-record-selection), including the original Claude session ID. Record the target, observed route and request reference before continuing the discussion or dispatching work.
 
 On interruption, reconcile the pending transition on that owner. If the target is already verified, finish recording it. If the settings update applied only partly, complete it on the same agent and verify again. If the session changed or the host cannot apply the target, report the pending switch with its checkpoint. A slow worker or CI wait does not trigger promotion.
 
 ## Discover and resume
 
-Resolve the Paseo CLI once: the execution host's configured CLI or `paseo` on PATH; on this Mac the bundled fallback is `/Applications/Paseo.app/Contents/Resources/bin/paseo`. Preserve the selected daemon (`--host` or `--home`, when applicable) across every command. Do not switch to a different daemon after a connection failure.
-
-Read installed `run`, `send`, `inspect`, `wait`, and workspace help. Run `PASEO provider diagnostic <provider> --json` and `PASEO provider models <provider> --thinking --json` for each selected provider. When Fast is selected, check the development model's Fast capability and verify the actual turn at launch. For Pi roles, also require `pi auth check --provider openai-codex --model <bare GPT model ID> --json` to report ready on the same host. If login is needed, ask the user to complete it without exposing credentials.
-
-Resolve the caller's workspace or match the requested directory with `PASEO workspace ls --json`. Pass the exact workspace ID at launch. For a Git change, give each unit one worktree for its whole life and [reuse a worktree before creating one](#reuse-worktrees). Read the target repo’s instructions, manifests, lockfiles and CI for the affected package. If the assigned checks need the project's documented setup, run it in each new or switched unit worktree before the first implementer starts, because implementers have no network (`safety-boundaries.md` §3). A documentation or binary-only change may need no dependency installation. Keep remote workspace paths and agent identities on their owning host.
+For managed delivery, confirm the [saved runtime](runtime.md#resume) or the new selection, then [verify the host and workspace](paseo.md#host-and-workspace). For a Git change, give each unit one worktree for its whole life and [reuse a worktree before creating one](#reuse-worktrees). Read the target repo’s instructions, manifests, lockfiles and CI for the affected package. If the assigned checks need the project's documented setup, run it in each new or switched unit worktree before the first implementer starts, because implementers have no network (`safety-boundaries.md` §3). A documentation or binary-only change may need no dependency installation. Keep remote workspace paths and agent identities on their owning host.
 
 Before creating anything, inspect the run record and recorded agents. Resume completed stages from accepted reports; inspect unknown launch or send outcomes before retrying so uncertainty cannot create a duplicate writer. Resume with the coordinator recorded in the run record.
 
@@ -70,8 +62,8 @@ Before creating anything, inspect the run record and recorded agents. Resume com
 Each new worktree repeats the dependency install, adds build output and makes the host scan many new files. On a shared host, worktrees are the main source of disk growth and of memory spikes. For each unit, take the first option that applies. Record the workspace ID, path, previous branch and the option in the run record.
 
 1. **The unit's own worktree.** Corrections, re-reviews, recovery attempts and resume use the worktree recorded for the unit. A replanned child unit starts a new branch in its parent unit's worktree, from the recorded base or the saved candidate.
-2. **An idle worktree of the same repository.** It qualifies when its Paseo workspace has no unarchived agent, terminal or pin, `git status --porcelain` prints nothing, and `git rev-list HEAD --not --remotes` prints nothing. Fetch, then run `git switch -c <new-branch> <base>`. Run the documented dependency setup only when a lockfile or manifest differs between the previous HEAD and the base.
-3. **A new worktree.** Run `PASEO workspace create --isolation worktree --mode branch-off --base <ref> --new-branch <name>`, then the documented setup.
+2. **An idle worktree of the same repository.** It qualifies when its recorded workspace has no unarchived agent, terminal or pin, `git status --porcelain` prints nothing, and `git rev-list HEAD --not --remotes` prints nothing. Fetch, then run `git switch -c <new-branch> <base>`. Run the documented dependency setup only when a lockfile or manifest differs between the previous HEAD and the base.
+3. **A new worktree.** Use the [runtime’s worktree command](paseo.md#host-and-workspace) and run the documented setup.
 
 Planners, reviewers and map reviewers read code and never get a worktree of their own. Launch a planner in the caller's workspace or in the unit's worktree at the recorded base. Launch a reviewer in the unit's worktree on the frozen candidate. A review-only request for a PR takes a worktree under option 2 and checks out the head with `git switch --detach <head>`.
 
@@ -79,7 +71,7 @@ Keep at most three unit worktrees with active writers on one host, unless the ru
 
 ## Run record
 
-Keep it outside tracked source under `~/.local/state/paseo-plan-build-review/<run>/run-record.md`. Record: objective and the exact words that authorize each action class (implement, commit, push, PR, issue writes, merge after review, extra review round; merges and deploys are never implied), the request class (question, design, review, implementation or explicit comparison), the initial run length and reason, the coordinator's agent ID and Claude session ID, and each model or effort change with its reason, workspace and baseline per unit, accepted plan, each role/attempt's agent ID with requested and observed route, checkpoint and report paths, stage, frozen candidate identity, verdict, recovery count, the review round and violated rules per unit, and the budget table below. When the run ends, [mark its end](finish.md#mark-the-runs-end) in `run-end.json` in the same directory.
+Keep it outside tracked source under `~/.local/state/paseo-plan-build-review/<run>/run-record.md`. Record: objective and the exact words that authorize each action class (implement, commit, push, PR, issue writes, merge after review, extra review round; merges and deploys are never implied), the request class (question, design, review, implementation or explicit comparison), the selected runtime and host for managed work, the initial run length and reason, the coordinator's agent ID and Claude session ID, and each model or effort change with its reason, workspace and baseline per unit, accepted plan, each role/attempt's agent ID with requested and observed route, checkpoint and report paths, stage, frozen candidate identity, verdict, recovery count, the review round and violated rules per unit, and the budget table below. When the run ends, [mark its end](finish.md#mark-the-runs-end) in `run-end.json` in the same directory.
 
 ## Budgets and the exhaustion action (set before the first implementer starts)
 

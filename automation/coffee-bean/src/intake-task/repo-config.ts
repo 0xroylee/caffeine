@@ -1,3 +1,4 @@
+import { deliveryRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
 import { loadHostSnapshot } from "../routes/host.ts";
 import { billingFor } from "../routes/resolve.ts";
 import type { ResolvedRoute, RoleId, RouteSettings } from "../routes/resolve.ts";
@@ -36,7 +37,7 @@ type ScopeOverride = {
   focus?: string;
   mode?: ReviewScope["mode"] | "disabled";
 };
-export type Task = RouteSettings & { requiredChecks: string[]; reviewScopes?: ScopeOverride[] };
+export type Task = RouteSettings & { runtime?: RuntimeName; requiredChecks: string[]; reviewScopes?: ScopeOverride[] };
 
 
 function validate(value: unknown, rule: Rule, where: string, schema: Schema): void {
@@ -160,6 +161,8 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       },
       catch: invalid,
     });
+    const requested = task.runtime ?? factorySettings?.runtime;
+    const runtime = yield* Effect.try({ try: () => deliveryRuntime(requested), catch: invalid });
     const scopes = yield* Effect.try({
       try: () => mergeScopes(factorySettings?.reviewScopes, task.reviewScopes),
       catch: invalid,
@@ -169,6 +172,7 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       models[role] = { ...models[role], ...settings };
     return { pin: {
       ...(factorySettings ? { schemaVersion: 2, baseline_commit: base, settings_tree: factorySettings.settingsTree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
+      ...(requested === undefined ? {} : { runtime }),
       ...(factorySettings?.reviewScopes || task.reviewScopes ? { review_scopes: scopes } : {}),
       required_checks: [...new Set([...(config.requiredChecks ?? []), ...task.requiredChecks])],
       models,
@@ -226,6 +230,13 @@ export const repoRootEffect = (repo: string) =>
     return yield* Effect.try({ try: () => realpathSync(root), catch: io });
   });
 
+// Resolve the root and commit with the same isolated Git environment as the settings blobs.
+export function resolveBaseline(directory: string, revision = "HEAD") {
+  const repo = runLegacy(repoRootEffect(directory));
+  const base = runLegacy(git(repo, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}"));
+  return { repo, base };
+}
+
 // Route snapshots share the same committed-blob validation as repo-config.
 export const resolveRouteSnapshotEffect = (repo: string, base: string, task: Task) =>
   Effect.gen(function* () {
@@ -237,6 +248,7 @@ export const resolveRouteSnapshotEffect = (repo: string, base: string, task: Tas
     });
     return {
       ...("settings_tree" in config ? { schemaVersion: 2, baseline_commit: base, settings_tree: config.settings_tree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
+      ...(config.runtime ? { runtime: config.runtime } : {}),
       host_file: host ? { path: host.path, sha256: host.sha256 } : null,
       routes: Object.fromEntries(Object.entries(routes).map(([id, item]) => [id, { ...item, candidates: item.candidates ?? [{route: item.route, billing: billingFor(item.route)}], effortDowngrade: item.effortDowngrade ?? false }])) as Record<RoleId, ResolvedRoute>,
     };

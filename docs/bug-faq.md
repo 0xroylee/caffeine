@@ -40,6 +40,12 @@ At `a769106`, running the project setup tests with an empty `~/.local/bin` could
 
 With the original updater, a Git hook's exported `GIT_DIR` and `GIT_WORK_TREE` overrode the installer's `git -C`. A fast-forward could update the calling checkout and leave its status clean. The installer now clears Git's repository-local variables before pulling. To reproduce the boundary with two temporary clones, run `node --test --test-name-pattern="installed command updates" tests/install-skills.test.mjs`. It checks the commit IDs in both repositories. [Updater](../scripts/install-skills.sh) · [Regression test](../tests/install-skills.test.mjs)
 
+The same hook variables once made `bean runtime check --repo`, `bean route ls` and `bean route pin` inspect the caller’s checkout. A target configured for Herdr incorrectly passed when the caller used Paseo. All three now use the [isolated Git lookup](../automation/coffee-bean/src/intake-task/repo-config.ts). The [two-repository test](../automation/coffee-bean/test/repo-config.test.ts) checks that the target is refused and no route pin is created.
+
+## Why did Lark retry an unknown runtime?
+
+With `runtime: panther` under `x-coffee-bean` in the committed factory file, Lark retried delivery because adding the filename to the error discarded its incompatibility type. The [factory reader](../automation/coffee-bean/src/intake-task/factory-settings.ts) now preserves that type so the worker reports a blocked request. The [runtime tests](../automation/coffee-bean/test/workers/runtime-selection.test.ts) cover both unknown and unsupported names and verify that no coordinator claim or settings pin is left behind.
+
 ## Where are the shared Claude skill settings, and why was the standard project path missing?
 
 **Symptom.** At revision `85fcd55` the project settings file was missing from its expected location even though the repository contained the intended `skillOverrides`. This entry concerns the skill-mono checkout.

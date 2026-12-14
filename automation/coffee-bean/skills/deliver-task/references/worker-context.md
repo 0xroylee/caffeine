@@ -21,7 +21,7 @@ node "$intake_skill/scripts/skill-scope.mjs" reviewer --need pstack-blast-radius
 
 The returned `path` identifies the local file or immutable upstream URL. A checkout result also records the checkout directory. Send the selected instructions once. For a skill with companion scripts, run those only from the matching reviewed checkout within the assignment’s permissions.
 
-Start with zero task-specific MCP servers. Keep Paseo control with the coordinator. Add tracker or forge access for an authorized issue or PR operation, or a specific tool needed by a worker's check. Record the requested scope and carry it to recovery attempts.
+Start with zero task-specific MCP servers. Keep runtime control with the coordinator. Add tracker or forge access for an authorized issue or PR operation, or a specific tool needed by a worker's check. Record the requested scope and carry it to recovery attempts.
 
 ## Apply the limit at launch
 

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import * as Schema from "effect/Schema";
 import { parse } from "yaml";
+import { selectRuntime } from "../shared/runtime-selection.ts";
 import type { SavedJob } from "./store.ts";
 
 const Paseo = Schema.Struct({
@@ -86,8 +87,7 @@ export function workerSettings() {
     raw = { schemaVersion: 1 };
   }
   if (raw.schemaVersion !== 1) throw new Error("Expected workers.yaml schemaVersion 1.");
-  const selected = raw.defaultBackend ?? "paseo";
-  if (selected !== "paseo" && selected !== "herdr") throw new Error("Unknown default backend.");
+  const selected = selectRuntime(raw.defaultBackend ?? "paseo", "job");
   const backends = obj(raw.backends ?? {});
   const paseoRaw = obj(backends.paseo ?? {});
   const herdrRaw = obj(backends.herdr ?? {});
