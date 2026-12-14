@@ -573,6 +573,37 @@ test("a typed answer closes the superseded card and never patches a text fallbac
   } finally { await f.stop(); }
 });
 
+test("a malformed persisted card is latched without exposing its spec in logs", async () => {
+  const marker = "SYNTH_PRIVATE_CARD_SENTINEL";
+  const f = fixture(({ answer }) => answer ? { questions: [design] } : { questions: [intent] });
+  await f.start();
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const logs = () => [...error.mock.calls, ...warn.mock.calls].map(args => args.map(String).join(" "));
+  const db = f.db();
+  try {
+    await f.emit();
+    db.prepare("UPDATE intake_cards SET spec=?").run(marker);
+
+    await f.emit("A", "om_typed");
+    expect(f.sent).toHaveLength(2);
+    expect(JSON.stringify(f.sent[1].content)).toContain(design.question);
+    const firstLogs = logs();
+    expect(firstLogs.join("\n")).not.toContain(marker);
+    expect(db.prepare("SELECT closed FROM intake_cards WHERE spec=?").get(marker)?.closed).toBe("failed");
+
+    await f.emit("B", "om_after_malformed");
+    expect(f.sent).toHaveLength(3);
+    expect(f.patches.map(patch => patch.url)).toEqual([expect.stringMatching(/\/messages\/om_card_1$/)]);
+    expect(logs()).toEqual(firstLogs);
+  } finally {
+    db.close();
+    error.mockRestore();
+    warn.mockRestore();
+    await f.stop();
+  }
+});
+
 test("missing scope fails soft and is latched", async () => {
   const f = fixture(({ answer }) => answer ? { questions: [design] } : { questions: [intent] });
   await f.start();

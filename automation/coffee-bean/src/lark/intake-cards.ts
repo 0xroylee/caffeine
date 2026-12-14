@@ -192,6 +192,9 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
         (issue?.summary_sent === 1 && issue.summary_key === "github-summary-" + card.turn))
     );
   }
+  function markClosed(id: string, outcome: "ok" | "failed") {
+    db.prepare("UPDATE intake_cards SET closed=? WHERE id=? AND closed IS NULL").run(outcome, id);
+  }
   return {
     prepare(id: string, root: string, card: IntakeCard) {
       // Legacy fixed-question threads have no interview turn to bind to.
@@ -208,15 +211,24 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
     toClose(root: string) {
       const candidates = db.prepare(rows + "c.root=? AND c.closed IS NULL AND d.receipt IS NOT NULL AND c.state IN ('open','pending','done')").all(root) as Row[];
       return candidates.flatMap((row) => {
-        const card = JSON.parse(row.spec) as IntakeCard;
+        let card: IntakeCard;
+        try {
+          card = JSON.parse(row.spec) as IntakeCard;
+        } catch {
+          markClosed(row.id, "failed");
+          return [];
+        }
         if (row.state === "open" && current(root, card)) return [];
-        const footer = row.choice === null ? "已關閉 · 請查看最新回覆" : "✅ 已選：" + choices(card)[row.choice]!.label;
+        const label = row.choice === null ? undefined : choices(card)[row.choice]?.label;
+        if (row.choice !== null && !label) {
+          markClosed(row.id, "failed");
+          return [];
+        }
+        const footer = label ? "✅ 已選：" + label : "已關閉 · 請查看最新回覆";
         return [{ id: row.id, receipt: row.receipt, content: renderCard(card, footer) }];
       });
     },
-    markClosed(id: string, outcome: "ok" | "failed") {
-      db.prepare("UPDATE intake_cards SET closed=? WHERE id=? AND closed IS NULL").run(outcome, id);
-    },
+    markClosed,
     fallback(id: string) {
       db.prepare("UPDATE intake_cards SET state='text' WHERE id=?").run(id);
     },

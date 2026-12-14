@@ -716,7 +716,7 @@ export function openBridge({
           cards.markClosed(card.id, result === 0 ? "ok" : "failed");
           if (result !== 0) console.warn("Lark card could not be closed:", result, card.receipt);
         }
-      } catch (error) { console.error("Lark card closure failed:", error); }
+      } catch { console.error("Lark card closure failed."); }
     }
     async function deliver(
       root: string | null,
