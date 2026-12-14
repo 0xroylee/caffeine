@@ -107,6 +107,16 @@ test("installed board reads saved runtime stages and detects damaged state", () 
     expect(readWorkflow(run)).toEqual(active);
     expect(snapshot()).toContain("● Greeting QA");
     expect(snapshot()).toContain("herdr → local");
+    let capped = createWorkflow({ ...make("paseo"), policy: { recovery: { maxReviewRounds: 1 } } });
+    capped = step(capped, "pass");
+    for (const result of ["pass", "pass", "pass", "missing"] as const)
+      capped = step(capped, result, one);
+    saveWorkflow(run, capped);
+    expect(snapshot()).toContain("Review rounds remaining 1");
+    saveWorkflow(run, step(capped, "fail", one));
+    const stopped = snapshot();
+    expect(stopped).toContain("Review round limit reached");
+    expect(stopped).toContain("Round 1 · Blocked");
     saveWorkflow(run, replay(make("paseo")));
     expect(snapshot()).toContain("Completed");
     writeFileSync(join(run, "workflow.json"), "{");
@@ -115,3 +125,35 @@ test("installed board reads saved runtime stages and detects damaged state", () 
     rmSync(run, { recursive: true, force: true });
   }
 });
+
+for (const runtime of ["paseo", "herdr"] as const) {
+  test(`${runtime} preserves a separate review cap across failed QA, evidence recovery and restart`, () => {
+    let flow = createWorkflow({
+      ...make(runtime),
+      policy: { recovery: { maxAttempts: 7, maxReviewRounds: 1 } },
+    });
+    const send = (outcome: "pass" | "missing" | "fail", tree?: string) => {
+      flow = step(flow, outcome, tree);
+    };
+    send("pass");
+    send("pass", one);
+    send("pass", one);
+    send("fail", one);
+    expect(recovery(flow).reviewRoundsRemaining).toBe(1);
+    send("pass", two);
+    send("pass", two);
+    send("pass", two);
+    send("missing", two);
+    expect(recovery(flow).reviewRoundsRemaining).toBe(1);
+    const last = flow;
+    send("fail", two);
+    expect(recovery(flow)).toMatchObject({ remaining: 5, reviewRoundsRemaining: 0 });
+    const restored = JSON.parse(JSON.stringify(flow));
+    validateWorkflow(restored);
+    expect(() => step(restored, "pass", two)).toThrow(/Review round limit/);
+    expect(restored.tree).toBe(two);
+    const progressed = step(last, "pass", two);
+    expect(progressed.index).toBe(1);
+    expect(recovery(progressed).reviewRoundsRemaining).toBe(1);
+  });
+}

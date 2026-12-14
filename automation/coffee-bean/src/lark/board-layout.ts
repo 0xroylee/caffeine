@@ -210,11 +210,16 @@ function body(
   const note = (text: string) => wrap(clean(text), width).map((s) => line(s, "dim"));
   const flow = view.workflow;
   const budget=flow && recovery(flow);
+  const reviewStopped = flow && budget?.reviewRoundsRemaining===0 &&
+    flow.blueprint.stages[flow.stage]?.action==="fix";
   const workflowHeader = flow ? [
     line(clean(flow.runtime + " → " + flow.target + " · " + flow.checkpoints[flow.index] +
-      " · Round " + flow.round + " · " + (flow.stage === "end" ? "Completed" : flow.blueprint.stages[flow.stage]!.label)), "accent"),
+      " · Round " + (reviewStopped ? flow.round-1 : flow.round) + " · " +
+      (reviewStopped ? "Blocked" : flow.stage === "end" ? "Completed" : flow.blueprint.stages[flow.stage]!.label)), "accent"),
     ...(budget && flow.stage!=="end" && budget.remaining!==null?note("Attempts remaining "+budget.remaining+
-      (budget.investigate && flow.blueprint.stages[flow.stage]?.action==="fix" ? " · Investigate and replan":"")):[]),
+      (budget.remaining>0 && budget.reviewRoundsRemaining!==0 && budget.investigate && flow.blueprint.stages[flow.stage]?.action==="fix" ? " · Investigate and replan":"")):[]),
+    ...(budget?.reviewRoundsRemaining!==undefined && flow.stage!=="end" && flow.blueprint.stages[flow.stage]?.action!=="deliver"
+      ? note(budget.reviewRoundsRemaining===0?"Review round limit reached · Keep frozen evidence":"Review rounds remaining "+budget.reviewRoundsRemaining):[]),
     ...note("Blueprint " + flow.blueprint.digest.slice(0,12) + " · " + flow.history.length + " transitions" +
       (flow.tree ? " · Tree " + flow.tree.slice(0,12) : "")),
   ] : [];

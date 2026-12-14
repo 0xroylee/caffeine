@@ -50,10 +50,14 @@ For opt-in model selection by workload, see [adaptive routing and performance](m
 
 ### Policy
 
-Add the following inside the factory's existing `x-coffee-bean` mapping. A task can override individual fields under its own `workflowPolicy`. Task settings win over repository settings, then defaults apply. A setting never authorizes a PR or overrides host capabilities.
+Add the following inside the factory's existing `x-coffee-bean` mapping. A task can override individual fields under its own `workflowPolicy`. A task acceptance block replaces the complete repository acceptance block so old exclusions do not carry over. Task settings win over repository settings, then defaults apply. A setting never authorizes a PR or overrides host capabilities.
 
 ```yaml
 workflowPolicy:
+  acceptance:
+    supported: ["Local CSV imports, including repeated product codes"]
+    invariants: ["A rejected batch leaves every saved count unchanged"]
+    excluded: ["Concurrent imports from different machines"]
   checkpoints:
     strategy: adaptive
   review:
@@ -61,12 +65,15 @@ workflowPolicy:
     maxReviewers: 3
   recovery:
     maxAttempts: 8
+    maxReviewRounds: 3
     reviewRoundsBeforeInvestigation: 3
     repeatedFailure: replan
   delivery:
     target: local
 ```
 
+- [Acceptance criteria](../automation/coffee-bean/skills/intake-task/references/repo-config.md#acceptance-boundaries) describe supported conditions and what must always hold. Keep checkpoint-specific details in the brief. These are instructions for test generation and independent assessment. Required checks and reviewer verdicts still establish acceptance.
+- `maxReviewRounds` optionally limits completed review rounds per checkpoint to 1–1000. One parallel group counts once. Failed checks, incomplete reports and a pending adjudication consume no additional review rounds. A final pass advances. At the last allowed rejection the board shows the limit and the controller prevents another fix. Save the failed tree and outstanding findings. Omitting this option retains the existing budget rules.
 - With `adaptive`, the coordinator chooses testable checkpoint goals based on the task. Local Herdr defaults to a single goal. With `explicit`, supply the goals with `--checkpoints`. Paseo always takes the coordinator's ordered checkpoint IDs.
 - Choose one to three reviewers. Keep correctness required. Use [review scopes](../automation/coffee-bean/skills/intake-task/references/repo-config.md#review-scopes) for focus and mode. Herdr uses dedicated Pi panes and can group compatible required scopes. Sequential local review prioritizes mandatory work and records skipped advisory scopes. Paseo coordinators follow the pinned parallel setting and reviewer limit.
 - `maxAttempts` sets an optional per-checkpoint implementation limit from 1 to 1000. The local CLI defaults to 20, and its flag can lower a configured limit. Investigate after two failed attempts on a checkpoint, even across different stages, or earlier if the failed-review threshold is reached. See [checkpoint recovery](model-performance.md#recover-a-failed-checkpoint). The coordinator still owns diagnosis, permission, time and token accounting across checkpoints.

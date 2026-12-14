@@ -120,7 +120,7 @@ flowchart TD
     Review -->|Pass| Result["Reviewed local changes or authorized PR"]
 ```
 
-One agent, the coordinator, plans the work. It can make the change itself or assign it to another agent. When existing checks could miss a required outcome, the coordinator [writes a focused test](automation/coffee-bean/skills/deliver-task/references/acceptance.md) and runs it against the starting version when the entry point is available. Reviewers check the same version. If required evidence is missing or the budget runs out, Bean reports what still needs attention. [Detailed workflow and review rules](docs/delivery-handbook.md#from-request-to-pr)
+One agent, the coordinator, plans the work. It can make the change itself or assign it to another agent. The brief can [define supported cases and cap review rounds](docs/executable-blueprints.md#policy). When existing checks could miss a required outcome, the coordinator [writes a focused test](automation/coffee-bean/skills/deliver-task/references/acceptance.md) and runs it against the starting version when the entry point is available. Reviewers check the same version. If required evidence is missing or the budget runs out, Bean reports what still needs attention. [Detailed workflow and review rules](docs/delivery-handbook.md#from-request-to-pr)
 
 <a id="components"></a>
 

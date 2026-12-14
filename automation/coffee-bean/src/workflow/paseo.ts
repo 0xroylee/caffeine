@@ -519,7 +519,7 @@ export function showPaseo(run: string, settings: Settings) {
       ...(state.flow.stage !== "end" && current(state.flow).action === "fix"
         ? {
             nextAction: correctionAction(state),
-            ...(state.recoveryPin && recovery(state.flow).remaining !== 0
+            ...(state.recoveryPin && correctionAction(state) !== "stop"
               ? { recoveryToken: state.decisions.at(-1)?.recoveryToken }
               : {}),
           }

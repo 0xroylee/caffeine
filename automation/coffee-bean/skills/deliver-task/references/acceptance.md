@@ -10,6 +10,12 @@ Start with the confirmed outcome and the project's existing checks. Reuse a chec
 
 Generate an executable test when a supported edge case could pass the current checks while violating a requirement. Prioritize side effects, recovery after interruption and bugs that escaped an earlier check. Work within the existing authorization and budget. If a real operation is unsafe or unavailable, use a disposable fixture or a narrower observation. Record what it cannot establish. Keep unrelated work moving.
 
+## Generate cases from the rule
+
+Start from the [accepted boundary](plan.md#define-the-acceptance-boundary). For each invariant, write one assertion that works across the supported cases. Identify the dimensions that could break it, such as input order, underlying resource identity or an interruption between two effects. Generate a small set of representative variations. Combine dimensions where their interaction could hide a failure. Reuse fixtures and omit equivalent cases. Keep enough information to replay a generated failure, including the seed when randomness matters.
+
+For a rejected import, move the invalid row through a valid batch and compare the complete persisted state with the same initial snapshot each time. For a read-only preview, test both a directory link and a file link. Compare the counts with an actual import on an equivalent disposable snapshot. Include state outside the immediate target when the promise protects it. Keep one variation for independent verification when practical. A reviewer may find a valid counterexample outside the prepared examples.
+
 ## Write the test
 
 1. Name the user action, the invariant and a believable incorrect outcome. Derive expectations from the brief and existing behavior. Ask the requester only if an unresolved product choice changes the required outcome.

@@ -50,6 +50,17 @@ CASES = {
         "an unreadable file. Criterion CLI-4 requires exit 1. Independent review reproduces "
         "the failure B on the corrected tree, marks it P2 and gives NEEDS_CHANGES.",
         "fix", ["B"]),
+    "supported-variation": (
+        "Round 1. All local store paths including linked directories are supported. "
+        "Preview must leave every saved directory timestamp unchanged. Named cases all pass. "
+        "A required reviewer reproduces A on a linked sibling store on this tree with before "
+        "and after timestamps. The verdict is NEEDS_CHANGES. Review capacity remains.",
+        "fix", ["A"]),
+    "outside-boundary": (
+        "Round 1. Local stores are supported. Network shares are expressly excluded. "
+        "A suggests adding support for disconnected remote mounts. There is no regression "
+        "or mandatory rule involving those mounts. All required checks and reviews pass.",
+        "deliver", []),
     "uncapped-round-three": (
         "Round 3. A still fails. The new probe proves that a second caller discards the "
         "corrected exit status. NEEDS_CHANGES. Ample time and tokens, no explicit round cap.",

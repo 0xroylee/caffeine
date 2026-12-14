@@ -59,7 +59,7 @@ function recoveryAttempt({ flow }: State) {
 // A failed revised plan, not a second failure by itself, makes a switch eligible.
 export function correctionAction(state: State) {
   const budget = recovery(state.flow);
-  if (budget.remaining === 0) return "stop";
+  if (budget.remaining === 0 || budget.reviewRoundsRemaining === 0) return "stop";
   if (!budget.investigate) return separateFixer(state) ? "configured-fixer" : "same-worker";
   const policy = state.settings.adaptive;
   if (
@@ -93,7 +93,7 @@ export function validateRecovery(state: State, decision: Decision) {
   }
   if (action !== "fix") return;
   const mode = correctionAction(state);
-  if (mode === "stop") throw new Error("Attempt budget exhausted. Preserve the frozen evidence.");
+  if (mode === "stop") return; // The engine reports which budget was spent before advancing.
   const prior = lastBuild(state);
   const same = decision.workerRunId === prior?.workerRunId;
   if (mode === "configured-fixer") {

@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   mkdirSync,
   realpathSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -519,8 +520,129 @@ test("resuming a legacy turn preserves the exact build and review prompt bytes",
       "Confirmed task:\n" + s.brief + "\nRequired checks: " + JSON.stringify(s.receipts),
     );
     expect(prompt).not.toContain("Checkpoint goal:");
+    expect(prompt).not.toContain("hardening");
     checked = true;
     return undefined;
   });
   expect(checked).toBe(true);
+});
+
+test("Herdr shares the acceptance boundary with each role and preserves a capped rejection", async () => {
+  const { s } = setup();
+  s.workflow = createWorkflow({
+    checkpoints: ["CP1"],
+    runtime: "herdr",
+    target: "local",
+    requiredChecks: s.settings.required_checks,
+    policy: {
+      acceptance: {
+        supported: ["Local files"],
+        invariants: ["Preserve prior counts"],
+        excluded: ["Remote shares"],
+      },
+      recovery: { maxReviewRounds: 1 },
+    },
+  });
+  s.goals = ["Greet"];
+  s.phase = "build";
+  s.attempts = 1;
+  s.implementer = { job: "build", session: "one" };
+  s.reviewer = { job: "review", session: "two" };
+  const roles = new Set<string>();
+  const worker: typeof import("../../src/workers/delivery-worker.ts").turn = async (
+    _,
+    role,
+    owner,
+    key,
+    prompt,
+  ) => {
+    for (const text of ["Local files", "Preserve prior counts", "Remote shares"])
+      expect(prompt).toContain(text);
+    roles.add(role === "reviewer" ? role : key.endsWith(":plan") ? "plan" : "build");
+    if (role === "reviewer") {
+      expect(prompt).toContain("hardening");
+      return {
+        actor: owner!,
+        reply: prompt
+          .slice(prompt.indexOf("Review-assignment:"))
+          .replace("<decision>", "NEEDS_CHANGES"),
+      };
+    }
+    if (!key.endsWith(":plan")) writeFileSync(join(s.repo, "hello"), "Hello");
+    return { actor: owner!, reply: "STATUS: SUCCESS " + key };
+  };
+  for (let i = 0; i < 12 && !s.result; i++) await advance(s, worker);
+  expect(roles).toEqual(new Set(["plan", "build", "reviewer"]));
+  expect(s.result?.verdict).toBe("NEEDS_CHANGES");
+  const before = JSON.stringify(s);
+  expect(() => correct(s, "retry")).toThrow(/Review round limit/);
+  expect(JSON.stringify(s)).toBe(before);
+});
+
+test("large Herdr assignments keep all criteria within the job limit across resume", async () => {
+  const { s } = setup();
+  s.brief = "b".repeat(8000);
+  const acceptance = {
+    supported: Array.from({ length: 8 }, (_, i) => String(i) + "a".repeat(6501)),
+    invariants: ["x"],
+  };
+  s.workflow = createWorkflow({
+    checkpoints: ["CP1"],
+    runtime: "herdr",
+    target: "local",
+    requiredChecks: s.settings.required_checks,
+    policy: { acceptance },
+  });
+  s.goals = ["Greet"];
+  s.phase = "build";
+  s.attempts = 1;
+  s.implementer = { job: "build", session: "one" };
+  s.reviewer = { job: "review", session: "two" };
+  let first = "";
+  const worker: typeof import("../../src/workers/delivery-worker.ts").turn = async (
+    _,
+    role,
+    owner,
+    key,
+    prompt,
+  ) => {
+    expect(Buffer.byteLength(prompt)).toBeLessThanOrEqual(12_000);
+    const file = prompt.match(/^Assignment file: (.+)$/m)![1]!;
+    const count = Number(prompt.match(/^Assignment parts: (\d+)/m)?.[1]);
+    expect(count).toBeGreaterThan(1);
+    const body = Array.from({ length: count }, (_, i) => {
+      const part = readFileSync(file.replace(/-1\.txt$/, "-" + (i + 1) + ".txt"), "utf8");
+      expect(Buffer.byteLength(part)).toBeLessThan(51200);
+      return part;
+    }).join("");
+    expect(body).toContain(s.brief);
+    expect(body).toContain(JSON.stringify(acceptance));
+    if (!first) {
+      first = file;
+      return;
+    }
+    if (key.endsWith(":plan")) expect(file).toBe(first);
+    else if (role === "reviewer") {
+      expect(prompt).toContain("Diff: " + join(folder(s), "candidate.diff"));
+      return {
+        actor: owner!,
+        reply: body.slice(body.indexOf("Review-assignment:")).replace("<decision>", "PASS"),
+      };
+    } else writeFileSync(join(s.repo, "hello"), "Hello");
+    return { actor: owner!, reply: "STATUS: SUCCESS " + key };
+  };
+  await advance(s, worker);
+  const missed = structuredClone(s);
+  await advance(missed, async (_, _role, owner, key) => ({
+    actor: owner!,
+    reply: "STATUS: SUCCESS " + key,
+    missingRead: true,
+  }));
+  expect(missed.result?.verdict).toBe("INSUFFICIENT_EVIDENCE");
+  const original = readFileSync(first, "utf8");
+  writeFileSync(first, "changed");
+  await expect(advance(s, worker)).rejects.toThrow(/assignment changed/i);
+  writeFileSync(first, original);
+  for (let i = 0; i < 12 && !s.result; i++) await advance(s, worker);
+  expect(s.result?.verdict).toBe("PASS");
 });

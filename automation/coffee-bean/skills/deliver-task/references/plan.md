@@ -10,6 +10,12 @@ For changes to money or saved data, put the data rules before the implementation
 
 If the stored format changes, check release or deployment evidence for whether the old format reached production. Resolve an unknown deployment history before choosing the transition. For a pre-production format, use a one-time migration for data that must survive. Reset disposable staging data only with explicit authorization. Keep the application reader on the new format. For a shipped format, plan the production migration and how readers behave during the transition.
 
+### Define the acceptance boundary
+
+Before assigning implementation, state the supported environments and inputs, the outcomes that must always hold, and known exclusions. Use the confirmed brief, pinned project policy, existing behavior and mandatory checks. Give every role the same wording. Keep a simple case in the checkpoint goal. For a reusable boundary, use [workflow settings](../../intake-task/references/repo-config.md#acceptance-boundaries). Record the source of any exclusion. Silence about a particular input does not exclude it from a broader promise.
+
+Resolve technical uncertainty from evidence. Ask only when a product decision or permission blocks the work. Preserve the original boundary through corrections. A newly discovered failure cannot justify narrowing a confirmed requirement. Record a genuine scope change separately with its authorization, then recheck affected evidence.
+
 ### Test a decision before building
 
 When an uncertainty could change the implementation, keep one worked example with the accepted plan. Give the input or user action, the expected observable result, and a plausible wrong result the check must distinguish. If the brief and project evidence leave the product outcome open, take the example to the requester when that choice blocks work. A demo cannot decide the user's preference.

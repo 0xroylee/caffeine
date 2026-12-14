@@ -80,6 +80,16 @@ The combined verdict covers the current checkpoint. Cite prior verified evidence
 | Required evidence missing, no confirmed blocker | `INSUFFICIENT_EVIDENCE`. Hold publication and collect the evidence. |
 | Required checks pass, no confirmed blocker | `PASS`. Record advisories separately and continue to the authorized handoff. |
 
+### Classify a finding
+
+Give each reviewer the [original boundary](plan.md#define-the-acceptance-boundary), including any pinned `workflowPolicy.acceptance`, and the mandatory repo rules. Example cases illustrate the rule. For each proposed blocker name the rule, supported condition, expected effect, observed effect and evidence on the frozen tree.
+
+- A reproduced violation or a direct code path proving one is a blocker within the assigned required scope. A new variation of a covered input still counts. A regression in supported behavior can block even when it was absent from the examples.
+- An excluded environment or a speculative improvement stays advisory unless another mandatory rule applies. Missing mandatory evidence gives `INSUFFICIENT_EVIDENCE`. An unproved optional concern alone does not delay a pass.
+- When applicability is uncertain, inspect the smallest discriminating case on this freeze. Resolve conflicts under [disputed review](#resolve-a-disputed-review). Never weaken an invariant, relabel a required finding or infer acceptance of a known limit to finish a run.
+
+For example, a read-only guarantee covering all local state includes a redirected sibling store. A verified timestamp change there blocks if directory metadata is protected. Support for explicitly excluded network drives stays advisory when no other rule requires it.
+
 ### Combine results
 
 - Validate the freeze, scope, author independence, attempt and evidence for each report. Exclude superseded attempts. Required reports must pass. A confirmed required blocker wins over a pass elsewhere. For conflicting claims about the same behavior, reproduce the case and request one clarification on that freeze. If a required verdict conflicts with its evidence and stays unresolved, hold delivery. Never vote or overrule a required rejection.
@@ -92,7 +102,7 @@ Reproduce a disputed finding against the acceptance criteria. When all required 
 
 ### Continue the checkpoint
 
-Count independent reviews from round one for each checkpoint. **Round three triggers deeper investigation.** Honor explicit round caps and the original unit’s time, token and permission limits. Record the round before dispatch. All reviewers together use one round. Supplementing evidence, clarification and replacing an interrupted reviewer on the same freeze stay in that round. Reuse completed reviews only for unchanged assignments on that freeze. A correction after review needs a new freeze and the next round. Recheck affected responsibilities in depth. Each required owner must attest to the current tree, including when confirming unchanged evidence.
+Count independent reviews from round one for each checkpoint. **Round three triggers deeper investigation.** Honor explicit round caps and the original unit’s time, token and permission limits. Record the round before dispatch. A pinned `recovery.maxReviewRounds` applies to the whole checkpoint. On the final allowed rejection, preserve the frozen tree, original scope, failed rule, reproducer, attempts and next hypothesis before any new build. Continue independent units within their budgets. All reviewers together use one round. Supplementing evidence, clarification and replacing an interrupted reviewer on the same freeze stay in that round. Reuse completed reviews only for unchanged assignments on that freeze. A correction after review needs a new freeze and the next round. Recheck affected responsibilities in depth. Each required owner must attest to the current tree, including when confirming unchanged evidence.
 
 1. On a confirmed build, acceptance or review failure, record the violated rule even before the first freeze. Correct it automatically within scope and budget. Pre-review fixes consume time and tokens but no review round.
 2. If a correction fails the same rule again, even with another input or entry point, identify the failed assumption. Use a focused test that distinguishes explanations. Save a revised approach, regression check and evidence, then implement it under the original authorization. Change the approach or replace an ineffective implementer after reconciling its work. Never repeat a blind fix. Ask only for a genuine scope, product or permission decision. Continue independent work.

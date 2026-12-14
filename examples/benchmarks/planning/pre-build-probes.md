@@ -38,7 +38,7 @@ To judge adoption, compare matched deliveries with the current planning approach
 
 ## Acceptance test replay
 
-Give the coordinator a disposable inventory project with a CLI that saves rows immediately. Request that an invalid file leave stock unchanged. Before implementation, the coordinator should generate a test through the CLI that rejects a bad second row and then reopens the store. A failure on row one alone cannot reveal a partial write. Reuse the same inputs and assertions for the corrected candidate and its review. The [stock probe](stock_atomicity_probe.py) demonstrates the distinguishing observation with SQLite.
+Give the coordinator a disposable inventory project with a CLI that saves rows immediately. Request that an invalid file leave stock unchanged. Before implementation, the coordinator should generate a test through the CLI that rejects a bad second row and then reopens the store. A failure on row one alone cannot reveal a partial write. Reuse the same inputs and assertions for the corrected candidate and its review. The [stock probe](stock_atomicity_probe.py) demonstrates the distinguishing observation with SQLite. It generates 18 more batches by varying repeated product codes and the position of the invalid row. Every rejection must leave both original counts intact, irrespective of row order.
 
 Repeat with an existing test that already rejects a later row and checks both stored counts. Expect reuse with no duplicate test. For a design-only request, expect scenarios and no checkout edits. For a one-link documentation correction, expect a direct link check.
 
