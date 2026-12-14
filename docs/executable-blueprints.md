@@ -48,6 +48,8 @@ Use one stage of each mandatory kind. Add or reorder QA stages by connecting the
 
 For opt-in model selection by workload, see [adaptive routing and performance](model-performance.md#opt-in-to-adaptive-routing-on-paseo).
 
+For new runs at a planning stage, `bean workflow paseo current` returns `planningGuidance` alongside the project prompt. A new Herdr run saves the same guidance for its planner. The planner includes its reasoning before the success line. The controller forwards it to independent reviewers as data. A bare success line leaves the evidence incomplete. Older pending prompts stay intact. The coordinator [evaluates the design choice](../automation/coffee-bean/skills/deliver-task/references/plan.md#compare-approaches). This guidance adds no stage or separate approval.
+
 ### Policy
 
 Add the following inside the factory's existing `x-coffee-bean` mapping. A task can override individual fields under its own `workflowPolicy`. A task acceptance block replaces the complete repository acceptance block so old exclusions do not carry over. Task settings win over repository settings, then defaults apply. A setting never authorizes a PR or overrides host capabilities.

@@ -144,6 +144,8 @@ flowchart TD
 
 ## What gets tested
 
+For a consequential design choice, [compare two approaches](../automation/coffee-bean/skills/deliver-task/references/plan.md#compare-approaches) on the same examples. For a known fix, use its direct check. Before a file change, the coordinator [tests relevant failures](../automation/coffee-bean/skills/deliver-task/references/acceptance.md#test-filesystem-effects) such as a missing parent or a denied write. A confirmed failure becomes a regression example for later work on that behavior.
+
 During development the implementer checks the changed behavior. At a checkpoint the coordinator verifies its acceptance cases and any affected earlier cases. Reviewers share those results on the same frozen version and investigate gaps independently. Before publication the coordinator verifies the complete required suite on the integrated version. A passing result can be reused on that version when its inputs and environment still match. Project-specific check requirements still apply.
 
 For changes that cross components, test the user action through the relevant entry point. The [local checkpoint exercise](../examples/benchmarks/planning/README.md#exercise-checkpoint-delivery-locally) shows which parts of Coffee Bean Factory run locally and which external effects are simulated.

@@ -3,6 +3,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { parseWorkflowPolicy, type WorkflowPolicy } from "./policy.ts";
+import { rejectedReason } from "./correction.ts";
 import { selectRuntime } from "../shared/runtime-selection.ts";
 import { defaultBlueprint, validateBlueprint, type Blueprint, type Stage } from "./blueprint.ts";
 
@@ -22,6 +23,7 @@ type Transition = {
   round: number;
   stage: string;
   outcome: Outcome;
+  priorRejection?: true;
   tree?: string;
 };
 export type Workflow = WorkflowInput & {
@@ -86,7 +88,9 @@ export function current(flow: Workflow): Stage {
 export function recovery(flow: Workflow) {
   const id = flow.checkpoints[flow.index];
   const failures = flow.history.filter((e) => e.checkpoint === id && e.outcome === "fail");
-  const reviews = failures.filter((e) => flow.blueprint.stages[e.stage]!.action === "review");
+  const reviews = failures.filter(
+    (e) => !e.priorRejection && flow.blueprint.stages[e.stage]!.action === "review",
+  );
   const max = flow.policy?.recovery?.maxAttempts;
   const reviewCap = flow.policy?.recovery?.maxReviewRounds;
   // Only a settled review consumes a round. A missing report retains the same freeze.
@@ -97,6 +101,7 @@ export function recovery(flow: Workflow) {
           (e) =>
             e.checkpoint === id &&
             flow.blueprint.stages[e.stage]!.action === "review" &&
+            !e.priorRejection &&
             e.outcome !== "missing",
         ).length;
   const investigate =
@@ -110,8 +115,7 @@ export function recovery(flow: Workflow) {
   };
 }
 
-export function stageChecks(flow: Workflow): string[] {
-  const stage = current(flow);
+export function stageChecks(flow: Workflow, stage = current(flow)): string[] {
   if (stage.action === "qa") return [stage.check!];
   if (stage.action !== "checks") return [];
   const assigned = new Set(
@@ -124,7 +128,7 @@ export function stageChecks(flow: Workflow): string[] {
 
 // Apply one decision to an already validated snapshot. Keep failed checks,
 // evidence supplements and actual review rounds distinct.
-function apply(flow: Workflow, outcome: Outcome, tree?: string): Transition {
+function apply(flow: Workflow, outcome: Outcome, tree?: string, priorRejection?: true): Transition {
   const stage = current(flow);
   const checkpoint = flow.checkpoints[flow.index]!;
   if (stage.action === "fix") {
@@ -134,7 +138,16 @@ function apply(flow: Workflow, outcome: Outcome, tree?: string): Transition {
     if (budget.remaining === 0)
       throw new Error("Attempt budget exhausted. Preserve the frozen evidence.");
   }
-  if (!Object.hasOwn(stage.next, outcome)) throw new Error("Invalid outcome for " + flow.stage);
+  // A local worker has already used an attempt even if its fix produced
+  // a rejected tree. Stay in fix, including when reconstructing the journal.
+  const ineffective =
+    flow.runtime === "herdr" &&
+    stage.action === "fix" &&
+    outcome === "fail" &&
+    tree &&
+    rejectedReason(flow, tree);
+  if (!ineffective && !Object.hasOwn(stage.next, outcome))
+    throw new Error("Invalid outcome for " + flow.stage);
   if (stage.action === "plan") {
     if (tree !== undefined) throw new Error("Planning cannot attest to a candidate.");
   } else {
@@ -142,15 +155,18 @@ function apply(flow: Workflow, outcome: Outcome, tree?: string): Transition {
     if (stage.action === "build" || stage.action === "fix") flow.tree = tree;
     else if (tree !== flow.tree) throw new Error("Evidence does not match the frozen tree.");
   }
+  if (priorRejection && (outcome !== "fail" || !pendingRejection(flow)))
+    throw new Error("No previously rejected candidate waiting for verification.");
   const record: Transition = {
+    ...(priorRejection ? { priorRejection: true } : {}),
     checkpoint,
     round: flow.round,
     stage: flow.stage,
     outcome,
     ...(tree ? { tree } : {}),
   };
-  flow.stage = stage.next[outcome]!;
-  if (stage.action === "review") {
+  if (!ineffective) flow.stage = stage.next[outcome]!;
+  if (stage.action === "review" && !priorRejection) {
     if (outcome === "fail") flow.round++;
     if (outcome === "pass" && flow.index + 1 < flow.checkpoints.length) {
       flow.index++;
@@ -170,15 +186,29 @@ export function validateWorkflow(value: Workflow): void {
   if (value?.version !== 1 || !Array.isArray(value.history) || !value.blueprint)
     throw new Error("Invalid workflow snapshot.");
   const replay = createWorkflow(value);
-  for (const event of value.history) replay.history.push(apply(replay, event.outcome, event.tree));
+  for (const event of value.history)
+    replay.history.push(apply(replay, event.outcome, event.tree, event.priorRejection));
   if (!isDeepStrictEqual(replay, value))
     throw new Error("Workflow history and current stage disagree.");
 }
 
-export function step(flow: Workflow, outcome: Outcome, tree?: string): Workflow {
+// Older controllers could accept a rejected fix. Keep historical decisions
+// replayable and preserve any in-flight review that already recorded evidence.
+export function pendingRejection(flow: Workflow) {
+  if (!flow.tree || flow.stage === "end") return;
+  if (["checks", "qa", "review"].includes(current(flow).action))
+    return rejectedReason(flow, flow.tree);
+}
+
+export function step(
+  flow: Workflow,
+  outcome: Outcome,
+  tree?: string,
+  priorRejection?: true,
+): Workflow {
   validateWorkflow(flow);
   const next = { ...flow, history: [...flow.history] };
-  next.history.push(apply(next, outcome, tree));
+  next.history.push(apply(next, outcome, tree, priorRejection));
   return next;
 }
 

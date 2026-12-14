@@ -12,16 +12,19 @@ import { isDeepStrictEqual } from "node:util";
 import { checkEvidence } from "../intake-task/open-reviewed-pr.ts";
 import {
   validPlan,
+  reportVerdict,
   readReports,
   type ReviewPlan,
   type ScopeSetting,
 } from "../intake-task/checkpoint-review.ts";
 import { deliveryRuntime } from "../shared/runtime-selection.ts";
-import { defaultBlueprint } from "./blueprint.ts";
+import { type CorrectionContext, rejectedReason, rememberReview } from "./correction.ts";
+import { defaultBlueprint, planningGuidance } from "./blueprint.ts";
 import {
   createWorkflow,
   current,
   stageChecks,
+  pendingRejection,
   recovery,
   saveWorkflow,
   step,
@@ -57,6 +60,8 @@ export type Settings = {
 };
 export type State = {
   recoveryPin?: RecoveryPin;
+  // Absent on older runs. Resuming one must not change the planner assignment.
+  planningVersion?: 1;
   version: 1 | 2;
   settings: Settings;
   flow: Workflow;
@@ -73,6 +78,7 @@ export type Decision = {
   checkpoint: string;
   round: number;
   outcome: "pass" | "fail" | "missing";
+  priorRejection?: true;
   tree?: string;
   receipts?: unknown;
   reviewPlan?: unknown;
@@ -257,6 +263,22 @@ function apply(state: State, decision: Decision): State {
     throw new Error("A full candidate tree is required.");
   if (["checks", "qa", "review", "deliver"].includes(action) && decision.tree !== state.tree)
     throw new Error("Evidence does not match the frozen candidate tree.");
+  if (decision.priorRejection !== undefined) {
+    if (
+      decision.priorRejection !== true ||
+      pendingDispute(state) ||
+      decision.receipts !== undefined ||
+      decision.reviewPlan !== undefined ||
+      decision.review !== undefined ||
+      decision.dispute !== undefined
+    )
+      throw new Error("A previous rejection cannot submit new evidence.");
+    return {
+      ...state,
+      flow: step(flow, decision.outcome, decision.tree, true),
+      decisions: [...state.decisions, jsonCopy(decision)],
+    };
+  }
   let receipts: ReturnType<typeof checkReceipts> | undefined;
   if (decision.receipts !== undefined || ["checks", "qa", "review"].includes(action)) {
     // A rebuild starts a new verification attempt, even for an identical tree.
@@ -366,6 +388,7 @@ function load(run: string, settings: Settings): State {
   validateWorkflow(state.flow);
   let replay: State = {
     version: state.version,
+    ...(state.planningVersion === 1 ? { planningVersion: 1 } : {}),
     settings: jsonCopy(settings),
     flow: create(settings, state.flow.checkpoints),
     ...(state.recoveryPin ? { recoveryPin: state.recoveryPin } : {}),
@@ -398,6 +421,7 @@ export function initPaseo(
     if (settingsFile) pinMarker(settingsFile, run);
     save(run, {
       version: recoveryPin ? 2 : 1,
+      ...(current(flow).action === "plan" ? { planningVersion: 1 } : {}),
       ...(recoveryPin ? { recoveryPin } : {}),
       settings: jsonCopy(settings),
       flow,
@@ -407,11 +431,58 @@ export function initPaseo(
     return flow;
   });
 }
+// When an older controller already started a duplicate review, allow
+// supplements only. A partial bundle cannot erase a settled required report.
+function supplementsOnly(previous: State, decision: Decision) {
+  const last = previous.decisions.at(-1);
+  if (
+    decision?.dispute !== undefined ||
+    last?.outcome !== "missing" ||
+    !last.reviewPlan ||
+    !isDeepStrictEqual(last.reviewPlan, decision?.reviewPlan)
+  )
+    return false;
+  const plan = last.reviewPlan as ReviewPlan;
+  const next = readReports(decision.review);
+  for (const saved of previous.decisions) {
+    if (
+      saved.stage !== last.stage ||
+      saved.checkpoint !== last.checkpoint ||
+      saved.round !== last.round ||
+      saved.tree !== last.tree ||
+      !saved.reviewPlan
+    )
+      continue;
+    // Another reviewer may have been replaced on a previous resume.
+    // A surviving assignment retains its own evidence across those plans.
+    const earlier = saved.reviewPlan as ReviewPlan;
+    const reports = readReports(saved.review);
+    for (const a of plan.assignments) {
+      if (a.mode !== "required" || !earlier.assignments.some((old) => isDeepStrictEqual(old, a)))
+        continue;
+      const report = reports?.[a.attempt];
+      const verdict = reportVerdict(plan.tree, report, a, plan);
+      if ((verdict === "PASS" || verdict === "NEEDS_CHANGES") && next?.[a.attempt] !== report)
+        return false;
+    }
+  }
+  return true;
+}
 export function advancePaseo(run: string, settings: Settings, decision: Decision) {
   return locked(run, () => {
     const previous = load(run, settings);
     const action = current(previous.flow).action;
+    const pending = pendingRejection(previous.flow);
+    if (pending && !decision?.priorRejection && !pendingDispute(previous)) {
+      if (!supplementsOnly(previous, decision))
+        throw new Error(pending + " Submit returnToFix from current before continuing.");
+    }
     const updated = apply(previous, decision);
+    // Enforce only on new submissions. Historical decisions must still replay.
+    if (action === "fix") {
+      const reason = rejectedReason(previous.flow, decision.tree!);
+      if (reason) throw new Error(reason);
+    }
     if (
       ["verifiedRoute", "verifiedThrough", "recoveryToken"].some((k) => Object.hasOwn(decision, k))
     )
@@ -504,13 +575,62 @@ export function advancePaseo(run: string, settings: Settings, decision: Decision
     return updated.flow;
   });
 }
+function correctionContext({ flow, decisions }: State) {
+  const evidence: CorrectionContext = { reviews: [] };
+  const checkpoint = flow.checkpoints[flow.index];
+  for (const decision of decisions) {
+    if (
+      decision.checkpoint !== checkpoint ||
+      decision.outcome !== "fail" ||
+      decision.priorRejection
+    )
+      continue;
+    const stage = flow.blueprint.stages[decision.stage]!;
+    if (stage.action === "review")
+      rememberReview(evidence, decision.reviewPlan as ReviewPlan, readReports(decision.review));
+    const receipts = decision.receipts;
+    if ((stage.action === "checks" || stage.action === "qa") && Array.isArray(receipts)) {
+      const ids = stageChecks(flow, stage).filter((id) =>
+        receipts.some((r) => r.required_check === id && r.status === "FAIL"),
+      );
+      if (ids.length) evidence.checks = { tree: decision.tree!, ids };
+    }
+  }
+  return evidence.reviews.length || evidence.checks ? evidence : undefined;
+}
+
 export function showPaseo(run: string, settings: Settings) {
   return locked(run, () => {
     const state = load(run, settings);
     saveWorkflow(run, state.flow);
+    const pending = !pendingDispute(state) && pendingRejection(state.flow);
+    const context =
+      state.flow.stage === "end" || current(state.flow).action === "deliver"
+        ? undefined
+        : correctionContext(state);
     return {
+      ...(context ? { correctionContext: context } : {}),
+      ...(pending
+        ? {
+            nextAction: "return-to-fix",
+            reason: pending,
+            returnToFix: {
+              checkpoint: state.flow.checkpoints[state.flow.index]!,
+              round: state.flow.round,
+              stage: state.flow.stage,
+              tree: state.tree!,
+              outcome: "fail" as const,
+              priorRejection: true as const,
+            },
+          }
+        : {}),
       flow: state.flow,
       stage: state.flow.stage === "end" ? null : current(state.flow),
+      ...(state.planningVersion === 1 &&
+      state.flow.stage !== "end" &&
+      current(state.flow).action === "plan"
+        ? { planningGuidance }
+        : {}),
       tree: state.tree,
       maxReviewers: settings.workflow_policy?.review?.maxReviewers,
       parallel: settings.workflow_policy?.review?.parallel ?? true,

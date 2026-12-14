@@ -16,6 +16,16 @@ Start from the [accepted boundary](plan.md#define-the-acceptance-boundary). For 
 
 For a rejected import, move the invalid row through a valid batch and compare the complete persisted state with the same initial snapshot each time. For a read-only preview, test both a directory link and a file link. Compare the counts with an actual import on an equivalent disposable snapshot. Include state outside the immediate target when the promise protects it. Keep one variation for independent verification when practical. A reviewer may find a valid counterexample outside the prepared examples.
 
+## Test filesystem effects
+
+When the behavior depends on files, identify what the operation reads, creates, updates or removes, including temporary and indirectly referenced state. Generate a normal case and the smallest relevant failures from those effects. Reuse coverage and combine cases that exercise the same decision.
+
+- **Permissions.** Distinguish creating a missing file in an existing directory from updating a file. Test a denied operation as the actual caller. Confirm the denial through the real operation in a disposable fixture. Mode bits alone cannot prove it. If the account bypasses the denial, record the gap and use a suitable fixture.
+- **Identity.** Exercise the path the operation actually opens. Vary a link followed by a parent component, a missing target or an alias when supported. Include other protected directories and configured paths when scratch work could reach them.
+- **Failure.** Pick a supported error at the first effect and, for multi-step work, a later one. Check the reported failure and what persists after reopening. Verify recovery or retry only when promised. Prefer a controlled fault to exhausting real resources.
+
+For a preview, compare the prediction with the real operation on equivalent disposable state. Check both counts and refusals. Take the after-snapshot **before** running the real operation. Include a valid control so rejecting every request cannot pass. Preserve the failing fixture and expected outcome for the next run that shares the rule. Keep independent review free to test a different variation.
+
 ## Write the test
 
 1. Name the user action, the invariant and a believable incorrect outcome. Derive expectations from the brief and existing behavior. Ask the requester only if an unresolved product choice changes the required outcome.
