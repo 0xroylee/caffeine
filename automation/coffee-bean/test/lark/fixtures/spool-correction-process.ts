@@ -71,6 +71,10 @@ const bridge = openBridge({
   },
   request: async (request) => {
     if (request.url.includes("tenant_access_token")) return Response.json({ code: 0, tenant_access_token: "fixture" });
+    if (request.method === "PATCH") {
+      appendFileSync(join(dir, "patches"), `${JSON.stringify({ url: request.url, body: await request.json() })}\n`);
+      return Response.json({ code: 0, data: {} });
+    }
     appendFileSync(join(dir, "replies"), `${JSON.stringify(await request.json())}\n`);
     return Response.json({ code: 0, data: { message_id: `om_fixture_ack_${++replyCount}`, create_time: String(Date.now() - 1000) } });
   },
