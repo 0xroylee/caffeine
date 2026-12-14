@@ -4,7 +4,7 @@ import { readBoard } from "../lark/board-view.ts";
 import { herdrRuntime } from "./herdr-runtime.ts";
 import { paseoRuntime } from "./paseo-runtime.ts";
 import { jobStatePath, operationPrompt, Refused, workerSettings } from "./runtime.ts";
-import type { Backend, Binding, RuntimeAdapter } from "./runtime.ts";
+import type { Backend, Binding, HerdrProfile, RuntimeAdapter } from "./runtime.ts";
 import { openJobs, readJobs } from "./store.ts";
 import type { Operation, SavedJob, Store } from "./store.ts";
 
@@ -110,6 +110,7 @@ export async function startJob(input: {
   content: string;
   backend?: Backend;
   pane?: string;
+  managed?: HerdrProfile;
 }) {
   validate(input.key, input.content);
   const checkout = realpathSync(input.checkout);
@@ -120,7 +121,7 @@ export async function startJob(input: {
       checkout,
       key: input.key,
       content: input.content,
-      runtime: settings[input.backend ?? settings.selected],
+      runtime: input.managed ?? settings[input.backend ?? settings.selected],
       explicitBackend: input.backend,
       pane: input.pane,
     });
@@ -151,11 +152,18 @@ export async function startJob(input: {
   }
 }
 
-export async function sendJob(id: string, key: string, content: string) {
+function checkOwner(job: SavedJob, owner?: string) {
+  const recorded = job.runtime.backend === "herdr" ? job.runtime.delivery?.id : undefined;
+  if (recorded !== owner)
+    throw new Refused("This worker belongs to a delivery. Use bean delivery resume.");
+}
+
+export async function sendJob(id: string, key: string, content: string, owner?: string) {
   validate(key, content);
   const store = openJobs(jobStatePath());
   try {
     const job = await refresh(store, store.byId(id));
+    checkOwner(job, owner);
     if (!job.binding) throw new Refused("The job has no verified worker. Inspect job status.");
     const { op, claimed } = store.claimSend(id, key, content, job.binding, () => requireReady(job));
     if (claimed) await submitClaimed(store, job, job.binding, op);
@@ -176,10 +184,11 @@ export async function statusJob(id: string) {
   }
 }
 
-export async function resumeJob(id: string) {
+export async function resumeJob(id: string, owner?: string) {
   const store = openJobs(jobStatePath());
   try {
     let job = await refresh(store, store.byId(id));
+    checkOwner(job, owner);
     dispatchAllowed(job);
     const prior = job.binding;
     if (job.runtime.backend !== "herdr" || !prior)

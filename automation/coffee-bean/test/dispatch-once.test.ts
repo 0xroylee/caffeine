@@ -57,10 +57,10 @@ test('a conflicting delivery runtime never launches or reuses a coordinator', as
   const pin = join(f.dir, 'routes.json');
   writeFileSync(pin, JSON.stringify({runtime: 'herdr', routes: {}}));
   const attempt = () => f.start('normal', ['--route-pin', pin]).done;
-  assert.match((await attempt()).stderr, /Herdr supports local Pi jobs only/);
+  assert.match((await attempt()).stderr, /Lark and PR delivery require Paseo/);
   assert.equal(existsSync(f.state), false);
   const first = result(await f.start('normal').done);
-  assert.match((await attempt()).stderr, /Herdr supports local Pi jobs only/);
+  assert.match((await attempt()).stderr, /Lark and PR delivery require Paseo/);
   assert.deepEqual(f.calls(), [first.runId]);
   assert.equal(result(await f.start('normal').done).runId, first.runId);
 });

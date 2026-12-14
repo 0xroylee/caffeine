@@ -25,6 +25,8 @@ curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean/main/install.s
 - You can stop earlier: brief only (`intake-only`), design only, review only, or a reviewed local diff with no PR. [Delivery routes](automation/coffee-bean/README.md#start-a-task)
 - For a visible change, the correctness reviewer checks a screenshot or recording of the exact candidate. [UI review](automation/coffee-bean/skills/deliver-task/references/review.md#visible-ui-captures)
 
+- For a [local Herdr delivery](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr), Pi implements the change in one pane and reviews it in a separate read-only session. Coffee Bean runs the required checks and leaves the reviewed diff in your checkout.
+
 **You stay in control**
 
 - Nothing is built until you confirm the brief. You approve commit, push and PR creation once, up front. Merging stays with you unless your brief allows a merge after a passing review. Deploying stays with you.
@@ -64,11 +66,12 @@ flowchart LR
     Advisory -.-> Reviewer
     Reviewer -->|"next checkpoint"| Coordinator
     Reviewer -->|"blocker"| Coordinator
+    Reviewer -->|"local Herdr pass"| Local["Reviewed local diff"]
     Reviewer -->|"integrated pass"| PR["Pull request"]
     PR --> Merge{"You merge, or Bean merges if your brief allows it"}
 ```
 
-Intake runs in your assistant or in the Lark bot. It reads the code, asks about the decisions only you can make, and hands the confirmed brief over exactly once. The coordinator and its workers run as agents on a [Paseo](https://paseo.sh) host. Independent reviewers inspect the same frozen version in parallel. The coordinator combines their findings into one decision. The coordinator's model depends on the task. [Coordinator selection](automation/coffee-bean/skills/intake-task/references/handoff.md#choose-the-coordinator)
+Intake runs in your assistant or in the Lark bot. It reads the code, asks about the decisions only you can make, and hands the confirmed brief over exactly once. For Lark and PR delivery the coordinator and its workers run as agents on a [Paseo](https://paseo.sh) host. Independent reviewers inspect the same frozen version in parallel. The coordinator combines their findings into one decision. The coordinator's model depends on the task. [Coordinator selection](automation/coffee-bean/skills/intake-task/references/handoff.md#choose-the-coordinator)
 
 [How Coffee Bean works](docs/architecture.md) explains each layer and what Bean leaves to Claude Code, Codex, Pi, Paseo and Herdr. The [delivery handbook](docs/delivery-handbook.md#from-request-to-pr) has the full flow with every route, plus how to check progress and resume a run.
 
@@ -81,7 +84,7 @@ Intake runs in your assistant or in the Lark bot. It reads the code, asks about 
 | Lark listener | [`automation/coffee-bean/src/lark`](automation/coffee-bean/lark/README.md) | Thread interviews, issue filing, progress and reports |
 | Board | `bean board` | Terminal view of the blueprint, threads, agents, local jobs and checkpoint progress |
 | Local jobs | `bean job` | Runs a job on Paseo or in a dedicated [Herdr](https://herdr.dev) session, one backend per job. [Design](docs/runtime-adapter-plan.md) |
-| `bean` CLI | [`scripts/bean`](scripts/bean) | Install, update, board, checkpoint, runtime, job and where |
+| `bean` CLI | [`scripts/bean`](scripts/bean) | Install, update, board, checkpoint, runtime, delivery, job and where |
 | Supporting skills | [`skills/`](skills) | Feature maps, automation design, PR labels, bug FAQ, skill authoring and review, repo instructions |
 | Map worker | [Claude](agents/claude/feature-map-sync.md) · [Codex](agents/codex/feature-map-sync.toml) | Reviews or syncs a product feature map |
 
@@ -132,6 +135,7 @@ For a confirmed brief, use `/deliver-task` in Claude Code, `$deliver-task` in Co
 | `bean board --run <run-directory>` | See passed checkpoints, review rounds, blockers, token usage and any decision you owe. Add `--snapshot` for plain text. Works without Lark. |
 | `bean checkpoint show --run <run-directory>` | Read the latest saved JSON. The coordinator [saves a revision](automation/coffee-bean/skills/deliver-task/references/checkpoints.md) when progress changes. |
 | `bean runtime check --repo .` | Check the committed delivery runtime before dispatch. Use `bean runtime check --for job --runtime herdr` to check local Pi job settings. [Compatibility and precedence](docs/runtime-adapter-plan.md#check-runtime-compatibility) |
+| `bean delivery` | Start, resume, inspect or correct a [local Herdr delivery](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr). |
 | `bean job` | Starts and continues a local job through Paseo or a dedicated Herdr session. The board's Workers page shows each job's backend, receipt and actions. [More](docs/runtime-adapter-plan.md#run-local-jobs) |
 | `bean bench init` / `bean bench check` | Add starter scorers or validate scorer and benchmark files. [More](automation/coffee-bean/skills/intake-task/references/repo-config.md#scorers-and-benchmarks) |
 | `bean bench harvest --pr N` | Copy a merged pull request's issue brief into a draft benchmark task. [More](#harvest-a-benchmark-task) |

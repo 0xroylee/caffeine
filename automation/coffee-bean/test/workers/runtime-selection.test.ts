@@ -49,6 +49,14 @@ backends:
     assert.notEqual(run("--pin", pin, "--runtime", "paseo").status, 0);
     writeFileSync(pin, JSON.stringify({ runtime: "herdr", routes: {} }));
     assert.equal(run("--pin", pin).status, 3);
+    assert.equal(run("--for", "local", "--pin", pin).status, 3);
+    writeFileSync(
+      config,
+      "schemaVersion: 1\nbackends:\n  herdr: {enabled: true, provider: test, model: fixture, tools: [read, edit]}\n",
+    );
+    assert.equal(run("--for", "local", "--pin", pin).status, 0);
+    assert.equal(run("--for", "local", "--runtime", "orca").status, 3);
+    assert.equal(run("--pin", pin).status, 3);
     assert.notEqual(spawnSync(bean, ["route", "ls", "--pin", pin]).status, 0);
     writeFileSync(pin, "{}");
     assert.notEqual(run("--pin", pin).status, 0);

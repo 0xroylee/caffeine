@@ -19,6 +19,13 @@ const Herdr = Schema.Struct({
   backend: Schema.Literal("herdr"),
   enabled: Schema.Boolean,
   session: Schema.String,
+  delivery: Schema.optionalKey(
+    Schema.Struct({
+      id: Schema.String,
+      run: Schema.String,
+      role: Schema.Literals(["implementer", "reviewer"]),
+    }),
+  ),
   configRoot: Schema.String,
   provider: Schema.String,
   model: Schema.String,
@@ -93,6 +100,8 @@ export function workerSettings() {
   const herdrRaw = obj(backends.herdr ?? {});
   if (paseoRaw.mode !== undefined && paseoRaw.mode !== "auto")
     throw new Error("Paseo Claude jobs use auto mode.");
+  if (herdrRaw.delivery !== undefined)
+    throw new Error("Delivery identities are assigned by bean delivery.");
   if (herdrRaw.kinds !== undefined && JSON.stringify(herdrRaw.kinds) !== '["pi"]')
     throw new Error("The Herdr adapter supports Pi.");
   const paseo = Schema.decodeUnknownSync(Paseo)({
@@ -125,6 +134,17 @@ export function workerSettings() {
   if (paseo.host && !/^(?:127\.0\.0\.1|localhost):[0-9]+$/.test(paseo.host))
     throw new Error("Paseo jobs require the local daemon or an explicit loopback endpoint.");
   return { selected, paseo, herdr } as const;
+}
+
+export type HerdrProfile = Extract<Runtime, { backend: "herdr" }>;
+export function localProfile() {
+  const { herdr } = workerSettings();
+  if (!herdr.enabled) throw new Refused("herdr is disabled in workers.yaml.");
+  if (!herdr.tools.includes("read") || !herdr.tools.some((t) => t === "edit" || t === "write"))
+    throw new Refused(
+      "Local delivery requires read and edit or write in the Herdr Pi tool allowlist.",
+    );
+  return herdr;
 }
 
 export function command(name: string, args: string[], cwd: string, timeout = 12_000) {

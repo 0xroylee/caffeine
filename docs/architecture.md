@@ -12,7 +12,7 @@ OpenAI described the split that most agent products now make. Applications "cont
 flowchart TB
     L5["5. Entry and output<br>In: Claude Code or Codex chat, Lark, GitHub issue<br>Out: GitHub pull request"]
     L4["4. Coffee Bean: the delivery process<br>Brief, confirmation, routes, one handoff,<br>frozen review, round limits, budgets, publish gate"]
-    L3["3. Runtime<br>Paseo: hosts, workspaces, worktrees, agent sessions, timelines<br>Herdr: terminal sessions for local jobs"]
+    L3["3. Runtime<br>Paseo: hosts, workspaces, worktrees, agent sessions, timelines<br>Herdr: local Pi jobs and reviewed diffs"]
     L2["2. Harness<br>Claude Code, Codex, Pi, OpenCode"]
     L1["1. Model<br>Claude, GPT through Codex or Pi, DeepSeek and GLM through OpenCode"]
     L5 -->|"request"| L4
@@ -45,9 +45,9 @@ When a harness improves, Bean gets the improvement without a code change. Change
 
 ## Layer 3: runtimes
 
-Coffee Bean [checks compatibility](runtime-adapter-plan.md#check-runtime-compatibility) for the requested operation before dispatch. Paseo hosts managed delivery. It runs hosts, workspaces, Git worktrees and agent sessions for each supported provider, and it keeps every agent's timeline. Bean starts the coordinator with `paseo run`, passing the provider, model, effort and workspace. It queues the brief with `paseo send` and reads `paseo logs` to prove the brief arrived. [Dispatch helper](../automation/coffee-bean/src/intake-task/dispatch-once.ts)
+Coffee Bean [checks compatibility](runtime-adapter-plan.md#check-runtime-compatibility) for the requested operation before dispatch. Paseo hosts Lark and PR delivery. It runs hosts, workspaces, Git worktrees and agent sessions for each supported provider, and it keeps every agent's timeline. Bean starts the coordinator with `paseo run`, passing the provider, model, effort and workspace. It queues the brief with `paseo send` and reads `paseo logs` to prove the brief arrived. [Dispatch helper](../automation/coffee-bean/src/intake-task/dispatch-once.ts)
 
-Herdr runs agents in terminal sessions. `bean job` can start a local job on Paseo or on Herdr, and each job keeps one backend for its whole life. Follow-ups go to the worker recorded on the job, never to whichever pane shares the checkout. Herdr jobs are off by default and run Pi only. Lark delivery always runs on Paseo. [Runtime adapter plan](runtime-adapter-plan.md)
+Herdr runs agents in terminal sessions. `bean job` can start a local job on Paseo or on Herdr, and each job keeps one backend for its whole life. Follow-ups go to the worker recorded on the job, never to whichever pane shares the checkout. Herdr jobs are off by default and run Pi only. For local delivery, `bean delivery` binds two Pi sessions to one checkpoint. The controller stores the brief, role assignments and check commands in local worker state. It freezes the checkout with a temporary Git index, verifies checks and reads the independent report from the reviewer's native session. Lark delivery always runs on Paseo. [Runtime adapter plan](runtime-adapter-plan.md)
 
 Bean doesn't schedule processes, manage sandboxes or store transcripts. It treats the runtime's timeline as evidence. akari borrows Anthropic's split of an agent into brain, hands and session. In a Bean run the harness is the brain and Paseo or Herdr are the hands. The session record lives in three places Bean can reread after a crash: the Paseo timeline, Bean's run record and the GitHub issue.
 

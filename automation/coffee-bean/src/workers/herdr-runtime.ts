@@ -3,9 +3,16 @@ import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import * as Schema from "effect/Schema";
-import { command, herdrConfigRoot, json, Refused, workerAssets } from "./runtime.ts";
-import type { RuntimeAdapter } from "./runtime.ts";
-import type { SavedJob } from "./store.ts";
+import {
+  command,
+  operationPrompt,
+  herdrConfigRoot,
+  json,
+  Refused,
+  workerAssets,
+} from "./runtime.ts";
+import type { Binding, RuntimeAdapter } from "./runtime.ts";
+import type { Operation, SavedJob } from "./store.ts";
 
 const agent = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
@@ -38,6 +45,7 @@ const identify = Schema.decodeUnknownSync(
     session: Schema.String,
     generation: Schema.String,
     ready: Schema.Boolean,
+    verified: Schema.optionalKey(Schema.Boolean),
   }),
 );
 const locator = Schema.decodeUnknownSync(
@@ -69,10 +77,18 @@ const event = Schema.decodeUnknownSync(
             Schema.Struct({
               type: Schema.String,
               text: Schema.optionalKey(Schema.String),
+              name: Schema.optionalKey(Schema.String),
+              id: Schema.optionalKey(Schema.String),
+              arguments: Schema.optionalKey(Schema.Unknown),
             }),
           ),
         ]),
+        toolCallId: Schema.optionalKey(Schema.String),
+        toolName: Schema.optionalKey(Schema.String),
+        isError: Schema.optionalKey(Schema.Boolean),
         stopReason: Schema.optionalKey(Schema.String),
+        provider: Schema.optionalKey(Schema.String),
+        model: Schema.optionalKey(Schema.String),
       }),
     ),
   }),
@@ -163,7 +179,17 @@ function socketRequest(
     );
     connection.on("connect", () => {
       sent = true;
-      connection.write(JSON.stringify({ ...request, token }) + "\n");
+      const { runtime } = settings(job);
+      const profile = runtime.delivery
+        ? {
+            provider: runtime.provider,
+            model: runtime.model,
+            tools: runtime.tools,
+            role: runtime.delivery.role,
+            run: runtime.delivery.run,
+          }
+        : undefined;
+      connection.write(JSON.stringify({ ...request, token, profile }) + "\n");
     });
     connection.on("data", (chunk: string) => {
       data += chunk;
@@ -191,7 +217,12 @@ async function current(job: SavedJob) {
   const discovered = locator(JSON.parse(readFileSync(manifest, "utf8")));
   if (!existsSync(discovered.endpoint)) return null;
   try {
-    const result = identify(await socketRequest(job, discovered.endpoint, { kind: "identify" }));
+    const data = await socketRequest(job, discovered.endpoint, { kind: "identify" });
+    const failure = response(data).refused;
+    if (failure) throw new Refused(failure);
+    const result = identify(data);
+    if (settings(job).runtime.delivery && !result.verified)
+      throw new Refused("The Pi extension did not verify the delivery profile.");
     if (result.session !== discovered.session || result.generation !== discovered.generation)
       throw new Refused("Pi socket identity differs from the locator.");
     return {
@@ -232,9 +263,15 @@ export const herdrRuntime: RuntimeAdapter = {
     verifySavedSession(job, session);
     if (
       command("herdr", ["--version"], job.checkout).trim() !== "herdr 0.9.0" ||
-      command("pi", ["--version"], job.checkout).trim() !== "1.7.0"
+      !["1.7.0", ...(runtime.delivery ? ["1.10.0"] : [])].includes(
+        command("pi", ["--version"], job.checkout).trim(),
+      )
     )
-      throw new Refused("Herdr jobs require Herdr 0.9.0 and Pi 1.7.0.");
+      throw new Refused(
+        runtime.delivery
+          ? "Local delivery requires Herdr 0.9.0 and Pi 1.7.0 or 1.10.0."
+          : "Herdr jobs require Herdr 0.9.0 and Pi 1.7.0.",
+      );
     const running = agents(call(job, ["agent", "list"])).result.agents;
     if (running.some((item) => item.agent_session?.value === session))
       throw new Refused(
@@ -270,6 +307,9 @@ export const herdrRuntime: RuntimeAdapter = {
         runtime.provider,
         "--model",
         runtime.model,
+        ...(runtime.delivery
+          ? ["--no-context-files", "--no-prompt-templates", "--thinking", "off"]
+          : []),
         "--no-mcp",
         "--no-extensions",
         "--no-skills",
@@ -322,20 +362,8 @@ export const herdrRuntime: RuntimeAdapter = {
     if (!result.submitted) throw new Error("Pi submission has no receipt.");
   },
   async receipt(job, binding, prompt) {
-    const path = settings(job).session;
-    if (!existsSync(path)) return null;
-    const contents = readFileSync(path, "utf8");
-    const lines = contents
-      .slice(0, contents.lastIndexOf("\n") + 1)
-      .trimEnd()
-      .split("\n");
-    if (!lines[0]) return null;
-    const entries = lines.map((line) => {
-      const data: unknown = JSON.parse(line);
-      return event(data);
-    });
-    if (entries[0]?.type !== "session" || entries[0].id !== binding.session)
-      throw new Error("Pi session file differs from the saved binding.");
+    const entries = transcript(job, binding);
+    if (!entries) return null;
     const users = entries.filter(({ message }) => {
       if (message?.role !== "user") return false;
       const content = message.content;
@@ -369,3 +397,94 @@ export const herdrRuntime: RuntimeAdapter = {
     return { input: input.id, output };
   },
 };
+
+function transcript(job: SavedJob, binding: Binding) {
+  const path = settings(job).session;
+  if (!existsSync(path)) return null;
+  const contents = readFileSync(path, "utf8");
+  const lines = contents
+    .slice(0, contents.lastIndexOf("\n") + 1)
+    .trimEnd()
+    .split("\n");
+  if (!lines[0]) return null;
+  const entries = lines.map((line) => {
+    const data: unknown = JSON.parse(line);
+    return event(data);
+  });
+  if (entries[0]?.type !== "session" || entries[0].id !== binding.session)
+    throw new Error("Pi session file differs from the saved binding.");
+  return entries;
+}
+
+// A delivery consumes the exact native turn whose receipt was recorded by this job.
+export async function deliveryReply(job: SavedJob, operation: Operation) {
+  const { runtime } = settings(job);
+  if (
+    !job.binding ||
+    !runtime.delivery ||
+    operation.state !== "completed" ||
+    !operation.input ||
+    !operation.output
+  )
+    throw new Refused("Missing completed Herdr operation.");
+  const receipt = await herdrRuntime.receipt(
+    job,
+    job.binding,
+    operationPrompt(operation.marker, operation.prompt),
+  );
+  if (receipt?.input !== operation.input || receipt.output !== operation.output)
+    throw new Refused("Herdr operation evidence changed.");
+  const items = transcript(job, job.binding);
+  const matches = items?.filter((row) => row.id === operation.output);
+  const reply = matches?.[0]?.message;
+  if (
+    matches?.length !== 1 ||
+    !reply ||
+    reply.role !== "assistant" ||
+    reply.provider !== runtime.provider ||
+    reply.model !== runtime.model ||
+    reply.stopReason !== "stop"
+  )
+    throw new Refused("Expected one final Pi reply on the pinned model.");
+  let missingRead = false;
+  if (runtime.delivery.role === "reviewer" && operation.seq > 1) {
+    const byId = new Map(items?.map((item) => [item.id, item]));
+    let parent = matches[0]!.parentId;
+    const diff = operation.prompt.match(/^Diff: (.*)$/m)?.[1];
+    const successful = new Set<string>();
+    let read = false;
+    const visited = new Set<string>();
+    while (parent && parent !== operation.input && !visited.has(parent)) {
+      visited.add(parent);
+      const item = byId.get(parent);
+      const msg = item?.message;
+      if (msg?.role === "toolResult" && msg.toolName === "read" && !msg.isError && msg.toolCallId)
+        successful.add(msg.toolCallId);
+      if (
+        msg?.role === "assistant" &&
+        Array.isArray(msg.content) &&
+        msg.content.some(
+          (p) =>
+            p.type === "toolCall" &&
+            p.name === "read" &&
+            p.id &&
+            successful.has(p.id) &&
+            diff &&
+            (p.arguments as { path?: string } | undefined)?.path === diff,
+        )
+      )
+        read = true;
+      parent = item?.parentId;
+    }
+    if (parent !== operation.input) throw new Refused("The review branch changed.");
+    missingRead = !read;
+  }
+  const text =
+    typeof reply.content === "string"
+      ? reply.content
+      : reply.content
+          .filter((p) => p.type === "text")
+          .map((p) => p.text)
+          .join("");
+  return { reply: text, ...(missingRead ? { missingRead: true } : {}) };
+}

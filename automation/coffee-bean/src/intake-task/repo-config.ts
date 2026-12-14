@@ -1,4 +1,4 @@
-import { deliveryRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
+import { deliveryRuntime, selectRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
 import { loadHostSnapshot } from "../routes/host.ts";
 import { billingFor } from "../routes/resolve.ts";
 import type { ResolvedRoute, RoleId, RouteSettings } from "../routes/resolve.ts";
@@ -107,7 +107,7 @@ function mergeScopes(repo: ReviewScope[] = [], task: ScopeOverride[] = []) {
   return [...scopes.values()];
 }
 
-function gitEnv() {
+export function gitEnv() {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" };
   for (const key of [
     "GIT_DIR",
@@ -130,7 +130,7 @@ function git(repo: string, ...args: string[]) {
     Effect.mapError((error) => io(error.cause ?? error)),
   );
 }
-const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = git) =>
+const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = git, local = false) =>
   Effect.gen(function* () {
     const schema = yield* Effect.try({
       try: () =>
@@ -162,7 +162,12 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       catch: invalid,
     });
     const requested = task.runtime ?? factorySettings?.runtime;
-    const runtime = yield* Effect.try({ try: () => deliveryRuntime(requested), catch: invalid });
+    const runtime = yield* Effect.try({
+      try: () => local ? selectRuntime(requested ?? "paseo", "local") : deliveryRuntime(requested),
+      catch: invalid,
+    });
+    if (runtime === "herdr" && [config.routes, task.routes, task.models].some(layer => Object.keys(layer ?? {}).length))
+      return yield* Effect.fail(invalid(new Error("Local Herdr delivery uses the host Pi profile. Remove conflicting role overrides.")));
     const scopes = yield* Effect.try({
       try: () => mergeScopes(factorySettings?.reviewScopes, task.reviewScopes),
       catch: invalid,
@@ -179,6 +184,11 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
     }, config };
 
   });
+
+// Explicit local mode never grants permission to enter the managed PR route.
+export function resolveLocalConfig(repo: string, base: string, task: Task) {
+  return runLegacy(resolveSettingsEffect(repo, base, task, git, true)).pin;
+}
 
 export const resolveConfigEffect = (repo: string, base: string, task: Task, runGit = git) =>
   resolveSettingsEffect(repo, base, task, runGit).pipe(Effect.map(({ pin }) => pin));

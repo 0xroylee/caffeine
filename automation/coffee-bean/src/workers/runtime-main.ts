@@ -1,4 +1,4 @@
-import { resolveBaseline, resolveConfig } from "../intake-task/repo-config.ts";
+import { resolveBaseline, resolveConfig, resolveLocalConfig } from "../intake-task/repo-config.ts";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
@@ -6,13 +6,13 @@ import {
   IncompatibleRuntime,
   selectRuntime,
 } from "../shared/runtime-selection.ts";
-import { workerSettings } from "./runtime.ts";
+import { workerSettings, localProfile, Refused } from "./runtime.ts";
 
-const usage = `Usage: bean runtime check [--for delivery|job] [--runtime NAME] [--json]
+const usage = `Usage: bean runtime check [--for delivery|local|job] [--runtime NAME] [--json]
        bean runtime check --repo DIR [--base COMMIT] [--task FILE | --runtime NAME] [--json]
        bean runtime check --pin FILE [--json]
 Check Coffee Bean adapter support and local job settings without contacting a host.
-Delivery defaults to Paseo. A saved delivery pin takes precedence on resume.`;
+Use --for local for a reviewed local diff. Delivery defaults to Paseo. A saved delivery pin takes precedence on resume.`;
 
 const json = process.argv.slice(2).includes("--json");
 try {
@@ -35,14 +35,16 @@ try {
     if (
       positionals.length !== 1 ||
       positionals[0] !== "check" ||
-      (purpose !== "delivery" && purpose !== "job")
+      (purpose !== "delivery" && purpose !== "job" && purpose !== "local")
     )
       throw new Error(usage);
     if ((values.base !== undefined || values.task !== undefined) && !values.repo)
       throw new Error("--base and --task require --repo.");
+    const select = (value: unknown = "paseo") =>
+      purpose === "local" ? selectRuntime(value, "local") : deliveryRuntime(value);
     let runtime;
     if (values.pin !== undefined) {
-      if (purpose !== "delivery" || values.runtime !== undefined || values.repo !== undefined)
+      if (purpose === "job" || values.runtime !== undefined || values.repo !== undefined)
         throw new Error("Use --pin alone to check an existing delivery.");
       const pin = JSON.parse(readFileSync(values.pin, "utf8"));
       if (
@@ -50,11 +52,11 @@ try {
         !(pin?.routes && typeof pin.routes === "object" && !Array.isArray(pin.routes))
       )
         throw new Error("Expected a saved delivery settings or routes pin.");
-      runtime = deliveryRuntime(pin.runtime);
+      runtime = select(pin.runtime);
     } else if (values.repo !== undefined) {
       if (
         !values.repo ||
-        purpose !== "delivery" ||
+        purpose === "job" ||
         (values.task !== undefined && values.runtime !== undefined)
       )
         throw new Error(usage);
@@ -66,21 +68,25 @@ try {
               ...(values.runtime === undefined ? {} : { runtime: values.runtime }),
             }
           : JSON.parse(readFileSync(values.task, "utf8"));
-      runtime = deliveryRuntime(resolveConfig(repo, base, task).runtime);
-    } else if (purpose === "delivery") {
-      runtime = deliveryRuntime(values.runtime);
+      const resolve = purpose === "local" ? resolveLocalConfig : resolveConfig;
+      runtime = select(resolve(repo, base, task).runtime);
+    } else if (purpose !== "job") {
+      runtime = select(values.runtime);
     } else {
       const settings = workerSettings();
       runtime = selectRuntime(values.runtime ?? settings.selected, "job");
       if (!settings[runtime].enabled)
         throw new IncompatibleRuntime(runtime + " is disabled in workers.yaml.");
     }
+    if (purpose === "local" && runtime === "herdr") localProfile();
     const operation =
       purpose === "delivery"
         ? "managed delivery"
-        : runtime === "herdr"
-          ? "local Pi jobs"
-          : "local jobs";
+        : purpose === "local"
+          ? "reviewed local delivery"
+          : runtime === "herdr"
+            ? "local Pi jobs"
+            : "local jobs";
     console.log(
       json
         ? JSON.stringify({ runtime, purpose, compatible: true })
@@ -91,5 +97,5 @@ try {
   const error = cause instanceof Error ? cause.message : "Cannot check runtime.";
   if (json) console.log(JSON.stringify({ compatible: false, error }));
   else console.error(error);
-  process.exitCode = cause instanceof IncompatibleRuntime ? 3 : 1;
+  process.exitCode = cause instanceof IncompatibleRuntime || cause instanceof Refused ? 3 : 1;
 }
