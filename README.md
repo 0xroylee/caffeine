@@ -30,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean/main/install.s
 - Nothing is built until you confirm the brief. You approve commit, push and PR creation once, up front. Merging stays with you unless your brief allows a merge after a passing review. Deploying stays with you.
 - A review finding blocks delivery only when it shows evidence of a broken requirement, behavior or repository rule. P2 and P3 findings are advisory by default. [Review priorities](docs/delivery-handbook.md#read-review-priorities)
 - The coordinator assigns one to three reviewers per checkpoint. Correctness and required checks always gate delivery. You can [configure required or advisory scopes](automation/coffee-bean/skills/intake-task/references/repo-config.md#review-scopes).
-- A repeated failure triggers diagnosis and another in-scope fix within the budget. From round three, remaining blockers trigger a deeper investigation. Fixes continue within the original budget. [Review decisions](skills/run-paseo-workflow/references/review.md#continue-the-checkpoint)
+- When a fix fails again, the coordinator investigates the cause and continues within the approved budget. [What changed in checkpoint reviews](docs/updates.md#adaptive-checkpoint-reviews) · [Review decisions](skills/run-paseo-workflow/references/review.md#continue-the-checkpoint)
 - Each unit of work has a token and time budget, with one automatic 50% token extension. [Budgets](skills/run-paseo-workflow/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
 
 **Recovery**
