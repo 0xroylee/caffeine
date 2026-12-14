@@ -1,6 +1,6 @@
-# Run Coffee Bean in Lark
+# Run Coffee Bean Factory in Lark
 
-A group member mentions Coffee Bean to describe a task. With the intake interview enabled, the bot asks about missing product decisions or shows a brief immediately when the task is clear. The configured requester can file a new GitHub issue, clarify an existing issue, or start work on an open issue in the configured repo. Group members can check progress and read reports.
+A group member mentions Coffee Bean Factory to describe a task. With the intake interview enabled, the bot asks about missing product decisions or shows a brief immediately when the task is clear. The configured requester can file a new GitHub issue, clarify an existing issue, or start work on an open issue in the configured repo. Group members can check progress and read reports.
 
 ## Install the listener
 
@@ -72,7 +72,7 @@ bun run board --blueprint ./workflow.yml --snapshot
 
 With Node, run `node board.mjs --blueprint /path/to/workflow.yml --snapshot` from `lark/`. Set `COFFEE_BOARD_BLUEPRINT` in `lark.env` to load a file by default. The `--blueprint` option takes precedence. In the terminal, refresh rereads the file. An invalid edit displays an error and leaves the last valid blueprint visible.
 
-The YAML describes the stages and roles shown in the terminal. Recorded workers still come from the run evidence. Set worker models and effort in the product repo's Coffee Bean settings, and use the skill policy for skills. The coordinator decides which roles to delegate. [Per-repo settings](../skills/intake-task/references/repo-config.md) · [Worker selection](../skills/deliver-task/SKILL.md#who-does-the-work)
+The YAML describes the stages and roles shown in the terminal. Recorded workers still come from the run evidence. Set worker models and effort in the product repo's Coffee Bean Factory settings, and use the skill policy for skills. The coordinator decides which roles to delegate. [Per-repo settings](../skills/intake-task/references/repo-config.md) · [Worker selection](../skills/deliver-task/SKILL.md#who-does-the-work)
 
 To inspect a saved replay, pass the group directory containing `receipts.sqlite` and `board/local.db`. An optional Lark root selects a thread. A snapshot prints once and works in a pipe. Set `--view` to `blueprint`, `threads`, `activity`, `workers` or `skills` to start on that tab or print only that view in a snapshot. With `--thread`, the Threads snapshot shows only the selected thread.
 
@@ -95,11 +95,11 @@ The activity view reads the local message projection shipped with the pinned `@v
    You can also run `bun --env-file="$HOME/.config/coffee-bean/lark.env" run start`. With the Node-only installation, run `node --env-file="$HOME/.config/coffee-bean/lark.env" cli.mjs listen` from `lark/`.
 
 4. In **Events & Callbacks**, choose **long connection** and subscribe to `im.message.receive_v1`. Publish the app, complete approval if your organization requires it, and add the bot to the group. [Lark event setup](https://open.larksuite.com/document/uAjLw4CM/ukTMukTMukTM/event-subscription-guide/event-subscriptions/faq)
-5. In a new group message, select Coffee Bean from the **@** menu and send `demo: readme install`. Open the bot's reply thread. Mention the bot on each reply, choose `A` or `B`, then send **確認，只建 Issue**. A reply such as `TEST-1` confirms the connection using a local test issue.
+5. In a new group message, select your Coffee Bean Factory bot from the **@** menu and send `demo: readme install`. Open the bot's reply thread. Mention the bot on each reply, choose `A` or `B`, then send **確認，只建 Issue**. A reply such as `TEST-1` confirms the connection using a local test issue.
 
 ## Configure the intake interview
 
-To let Coffee Bean ask about the specific task, sign in to your model provider in Pi on the listener host. Check that your Pi CLI supports `--no-tools` and `--no-mcp`. From the package directory, copy the [example settings](grill.example.json).
+To let Coffee Bean Factory ask about the specific task, sign in to your model provider in Pi on the listener host. Check that your Pi CLI supports `--no-tools` and `--no-mcp`. From the package directory, copy the [example settings](grill.example.json).
 
 ```sh
 cp -n lark/grill.example.json "$HOME/.config/coffee-bean/grill.json"
@@ -121,7 +121,7 @@ Each model call receives the task, this interview's earlier replies and decision
 
 ### Measure a live intake pilot
 
-Set `COFFEE_LARK_INTAKE_PILOT=1` in the listener environment before starting it. Once the listener is connected, start the cohort from the Coffee Bean package directory. Use the same group settings as the listener.
+Set `COFFEE_LARK_INTAKE_PILOT=1` in the listener environment before starting it. Once the listener is connected, start the cohort from the Coffee Bean Factory package directory. Use the same group settings as the listener.
 
 ```sh
 bun --env-file="$HOME/.config/coffee-bean/lark.env" src/lark/intake-pilot-main.ts activate
@@ -170,7 +170,7 @@ Install Poppler for PDF text extraction, for example with `brew install poppler`
    ```
 
 3. Restart the listener to load the settings. For a foreground listener, press Ctrl+C and rerun the `listen` command. For a macOS service, use the restart command below.
-4. From that requester's Lark account, mention Coffee Bean in a **new group message** with a real task. In its reply thread, mention the bot and describe the result you expect. Read the repo, task, and acceptance condition in the summary. Reply **確認，只建 Issue** to receive the GitHub link. Repeating the confirmation returns the same issue.
+4. From that requester's Lark account, mention Coffee Bean Factory in a **new group message** with a real task. In its reply thread, mention the bot and describe the result you expect. Read the repo, task, and acceptance condition in the summary. Reply **確認，只建 Issue** to receive the GitHub link. Repeating the confirmation returns the same issue.
 
 ## Take the issue to a reviewable PR
 
@@ -178,22 +178,22 @@ Lark supports managed delivery on Paseo. For an explicit runtime request, the co
 
 On the listener host, [install the delivery skills](../../../README.md#install-on-a-paseo-host), sign in to the model providers, and check that `paseo daemon status` reports a running daemon. The GitHub account needs permission to push a branch and open a PR. Set `COFFEE_DELIVERY_STATE` to a second full, private path in the settings file. If the repo takes feature PRs on a branch other than its default branch, set `COFFEE_GITHUB_BASE` to that branch, for example `integration`. Then restart the listener. A job keeps the base and baseline it started with.
 
-After the issue link and the bot's invitation appear, the original requester can mention Coffee Bean and send **開始實作**. Coffee Bean implements the task, tests it, and gets an independent review. Open the PR link it posts in that thread. If the run ends without a PR, the thread gets its reason once: **等待決定：** when a person owes a decision, or **已結束，未開 PR：** when the run finished.
+After the issue link and the bot's invitation appear, the original requester can mention Coffee Bean Factory and send **開始實作**. Coffee Bean Factory implements the task, tests it, and gets an independent review. Open the PR link it posts in that thread. If the run ends without a PR, the thread gets its reason once: **等待決定：** when a person owes a decision, or **已結束，未開 PR：** when the run finished.
 
-For an existing issue, mention Coffee Bean in a new group message and send **釐清 #123** or **開始實作 #123**. You can use the full GitHub issue URL in place of `#123`. Reply **確認需求** to save the brief for later, or reply **開始實作** after reviewing the latest brief to start the run. If the issue closes, kickoff stops. If the title or body changes, the bot asks you to check an updated brief.
+For an existing issue, mention Coffee Bean Factory in a new group message and send **釐清 #123** or **開始實作 #123**. You can use the full GitHub issue URL in place of `#123`. Reply **確認需求** to save the brief for later, or reply **開始實作** after reviewing the latest brief to start the run. If the issue closes, kickoff stops. If the title or body changes, the bot asks you to check an updated brief.
 
 A GitHub interview brief includes its proposed run length when you confirm it. With the interview disabled, you can end the acceptance text with `Run length: long` or `Run length: short`. For an unclassified brief, the coordinator checks the route at kickoff before detailed planning. By default, short runs use Sonnet 5.5 and long runs use Opus 5.5 as coordinator.
 
 ## Check progress and reports
 
-Mention Coffee Bean with any of these commands in the configured group.
+Mention Coffee Bean Factory with any of these commands in the configured group.
 
 | Command | Result |
 | --- | --- |
 | `進度` | Check the issue linked to the current thread. |
 | `進度 #123` | Check a tracked issue from any thread. You can also use the full GitHub issue URL. |
 | `工作清單` | View the queue, including issues awaiting clarification or kickoff and queued, running, or blocked work. |
-| `日報` or `週報` | View Coffee Bean activity for the last completed day or Monday–Sunday week, plus the current queue. |
+| `日報` or `週報` | View Coffee Bean Factory activity for the last completed day or Monday–Sunday week, plus the current queue. |
 
 To schedule reports, set `COFFEE_LARK_REPORTS=1` in the listener's settings and restart it. The bot posts daily at 09:00 and weekly on Mondays at 09:05 in Hong Kong time. On restart it catches up the latest missed report of each kind. Existing issues and jobs appear in the queue. Report totals start when the updated listener begins recording activity.
 

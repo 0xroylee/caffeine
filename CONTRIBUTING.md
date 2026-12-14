@@ -1,4 +1,4 @@
-# Contributing to Coffee Bean
+# Contributing to Coffee Bean Factory
 
 Agents working in this repo should start from [AGENTS.md](AGENTS.md). This page covers the maintainer tasks that don't belong in the user README.
 
