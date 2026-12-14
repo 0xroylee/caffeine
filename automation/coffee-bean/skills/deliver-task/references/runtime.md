@@ -18,9 +18,21 @@ bean runtime check --repo "$product_repo" --base "$baseline_sha" --task "$task_s
 
 If incompatible, report the requested operation and supported options. Leave the request and existing work intact. Never change the runtime, turn a delivery into a local job or skip review to bypass a refusal. A different choice requires a changed brief. A successful check establishes adapter support only. Still verify the host, provider, route and worker identity before sending work.
 
+## Paseo workflow
+
+For a new managed PR run, preserve the required-checks file and run directory in the handoff. Preview the [executable blueprint](../../intake-task/references/repo-config.md#executable-blueprint). Save the coordinator's ordered checkpoint IDs as a JSON array outside the product checkout. Initialize the run after planning. On resume use the existing state. Leave older handoffs without a workflow marker on their original path.
+
+```sh
+bean workflow paseo init --run "$run" --settings "$required_checks" --checkpoints "$ids"
+bean workflow paseo current --run "$run" --settings "$required_checks"
+bean workflow paseo advance --run "$run" --settings "$required_checks" --decision "$decision"
+```
+
+Read `current` before dispatch. Follow the stage's worker, prompt, pinned routes, reviewer count and parallel setting. Reconcile pending effects before retrying. Submit a decision containing the exact `stage` ID, `checkpoint` ID, `round` and `outcome` (pass, fail or missing). From build onward include the full frozen `tree`. Checks and QA need `receipts` covering the current stage. Review needs all receipts, the saved `reviewPlan` and the exact serialized report bundle as `review`. Always require independent correctness. Apply [review and recovery](review.md) when evidence is incomplete or a blocker repeats. Inspect `recovery.remaining` before fixing. Advance deliver only after verifying authorized publication on the final candidate. An active deliver stage cannot grant permission to publish.
+
 ## Local Herdr delivery
 
-Use this route for one independently testable local change. Keep the confirmed brief, scope, check IDs, budget and run directory. The current coordinator owns progression. Use the approved provider and model in the host's `workers.yaml`. Verify Herdr 0.9.0 with Pi 1.7.0 or 1.10.0, its Pi integration, two dedicated empty panes at the same clean checkout, and an allowlist containing `read` plus `edit` or `write`. Role route overrides are incompatible. Keep the normal planning, permissions, [review rules](review.md) and budget limits.
+Use this route for local changes with one or more independently testable checkpoints. Keep the confirmed brief, scope, check IDs, budget and run directory. The current coordinator owns progression. Use the approved provider and model in the host's `workers.yaml`. Verify Herdr 0.9.0 with Pi 1.7.0 or 1.10.0, its Pi integration, one implementer pane and one to three dedicated reviewer panes at the same clean checkout, and an allowlist containing `read` plus `edit` or `write`. Role route overrides are incompatible. Keep the normal planning, permissions, [review rules](review.md) and budget limits.
 
 Prepare a trusted JSON object outside the checkout mapping each required check ID to an argument array, for example `{"unit":["node","--test"]}`. Include all baseline and task checks. Use a new external run directory. Keep the original files private.
 
@@ -31,13 +43,13 @@ bean delivery start --repo "$product_repo" --run "$run" --brief "$brief" \
   --implementer-pane "$build_pane" --reviewer-pane "$review_pane" --json
 ```
 
-The controller verifies two Pi identities, accepts edits from the implementer, runs checks and dispatches the frozen diff to the read-only reviewer. One reviewer covers correctness and all required scopes. The plan records skipped advisory scopes. Include any required project instructions in the brief. Managed Pi sessions load no project context files or skills automatically.
+For multiple goals pass `--checkpoints FILE` with a JSON string array. Repeat `--reviewer-pane` for additional reviewers. The controller verifies distinct Pi identities, accepts edits from the implementer, runs checks and dispatches the frozen diff to the read-only reviewer. Group required scopes as needed. Assign advisory scopes to a separate available reviewer and record any skips. Sequential local review prioritizes required work. Include any required project instructions in the brief. Managed Pi sessions load no project context files or skills automatically.
 
-Use `bean delivery status --run "$run" --json` to inspect the recorded jobs and current tree. For pending work run `bean delivery resume --run "$run" --json`. After a settled incomplete review, resume requests a fresh report from the same reviewer for the same frozen tree and round. Preserve the prior attempt and check receipts. Keep the same host and worker state. Reconcile unknown outcomes without resending prompts or check commands. For confirmed blockers, diagnose and write the correction, then run `bean delivery correct --run "$run" --brief "$fix" --json` within the original budget. Prior evidence stays in each round folder. Stop at three rounds or earlier budget exhaustion. Report unresolved work and continue independent units. A local pass ends with the reviewed diff and evidence. Leave commit, push, Lark and PR actions out of this route.
+Use `bean delivery status --run "$run" --json` to inspect the recorded jobs and current tree. For pending work run `bean delivery resume --run "$run" --json`. After a settled incomplete review, resume requests a fresh report from the same reviewer for the same frozen tree and round. Preserve the prior attempt and check receipts. Keep the same host and worker state. Reconcile unknown outcomes without resending prompts or check commands. For confirmed blockers, diagnose and write the correction, then run `bean delivery correct --run "$run" --brief "$fix" --json` within the original budget. Prior evidence stays in each round folder. Investigate repeated failures and revise the approach within budget. Honor the pinned attempt allowance and the original unit limits. Report unresolved work and continue independent units. A local pass ends with the reviewed diff and evidence. Leave commit, push, Lark and PR actions out of this route.
 
 ## Resume
 
-Read the original run record first. Resume local Herdr runs with the command above. For Paseo, follow the saved handoff. Use `bean runtime check --pin "$routes_pin"` or the saved required-checks file. Compare the runtime on both pins when present. Older managed pins without the field use Paseo. Reconcile any mismatch with the recorded owner before continuing. Never apply new defaults to existing work.
+Read the original run record first. Resume local Herdr runs with the command above. For Paseo, follow the saved handoff and [managed workflow](#paseo-workflow). Use `bean runtime check --pin "$routes_pin"` or the saved required-checks file. Compare the runtime on both pins when present. Older managed pins without the field use Paseo. Reconcile any mismatch with the recorded owner before continuing. Never apply new defaults to existing work.
 
 ## Runtime operations
 

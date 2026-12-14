@@ -97,7 +97,7 @@ A **runtime** manages the sessions where agents work. Your own computer can be t
 | --- | --- | --- |
 | Agree on a change in chat | One signed-in assistant | [Try a brief](#3-try-a-brief-in-chat) |
 | Open a reviewed GitHub PR | Paseo, the agents for each role, and GitHub access | [Set up Paseo and deliver a first PR](docs/delivery-handbook.md#set-up-a-paseo-host) |
-| Keep a reviewed change in my checkout | A configured Paseo host or Herdr with two Pi sessions | [Ask for local delivery on Paseo](docs/delivery-handbook.md#try-a-small-issue) or [set up Herdr](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr) |
+| Keep a reviewed change in my checkout | A configured Paseo host or Herdr with an implementer and one to three Pi reviewers | [Ask for local delivery on Paseo](docs/delivery-handbook.md#try-a-small-issue) or [set up Herdr](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr) |
 | Start from a group conversation | Lark listener and Paseo for delivery | [Connect a Lark group](automation/coffee-bean/lark/README.md#install-the-listener) |
 
 Already have a configured host? Start a new request with `$intake-task` in Codex or `/intake-task` in Claude Code. Paste a GitHub issue URL and ask for a brief. The [first PR walkthrough](docs/delivery-handbook.md#try-a-small-issue) shows what to confirm.
@@ -172,6 +172,9 @@ Run the repository checks from the project you want to change.
 | --- | --- |
 | `bean where` | Path to the Coffee Bean Factory installation |
 | `bean update` | Updates a Git installation, rebuilds commands, and links new skills |
+| `bean blueprint preview --repo .` | Inspect the [executable workflow](docs/executable-blueprints.md) and check its configuration before starting a worker |
+| `bean workflow paseo` | Initialize, inspect or advance a managed Paseo workflow using verified evidence |
+| `bean delivery` | Start, inspect, resume or correct a [local Herdr delivery](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr) |
 | `bean board` | Terminal view of the workflow, active workers, and local jobs |
 | `bean board --run <run-directory> --snapshot` | Plain text progress, blockers, and decisions for one run |
 | `bean runtime check --repo .` | Whether the committed runtime supports managed delivery. This reads settings without contacting a daemon. |

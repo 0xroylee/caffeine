@@ -8,6 +8,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -15,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[4]
+multi = "--multi" in sys.argv
 box = Path(tempfile.mkdtemp(prefix="bw-", dir="/tmp")).resolve()
 repo = box / "checkout"
 home = box / "home"
@@ -65,7 +67,7 @@ class Handler(BaseHTTPRequestHandler):
             text = "".join(t.get("text", "") for t in text)
         current = messages[-1]["role"]
         ready = re.search(r"READY [a-z0-9:-]+", text)
-        success = re.search(r"STATUS: SUCCESS [a-z0-9:-]+", text)
+        success = re.search(r"STATUS: SUCCESS [A-Za-z0-9:-]+", text)
         decision = re.search(
             r"Review-assignment: .*?Reviewed-tree: [a-f0-9]+", text, re.S
         )
@@ -79,6 +81,8 @@ class Handler(BaseHTTPRequestHandler):
         retry = decision and "Recovered review" in text
         if ready:
             content = ready[0]
+        elif success and success[0].endswith(":plan"):
+            content = success[0]
         elif retry and current != "tool":
             log = json.loads(re.search(r"Required checks: (.*)", text)[1])[0]["log"]
             content = "check log"
@@ -101,14 +105,22 @@ class Handler(BaseHTTPRequestHandler):
                 content = success[0]
             else:
                 result = str(messages[-1]["content"])
-                if "+hello!" in result:
+                specialist = "Review-scopes: formatting" in text
+                if specialist or "Review-assignment: CP1 " in text and multi:
+                    verdict = "PASS"
+                elif "+hello!" in result:
                     verdict = "PASS"
                 elif "+hello" in result:
                     verdict = "NEEDS_CHANGES"
                 else:
                     verdict = "INSUFFICIENT_EVIDENCE"
                 content = decision[0] + "\nVERDICT: " + verdict
-                if verdict == "PASS" and not retry:
+                if (
+                    verdict == "PASS"
+                    and not retry
+                    and not specialist
+                    and "+hello!" in result
+                ):
                     content = content.replace(
                         "Review-attempt: ", "Review-attempt: stale-"
                     )
@@ -116,7 +128,14 @@ class Handler(BaseHTTPRequestHandler):
             if success:
                 data = {
                     "path": "hello.txt",
-                    "content": ("hello!" if "Correction: " in text else "hello") + "\n",
+                    "content": (
+                        "hello!"
+                        if "Correction: " in text
+                        else "hello?"
+                        if ":build:CP2:" in text
+                        else "hello"
+                    )
+                    + "\n",
                 }
                 name = "write"
             else:
@@ -127,6 +146,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = {"path": re.search(r"Diff: (.*)", text)[1]}
                 name = "read"
             content = name + " " + str(data) + (" retry" if retry else "")
+            if decision:
+                content += re.search(r"Review-scopes: (.*)", text)[1]
             stop = "tool_calls"
             delta["tool_calls"] = [
                 {
@@ -231,6 +252,21 @@ hr = None
 try:
     print("Fixture", box, flush=True)
     run("git", "init", "--quiet", "-b", "main", raw=True)
+    if multi:
+        factory = repo / ".coffee-bean"
+        factory.mkdir()
+        shutil.copyfile(
+            Path(__file__).with_name("qa-factory.yaml"), factory / "factory.yaml"
+        )
+        for role in ["coordinator-long", "build", "review", "plan"]:
+            path = factory / "workers" / role
+            path.mkdir(parents=True)
+            (path / "worker.md").write_text(
+                "---\n"
+                + ("workerRole: foreman\n" if role == "coordinator-long" else "")
+                + "---\n"
+            )
+        run("git", "add", ".coffee-bean", raw=True)
     run(
         "git",
         "-c",
@@ -254,7 +290,9 @@ try:
         hd("workspace", "create", "--cwd", repo, "--label", label)["result"][
             "root_pane"
         ]["pane_id"]
-        for label in ["build", "review"]
+        for label in (
+            ["build", "review", "formatting"] if multi else ["build", "review"]
+        )
     ]
     print("Panes", panes)
     settings()
@@ -308,6 +346,16 @@ try:
     ]
     assert "distinct" in delivery("start", *args[:-1], panes[0], rc=3)["error"]
     assert not evidence.exists()
+    if multi:
+        goals = box / "goals.json"
+        goals.write_text(
+            json.dumps(["Create hello.txt with hello", "Add an exclamation point"])
+        )
+        args.extend(["--checkpoints", goals, "--reviewer-pane", panes[2]])
+        preview = run(
+            "bean", "blueprint", "preview", "--repo", repo, "--task", task, "--json"
+        )
+        assert preview["stages"]["quality"]["action"] == "qa"
     delivery("start", *args, "--wait-ms", "0", rc=2)
     delivery("status", rc=2)
     settings(False)
@@ -359,6 +407,10 @@ try:
     folder = Path(incomplete["evidence"])
     prior = json.loads((folder / "review-plan.json").read_text())
     attempt = prior["assignments"][0]["attempt"]
+    if multi:
+        assert len(prior["assignments"]) == 2
+        other = prior["assignments"][1]["attempt"]
+        assert prior["checkpoint"] == "CP2"
     log_time = (folder / "check-0.log").stat().st_mtime_ns
     passed = delivery("resume")
     assert (
@@ -384,11 +436,35 @@ try:
         "passed"
         in run("bean", "board", "--run", evidence, "--snapshot", raw=True).lower()
     )
+    if multi:
+        flow = json.loads((evidence / "workflow.json").read_text())
+        assert flow["stage"] == "end" and flow["blueprint"] == preview
+        assert sum(e["stage"] == "quality" for e in flow["history"]) == 3
+        assert (
+            json.loads((folder / "review-plan.json").read_text())["assignments"][1][
+                "attempt"
+            ]
+            == other
+        )
+        assert "Greeting QA" in run(
+            "bean",
+            "board",
+            "--run",
+            evidence,
+            "--view",
+            "blueprint",
+            "--snapshot",
+            raw=True,
+        )
+        assert len(passed["reviewers"]) == 2
+        print(
+            "PASS custom QA, two checkpoints, parallel reviewers and independent evidence recovery"
+        )
     before = seen.copy()
     assert (
         delivery("resume") == passed
         and before == seen
-        and len(seen) == 13
+        and len(seen) == (25 if multi else 14)
         and all(x == 1 for x in seen.values())
     ), seen
     (repo / "hello.txt").write_text("stale")

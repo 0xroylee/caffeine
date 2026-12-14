@@ -58,16 +58,18 @@ export default function (pi: Pi) {
   let active: ReturnType<typeof createServer> | undefined;
   let managed: { role: string; run: string; tools: string[] } | undefined;
   let assignment = false;
+  let planning = false;
   pi.on("tool_call", ({ toolName, input }) => {
     if (!managed) return;
     const path = input.path ?? ".";
     const evidence =
       managed.role === "reviewer" &&
       toolName === "read" &&
-      /^round-[1-3]\/(candidate\.diff|check-[0-9]+\.log)$/.test(relative(managed.run,path)) &&
+      /^(?:CP[1-9]\d*\/)?round-[1-9]\d*(?:-attempt-[1-9]\d*)?\/(candidate\.diff|check-[0-9]+\.log)$/.test(relative(managed.run,path)) &&
       allowedPath(managed.run,path);
     if (
       !assignment ||
+      (planning && (toolName === "write" || toolName === "edit")) ||
       !managed.tools.includes(toolName) ||
       (!evidence && !allowedPath(process.cwd(), path))
     )
@@ -135,6 +137,7 @@ export default function (pi: Pi) {
           if (typeof request.text !== "string" || !request.text.trim())
             return reply({ refused: "Empty prompt." });
           assignment = !request.text.includes("\n\nDo not use tools. Reply only READY ");
+          planning = request.text.split("\n\n", 2)[1]?.startsWith("Plan the confirmed task without editing files.") === true;
           pi.sendUserMessage(request.text);
           reply({ submitted: true });
         } catch {

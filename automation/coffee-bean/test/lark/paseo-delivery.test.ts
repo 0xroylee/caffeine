@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { resolveRoutes } from "../../src/routes/resolve.ts";
 import { appendEvents } from "../../src/routes/pick.ts";
 import { createPaseoDelivery } from "../../src/lark/paseo-delivery.ts";
+import { validatePaseoPublication } from "../../src/workflow/paseo.ts";
 
 test("rejects untrusted issue URLs before accessing the host", async () => {
   const d = createPaseoDelivery({ repo: "owner/repo", stateDir: tmpdir() });
@@ -67,11 +68,15 @@ test("checkpoint delivery verifies each required reviewer and ignores missing ad
   await exerciseHandoff({ resumeLegacy: false });
 });
 
+test("managed handoff without configured scopes requests checkpoint reviews", { timeout: 30000 }, async () => {
+  await exerciseHandoff({ resumeLegacy: false, managed: true });
+});
+
 test("preflight and delivery resume once without leaking Lark secrets", { timeout: 30000 }, async () => {
   await exerciseHandoff({ resumeLegacy: true });
 });
 
-async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
+async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy: boolean; managed?: boolean }) {
   const { createHash } = await import("node:crypto");
   const dir = mkdtempSync(join(tmpdir(), "delivery-integration-")),
     home = join(dir, "home"),
@@ -91,7 +96,7 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
   const attempt = "11111111-1111-4111-8111-111111111111",
     runId = "agent-1",
     token = "COORD1-" + attempt,
-    accepted = resumeLegacy ? "accept" : 'accept\nReview scopes: [{"id":"style","when":"always","mode":"advisory","focus":"style"}]',
+    accepted = resumeLegacy || managed ? "accept" : 'accept\nReview scopes: [{"id":"style","when":"always","mode":"advisory","focus":"style"}]',
     revision = createHash("sha256").update(
       JSON.stringify(["root", "request", accepted]),
     ).digest("hex");
@@ -182,6 +187,7 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
       routes.review.candidates = [primary,backup].map(route=>({route,billing:"subscription"}));
       const pin = join(checkout, "..", "routes.json");
       writeFileSync(pin, JSON.stringify({routes}));
+      if (managed) writeFileSync(join(checkout, "..", "paseo-workflow.json"), JSON.stringify({version: 1, run: join(home, ".local", "state", "paseo-plan-build-review", "coffee-bean-owner-repo-9-11111111")}));
       assert.deepEqual(await d.advance(job), { state: "running", runId });
       const assignment = readFileSync(join(home, "sent"), "utf8");
       const idle = join(dir, "state", "owner", "repo", "9", "idle-since");
@@ -194,6 +200,11 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
       assert.ok(assignment.includes("/skills/deliver-task/SKILL.md"));
       assert.match(assignment, /--review-plan/);
       const jobDir = join(checkout, "..");
+      if (managed) {
+        assert.match(assignment, /managed workflow/);
+        assert.deepEqual(JSON.parse(readFileSync(join(jobDir, "settings.json"), "utf8")).review_scopes, []);
+        return;
+      }
       assert.equal(
         JSON.parse(readFileSync(join(jobDir, "settings.json"), "utf8")).review_scopes[0].mode,
         "advisory",
@@ -483,6 +494,12 @@ test("new job provisions one checkout, workspace and coordinator and resumes it"
       ),
     );
     assert.equal(pin.runtime, "paseo");
+    assert.deepEqual(pin.review_scopes, [], "new unscoped runs use managed checkpoint reviews");
+    const jobDir = join(checkout, "..");
+    const marker = JSON.parse(readFileSync(join(jobDir, "paseo-workflow.json"), "utf8"));
+    assert.equal(marker.version, 1);
+    assert.match(marker.run, /coffee-bean-owner-repo-7-/);
+    assert.throws(() => validatePaseoPublication(join(jobDir, "required-checks.json"), "a".repeat(40)));
     const routeFile = join(checkout, "..", "routes.json");
     const saved = JSON.parse(readFileSync(routeFile, "utf8"));
     assert.equal(saved.runtime, "paseo");

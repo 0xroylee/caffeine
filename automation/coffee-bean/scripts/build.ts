@@ -8,6 +8,8 @@ const entries = [
   ["src/lark/cli-main.ts", "lark/cli.mjs"],
   ["src/lark/board-main.ts", "lark/board.mjs"],
   ["src/lark/checkpoint-main.ts", "lark/checkpoint.mjs"],
+  ["src/workflow/blueprint-main.ts", "workflow/blueprint.mjs"],
+  ["src/workflow/paseo-main.ts", "workflow/paseo.mjs"],
   ["src/workers/job-main.ts", "workers/job.mjs"],
   ["src/workers/delivery-main.ts", "workers/delivery.mjs"],
   ["src/workers/runtime-main.ts", "workers/runtime.mjs"],

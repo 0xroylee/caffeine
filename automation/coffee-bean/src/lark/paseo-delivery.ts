@@ -12,6 +12,8 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
+  writeFileSync,
   realpathSync,
   statSync,
   unlinkSync,
@@ -20,6 +22,7 @@ import { runsRoot, runDirName } from "./run-paths.ts";
 export { runDirName } from "./run-paths.ts";
 import { join, resolve } from "node:path";
 import { checkAcceptance } from "../intake-task/open-reviewed-pr.ts";
+import { managedMarker, validatePaseoPublication } from "../workflow/paseo.ts";
 import { assignmentMessage } from "../intake-task/initial-delivery.ts";
 
 const root = packageRoot(import.meta.url);
@@ -342,6 +345,10 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
         const routesFile = join(dir, "routes.json");
         const settingsFile = join(dir, "settings.json");
         const requiredFile = join(dir, "required-checks.json");
+        const markerFile = join(dir, managedMarker);
+        const newManagedRun = !existsSync(settingsFile) && !existsSync(requiredFile) &&
+          !existsSync(claimFile) && !existsSync(join(dir, "assignment.md"));
+        if (newManagedRun) yield* once(markerFile, JSON.stringify({ version: 1 }) + "\n");
         let settings;
         if (existsSync(settingsFile)) settings = parse(settingsFile);
         else if (existsSync(requiredFile)) settings = parse(requiredFile);
@@ -374,7 +381,9 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             JSON.stringify(required.review_scopes) !== JSON.stringify(settings.review_scopes) ||
             required.settings_tree !== settings.settings_tree ||
             JSON.stringify(required.required_checks) !== JSON.stringify(settings.required_checks) ||
-            (required.config_blob !== undefined && required.config_blob !== settings.config_blob)
+            (required.config_blob !== undefined && required.config_blob !== settings.config_blob) ||
+            (existsSync(markerFile) && (JSON.stringify(required.blueprint) !== JSON.stringify(settings.blueprint) ||
+              JSON.stringify(required.workflow_policy) !== JSON.stringify(settings.workflow_policy)))
           ) {
             return { state: "blocked", reason: "Pinned project checks differ from the baseline configuration." };
           }
@@ -544,6 +553,17 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
         const dispatch = () => json("node", args);
         let handoff = yield* dispatch();
         const runId = handoff.runId;
+        if (existsSync(markerFile)) {
+          const run = join(runsRoot(), runDirName(repo, number, parse(claimFile).attempt));
+          const marker = parse(markerFile);
+          if (marker.version !== 1 || (marker.run !== undefined && marker.run !== run))
+            return { state: "blocked", reason: "Managed workflow run identity differs from the handoff." };
+          if (!marker.run) {
+            const temp = markerFile + "." + process.pid + ".tmp";
+            writeFileSync(temp, JSON.stringify({ version: 1, run }) + "\n", { mode: 0o600 });
+            renameSync(temp, markerFile);
+          }
+        }
         if (typeof runId !== "string" || !runId || !handoff.token)
           throw new Error("Missing handoff identity");
         if (handoff.delivery !== "received") {
@@ -572,7 +592,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             ? "Confirmed run length: " + runLength + "."
             : "Classify the confirmed brief at kickoff. If long, apply the in-session model " +
               "change before detailed planning.";
-          const scoped = settings.review_scopes !== undefined;
+          const scoped = existsSync(markerFile) || settings.review_scopes !== undefined;
           const packet = [
             "Read ",
             skill,
@@ -623,6 +643,16 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             scoped ? " as JSON with prUrl, sha, tree and implementerRunId once published."
               : " as JSON with prUrl, sha, tree, reviewerRunId and implementerRunId once published.",
             " Do not report ready without all required evidence.\n",
+            existsSync(markerFile)
+              ? "This is a managed workflow: use bean workflow paseo init --run " + parse(markerFile).run +
+                " --settings " + requiredFile + " --checkpoints FILE with a JSON array of actual checkpoint IDs after planning. " +
+                "Before each action use bean workflow paseo current --run " + parse(markerFile).run + " --settings " + requiredFile +
+                "; dispatch the displayed stage worker and follow its prompt. Honor maxReviewers and parallel. Stop before a fix when recovery.remaining is zero. Investigate and replan when recovery.investigate is true. After each action use bean workflow paseo advance with the same --run and --settings plus --decision FILE. " +
+                "The decision JSON contains stage, checkpoint, round, outcome and, from build onward, tree. " +
+                "For checks and qa include receipts; for review include receipts, reviewPlan and the exact review string. " +
+                "Use actual pinned-baseline check receipts and the saved checkpoint review plan and reports. " +
+                "Only publish at the final deliver stage, then advance deliver on the published tree.\n"
+              : "",
           ].join("");
           const packetFile = join(dir, "assignment.md");
           if (!existsSync(packetFile)) {
@@ -734,9 +764,18 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             return { state: "blocked", reason: "Unreadable review plan.", runId };
           }
         }
+        if (existsSync(markerFile) && !reviewPlan) {
+          return { state: "blocked", reason: "Managed workflow requires a checkpoint review plan.", runId };
+        }
         const release = parse(releaseFile),
           review = readFileSync(join(dir, "review.txt"), "utf8"),
           receipts = parse(join(dir, "receipts.json"));
+        let authorRole = "build";
+        try {
+          authorRole = validatePaseoPublication(requiredFile, release.tree, {reviewPlan, review, receipts}) ?? "build";
+        } catch (error) {
+          return { state: "blocked", reason: (error as Error).message, runId };
+        }
         if (
           checkAcceptance({
             tree: release.tree,
@@ -790,7 +829,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           ),
           [
             release.implementerRunId,
-            "build",
+            authorRole,
             /(?:^|[\s/_-])(?:build(?:er)?|implement(?:er)?|fix(?:er)?)(?:[\s/_-]|$)/i,
           ],
         ]) {
@@ -806,7 +845,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             : undefined;
           const applicable = verification ? verification.route
             : pinnedRole && routeEvents
-              ? selection(pinnedRole, role as "build" | "review", routeEvents)?.route
+              ? selection(pinnedRole, role as "build" | "build-mechanical" | "review", routeEvents)?.route
               : pinnedRole?.route;
           if (
             actualId !== id ||

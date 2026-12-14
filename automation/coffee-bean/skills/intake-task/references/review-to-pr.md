@@ -2,6 +2,8 @@
 
 Use this route for confirmed GitHub implementation-to-PR work. The active Paseo coordinator drives the loop. Pass the absolute path to this guide and its generated `scripts/open-reviewed-pr.mjs` helper in the handoff.
 
+Use the [Paseo workflow commands](../../deliver-task/references/runtime.md#paseo-workflow) for new managed runs. Keep the settings pin and workflow marker together. The final delivery stage, check receipts, reviewed tree and publication permissions must agree. Older runs retain their original evidence path.
+
 ## Carry the run through review
 
 At intake, confirm implementation, the checks, commit, push to the unit branch, and opening the PR in the target repo. Reuse explicit authorization for this scope. Record the base repo and branch, head repo and a fresh branch owned by this run. Keep one coordinator and reuse the existing run record after interruption.

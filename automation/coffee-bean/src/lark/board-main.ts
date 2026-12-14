@@ -63,8 +63,10 @@ function run() {
       ? readBoard(scope, root, process.env.COFFEE_DELIVERY_STATE, undefined, showHerdr)
       : emptyBoard();
     if (values.run) view.localRun = true;
-    if (pages[page] === "Checkpoints" || (printSnapshot && !selectedPage))
+    if (values.run || ["Checkpoints","Blueprint","Workers"].includes(pages[page]!) || (printSnapshot && !selectedPage))
       loadProgress(view, values.run, process.env.COFFEE_DELIVERY_STATE);
+    if (view.progressNotice && (values.run || pages[page] === "Blueprint")) view.notices.push(view.progressNotice);
+    if (view.workflow && blueprintPath) view.notices.push("Showing the pinned run. The display-only blueprint applies to standalone previews.");
     if (!scope && !values.run)
       view.notices.push("Blueprint only. Supply a group scope to see its threads.");
     if (root && !view.selected) throw new Error("Unknown thread in this group: " + root);
@@ -72,7 +74,9 @@ function run() {
     if (pages[page] === "Workers" || (printSnapshot && !selectedPage)) {
       try {
         const { jobs, notices } = readJobs(jobStatePath());
-        view.localJobs = jobs;
+        view.localJobs = values.run && view.workflow
+          ? jobs.filter(job => job.delivery && job.delivery.id === view.progress?.data.coordinatorId)
+          : jobs;
         view.notices.push(...notices);
       } catch {
         view.localJobs = [];
@@ -84,7 +88,7 @@ function run() {
   let view = load();
   root = view.selected?.root;
   let policy = readBoardPolicy();
-  let blueprint = readBlueprint(blueprintPath);
+  let blueprint = readBlueprint(view.workflow ? undefined : blueprintPath);
   if (printSnapshot) {
     console.log(snapshot(view, policy, Boolean(values.thread), blueprint, selectedPage));
     return;
@@ -112,7 +116,7 @@ function run() {
       view = load();
       policy = readBoardPolicy();
       root = view.selected?.root;
-      blueprint = readBlueprint(blueprintPath);
+      blueprint = readBlueprint(view.workflow ? undefined : blueprintPath);
       error = "";
     } catch (cause) {
       error = "Refresh failed · " + String(cause);

@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { Data, Effect } from "effect";
 import { runMain } from "../shared/cli.ts";
 import { checkAcceptance, openReviewedPrEffect } from "./open-reviewed-pr.ts";
+import { validatePaseoPublication } from "../workflow/paseo.ts";
 
 export { checkAcceptance, openReviewedPr } from "./open-reviewed-pr.ts";
 function readGateFile(file: string | undefined, format?: "json"): any {
@@ -66,6 +67,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
       const url = yield* openReviewedPrEffect({
         ...inputs,
         reviewBytes,
+        validateEvidence: () => validatePaseoPublication(strings["required-checks"], strings.tree, inputs),
         repo: strings.repo!,
         base: strings.base!,
         head: strings.head!,

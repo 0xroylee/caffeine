@@ -8,6 +8,35 @@
   ],
   "properties": {
     "runtime": { "enum": ["paseo", "herdr", "orca"] },
+    "workflowPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "review": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "parallel": { "type": "boolean" },
+            "maxReviewers": { "type": "integer", "minimum": 1, "maximum": 3 }
+          }
+        },
+        "recovery": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 1000 },
+            "reviewRoundsBeforeInvestigation": { "type": "integer", "minimum": 1, "maximum": 100 },
+            "repeatedFailure": { "enum": ["replan"] }
+          }
+        },
+        "checkpoints": {
+          "type": "object", "additionalProperties": false,
+          "properties": { "strategy": { "enum": ["adaptive", "explicit"] } }
+        },
+        "delivery": {
+          "type": "object", "additionalProperties": false,
+          "properties": { "target": { "enum": ["local", "pr"] } }
+        }
+      }
+    },
     "reviewScopes": {
       "type": "array",
       "uniqueItems": true,
