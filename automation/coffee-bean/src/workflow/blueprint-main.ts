@@ -39,6 +39,12 @@ try {
     );
   else {
     process.stdout.write(`Blueprint ${blueprint.digest} (start: ${blueprint.start})\n`);
+    if (pin.workflow_policy?.acceptance)
+      process.stdout.write("Acceptance " + JSON.stringify(pin.workflow_policy.acceptance) + "\n");
+    if (pin.workflow_policy?.recovery?.maxReviewRounds !== undefined)
+      process.stdout.write(
+        "Review round limit per checkpoint " + pin.workflow_policy.recovery.maxReviewRounds + "\n",
+      );
     if (pin.adaptive)
       process.stdout.write(
         "Routing " + pin.adaptive.complexity + " · " + pin.adaptive.decisions.join(", ") + "\n",

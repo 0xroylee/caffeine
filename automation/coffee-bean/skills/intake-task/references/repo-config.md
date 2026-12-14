@@ -69,7 +69,27 @@ Compatibility with Warp's product is untested. Warp's published examples use `sc
 
 Use `bean blueprint preview --repo "$product_repo" --base "$baseline_sha" --task "$task_settings" --json` to validate the committed graph before launching workers. A root `blueprint` supports flat Open Factory stages with a declared worker, prompt, outgoing edges and `x-coffee-bean.action`. The supported sequence is optional plan, build, checks, optional QA stages, independent review and delivery. Send failures to fix and recheck. Use `x-coffee-bean.check` on a QA stage to name a trusted required check. Unknown actions and bypasses fail validation. Keep the display-only board YAML separate.
 
-Put optional `workflowPolicy` under factory `x-coffee-bean` or at task top level. Task fields override individual repository fields. Supported sections are `checkpoints.strategy` (adaptive or explicit), `review.parallel`, `review.maxReviewers` (1–3), `recovery.maxAttempts`, `recovery.reviewRoundsBeforeInvestigation`, `recovery.repeatedFailure` (replan), and `delivery.target` (local or pr). The saved graph and policy govern execution under the confirmed permissions. Follow [runtime operations](../../deliver-task/references/runtime.md) for the selected route.
+Put optional `workflowPolicy` under factory `x-coffee-bean` or at task top level. Task fields override individual repository fields. Supported sections are `checkpoints.strategy` (adaptive or explicit), `review.parallel`, `review.maxReviewers` (1–3), `recovery.maxAttempts`, `recovery.maxReviewRounds` (1–1000), `recovery.reviewRoundsBeforeInvestigation`, `recovery.repeatedFailure` (replan), and `delivery.target` (local or pr). The saved graph and policy govern execution under the confirmed permissions. Follow [runtime operations](../../deliver-task/references/runtime.md) for the selected route.
+
+## Acceptance boundaries
+
+An optional `workflowPolicy.acceptance` supplies shared criteria for every checkpoint. Give `supported` and `invariants` nonempty lists of distinct nonblank strings. The optional `excluded` list may be empty. A task supplying this object replaces the repository object as a whole. Keep all mandatory project rules and required checks. A task cannot waive correctness by changing these criteria.
+
+```json
+{
+  "requiredChecks": ["inventory"],
+  "workflowPolicy": {
+    "acceptance": {
+      "supported": ["Local CSV files with up to 100 rows"],
+      "invariants": ["A rejected file leaves every saved count unchanged"],
+      "excluded": ["Simultaneous imports from different machines"]
+    },
+    "recovery": {"maxAttempts": 5, "maxReviewRounds": 2}
+  }
+}
+```
+
+Preview the settings before launch. Each completed review across all scopes consumes one round. Missing evidence and adjudication on the same candidate stay in that round. Failed checks consume attempts but no review round. Either cap can prevent another fix. Omit the review limit to retain the original time and token budgets without a separate round cap.
 
 ## Adaptive model routing
 

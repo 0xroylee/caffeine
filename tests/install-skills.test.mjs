@@ -77,6 +77,16 @@ test('both hosts expose deliver-task and resolve old handoffs to the same workfl
       const comparison = text.match(/`(deliver-task\/references\/compare-runs.md)`/);
       assert.ok(comparison && existsSync(join(skills, comparison[1])), 'installed comparison guide');
     }
+    for (const entry of [old, current]) {
+      const guide = join(entry, 'references/acceptance.md');
+      assert.equal(realpathSync(guide), realpathSync(join(current, 'references/acceptance.md')));
+      for (const stage of ['plan', 'implement', 'review']) {
+        const source = readFileSync(join(entry, 'references', stage + '.md'), 'utf8');
+        const reference = source.match(/\]\((acceptance\.md)(?:#[^)]+)?\)/);
+        assert.ok(reference, stage + ' must link to the shared acceptance guide');
+        assert.equal(realpathSync(join(entry, 'references', reference[1])), realpathSync(guide));
+      }
+    }
     for (const file of ['references/kickoff.md', 'references/review.md', 'scripts/review-context.mjs']) {
       assert.equal(realpathSync(join(old, file)), realpathSync(join(current, file)));
     }

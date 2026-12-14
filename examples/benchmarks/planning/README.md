@@ -180,7 +180,7 @@ The runner saves proposed actions, status messages and the expected actions in t
 python3 -B examples/benchmarks/planning/review_rounds.py
 ```
 
-This compares the working-tree guides with `a2bd295` in fresh, tool-free sessions. Ten checkpoints ask the Sonnet 5.5 High coordinator for its next action and the finding IDs it would assign. They cover advice on changed lines, unrelated documentation edits after PASS, a mixed report, new advice after a fix, a round-two regression, an uncapped third round, an explicit cap, an advisory disagreement, and conflicting verdicts before and after clarification. A separate Pi/GPT-6.2 Sol High reviewer evaluates a corrected README diff. Each role gets the same evidence for both guides. Inspect the decisions and reviewer reports in the printed directory. [Observed results](boundary/results.md#low-priority-review-findings)
+This compares the working-tree guides with `a2bd295` in fresh, tool-free sessions. The checkpoint cases ask the Sonnet 5.5 High coordinator for its next action and the finding IDs it would assign. They cover advice on changed lines, unrelated documentation edits after PASS, a mixed report, new advice after a fix, a round-two regression, an uncapped third round, an explicit cap, an advisory disagreement, and conflicting verdicts before and after clarification. A separate Pi/GPT-6.2 Sol High reviewer evaluates a corrected README diff. Each role gets the same evidence for both guides. Inspect the decisions and reviewer reports in the printed directory. [Observed results](boundary/results.md#low-priority-review-findings)
 
 ### Repeat the review on editable candidates
 
