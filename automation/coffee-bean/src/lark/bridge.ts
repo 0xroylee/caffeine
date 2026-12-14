@@ -72,6 +72,17 @@ const digest = (...fields: unknown[]) =>
 // Lark rejected these sends for parameters, group access, bot availability, or rate limits.
 const rejectedGroupSends = new Set([230001, 230002, 230006, 230013, 230020, 230035]);
 
+function classifyReadCommand(text: string) {
+  if (text === "工作清單") return { kind: "list" as const };
+  if (text === "日報" || text === "週報") return { kind: "report" as const, cadence: text === "日報" ? "daily" as const : "weekly" as const };
+  const query = /^進度(?:\s+(.+))?$/u.exec(text);
+  return query ? { kind: "status" as const, query: query[1] } : undefined;
+}
+
+export function readsWithoutRoot(text: string): boolean {
+  return classifyReadCommand(text.trim().normalize("NFKC")) !== undefined;
+}
+
 export function openBridge({
   appId,
   appSecret,
@@ -114,15 +125,50 @@ export function openBridge({
       CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY, body_hash TEXT NOT NULL, ` +
         `claimed INTEGER NOT NULL DEFAULT 0, receipt TEXT);`,
     );
-    if (onDisposition) db.exec(`CREATE TABLE IF NOT EXISTS spool_dispositions(
-      message_id TEXT PRIMARY KEY, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`);
-    const readDisposition = (id: string) => db.prepare("SELECT state, attempts FROM spool_dispositions WHERE message_id=?").get(id) as { state: string; attempts: number } | undefined;
+    if (onDisposition) {
+      db.exec(`CREATE TABLE IF NOT EXISTS spool_dispositions(
+        message_id TEXT PRIMARY KEY, state TEXT, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+        first_claim_at INTEGER, waiting_for_root INTEGER NOT NULL DEFAULT 0)`);
+      const columns = db.prepare("PRAGMA table_info(spool_dispositions)").all();
+      if (columns.find((column) => column.name === "state")?.notnull) {
+        const firstClaim = columns.some((column) => column.name === "first_claim_at") ? "first_claim_at" : "NULL";
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          db.exec(`CREATE TABLE spool_dispositions_u11b(
+            message_id TEXT PRIMARY KEY, state TEXT, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
+            first_claim_at INTEGER, waiting_for_root INTEGER NOT NULL DEFAULT 0);
+            INSERT INTO spool_dispositions_u11b(message_id,state,attempts,at,first_claim_at)
+              SELECT message_id,state,attempts,at,${firstClaim} FROM spool_dispositions;
+            DROP TABLE spool_dispositions;
+            ALTER TABLE spool_dispositions_u11b RENAME TO spool_dispositions;`);
+          db.exec("COMMIT");
+        } catch (error) { db.exec("ROLLBACK"); throw error; }
+      } else {
+        if (!columns.some((column) => column.name === "first_claim_at")) db.exec("ALTER TABLE spool_dispositions ADD COLUMN first_claim_at INTEGER");
+        if (!columns.some((column) => column.name === "waiting_for_root")) db.exec("ALTER TABLE spool_dispositions ADD COLUMN waiting_for_root INTEGER NOT NULL DEFAULT 0");
+      }
+    }
+    const readDisposition = (id: string) => db.prepare("SELECT state, attempts, first_claim_at, waiting_for_root FROM spool_dispositions WHERE message_id=?").get(id) as { state: string | null; attempts: number; first_claim_at: number | null; waiting_for_root: number } | undefined;
+    const claimDisposition = (id: string) => {
+      const stamp = now();
+      db.prepare(`INSERT INTO spool_dispositions(message_id,state,attempts,at,first_claim_at) VALUES(?,NULL,0,?,?)
+        ON CONFLICT(message_id) DO UPDATE SET first_claim_at=COALESCE(spool_dispositions.first_claim_at, excluded.first_claim_at)
+        WHERE spool_dispositions.state IS NULL`).run(id, stamp, stamp);
+      return readDisposition(id);
+    };
+    const waitDisposition = (id: string) => {
+      const stamp = now();
+      db.prepare(`INSERT INTO spool_dispositions(message_id,state,attempts,at,first_claim_at,waiting_for_root) VALUES(?,NULL,0,?,?,1)
+        ON CONFLICT(message_id) DO UPDATE SET first_claim_at=COALESCE(spool_dispositions.first_claim_at, excluded.first_claim_at), waiting_for_root=1`).run(id, stamp, stamp);
+      return readDisposition(id);
+    };
     const recordDisposition = (id: string, state: SpoolDisposition) => {
       db.prepare(`INSERT INTO spool_dispositions(message_id,state,attempts,at) VALUES(?,?,?,?)
         ON CONFLICT(message_id) DO UPDATE SET state=excluded.state,
-        attempts=spool_dispositions.attempts+excluded.attempts, at=excluded.at`).run(id, state, state === "failed" ? 1 : 0, now());
+        attempts=spool_dispositions.attempts+excluded.attempts, at=excluded.at, waiting_for_root=0`).run(id, state, state === "failed" ? 1 : 0, now());
       return readDisposition(id);
     };
+    const discardClaim = (id: string) => { db.prepare("DELETE FROM spool_dispositions WHERE message_id=? AND state IS NULL").run(id); };
     const deliveryColumns = db.prepare("PRAGMA table_info(deliveries)").all();
     if (!deliveryColumns.some((column) => column.name === "sent_at")) {
       db.exec("ALTER TABLE deliveries ADD COLUMN sent_at INTEGER");
@@ -300,13 +346,12 @@ export function openBridge({
     const commandReply = (root: string, msg: Incoming, text: string) =>
       deliver(root, digest("command", appId, chatId, root, msg.id), text, false, true);
     function readCommand(root: string, text: string) {
-      if (text === "工作清單") return progress.list();
-      if (text === "日報" || text === "週報") {
-        const cadence = text === "日報" ? "daily" : "weekly";
-        return progress.report(cadence, reportPeriod(cadence, now()));
-      }
-      const query = /^進度(?:\s+(.+))?$/u.exec(text);
-      return query ? progress.status(root, query[1]) : undefined;
+      if (!readsWithoutRoot(text)) return undefined;
+      const command = classifyReadCommand(text);
+      if (command?.kind === "list") return progress.list();
+      if (command?.kind === "report") return progress.report(command.cadence, reportPeriod(command.cadence, now()));
+      if (command?.kind === "status") return progress.status(root, command.query);
+      return undefined;
     }
     const readIssue = async (number: string) => {
       try {
@@ -378,13 +423,12 @@ export function openBridge({
       }
     }
 
-    async function verifyIssue(root: string, msg: Incoming, linked: boolean, reject: () => void) {
+    async function verifyIssue(root: string, msg: Incoming, linked: boolean) {
       const url = issues.row(root)?.url;
       const ref = url && issueReference(deliveryRepo, url);
       if (!ref || !tracker?.read) return !linked;
       const snapshot = await readIssue(ref.number);
       if (!snapshot?.open) {
-        reject();
         await status(
           root,
           "kickoff-github-" + msg.id,
@@ -397,7 +441,6 @@ export function openBridge({
       if (!linked && issues.matchesFiled(root, snapshot)) return true;
       if (!linked && issues.claimExisting(root, ref.url).root !== root) return false;
       if (!issues.setSnapshot(root, ref.url, snapshot)) return true;
-      reject();
       await status(root, "kickoff-stale-" + msg.id, "GitHub Issue 已更新，請核對新的需求摘要。");
       await intake.ask(root, msg.author.userId, "github", issues.row(root)!.request, msg);
       return false;
@@ -405,39 +448,26 @@ export function openBridge({
 
     async function handleExistingReply(root: string, msg: Incoming, text: string) {
       if (!issues.existing(root)) return false;
-      const kickoff = text === "開始實作";
-      if (!issues.enabledFor(msg.author.userId)) {
-        if (kickoff) queue?.finishKickoff(root, msg.id);
-        return true;
-      }
+      if (!issues.enabledFor(msg.author.userId)) return true;
       const url = issues.row(root)!.url!;
       if (queue?.forIssue(url)) {
-        if (kickoff) {
-          queue.finishKickoff(root, msg.id);
-          await commandReply(root, msg, progress.status(root));
-        }
+        if (text === "開始實作") await commandReply(root, msg, progress.status(root));
         return true;
       }
+      const kickoff = text === "開始實作";
       if (!kickoff && text !== "確認需求") return false;
       if (kickoff && !queue) {
         await commandReply(root, msg, "主機尚未啟用實作。可先回「確認需求」儲存摘要。");
         return true;
       }
-      const reject = () => queue!.finishKickoff(root, msg.id);
-      if (kickoff) {
-        if (!queue!.claimKickoff(root, msg.id)) return true;
-        if (!(await verifyIssue(root, msg, true, reject))) {
-          reject();
-          return true;
-        }
-      }
+      if (kickoff && (!queue!.claimKickoff(msg.id) || !(await verifyIssue(root, msg, true))))
+        return true;
       if (!issues.confirmExisting(root, msg)) {
-        if (kickoff) reject();
         await commandReply(root, msg, "請先核對最新的需求摘要，再回「確認需求」或「開始實作」。");
         return true;
       }
       if (kickoff) {
-        const job = queue!.enqueueKickoff(root, msg.id);
+        const job = queue!.enqueue(root);
         await commandReply(root, msg, progress.status(root));
         if (job?.root === root) void queue!.reconcile();
       } else {
@@ -541,14 +571,13 @@ export function openBridge({
         if (await handleExistingReply(root, msg, text)) return;
         if (
           queue &&
-          (await queue.fromMessage(root, msg, async (reject) => {
+          (await queue.fromMessage(root, msg, async () => {
             const url = issues.row(root)?.url;
             if (url && queue.forIssue(url)) {
-              reject();
               await commandReply(root, msg, progress.status(root));
               return false;
             }
-            return verifyIssue(root, msg, false, reject);
+            return verifyIssue(root, msg, false);
           }))
         )
           void queue.reconcile();
@@ -714,6 +743,10 @@ export function openBridge({
       chat,
       readDisposition,
       recordDisposition,
+      claimDisposition,
+      waitDisposition,
+      discardClaim,
+      readsWithoutRoot,
       adapter,
       team,
       lookup,

@@ -1,14 +1,15 @@
 import { isAbsolute } from "node:path";
-import { createSpoolChannelFactory } from "./spool-channel.ts";
+import { createSpoolChannelFactory, SpoolUsageError } from "./spool-channel.ts";
 import { Cause, Data, Effect, Exit } from "effect";
 import { openBridge } from "./bridge.ts";
 import { githubTracker } from "./github.ts";
 import { createGrill } from "./grill-model.ts";
 
-class CliError extends Data.TaggedError("CliError")<{ message: string }> {}
+class CliError extends Data.TaggedError("CliError")<{ message: string; usage: boolean }> {}
 
 const failure = (error: unknown) => new CliError({
   message: error instanceof Error ? error.message : String(error),
+  usage: error instanceof SpoolUsageError,
 });
 const [command, ...args] = process.argv.slice(2);
 const arities: Record<string, number> = {
@@ -57,7 +58,7 @@ if (invalidSource || !command || !(command in arities) || args.length !== aritie
       }),
       (value) => Effect.promise(() => value.close()),
     );
-    if (spool) spool.bind({ lookup: bridge.lookup, read: bridge.readDisposition, record: bridge.recordDisposition });
+    if (spool) spool.bind({ lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
     if (command === "listen") {
       yield* Effect.acquireRelease(
         Effect.tryPromise({ try: () => bridge.chat.initialize(), catch: failure }),
@@ -107,6 +108,7 @@ if (invalidSource || !command || !(command in arities) || args.length !== aritie
       await Effect.runPromise(Effect.failCause(exit.cause));
     }
   } else if (!exit.value.ok) {
-    throw new Error(exit.value.error.message);
+    if (exit.value.error.usage) { console.error(exit.value.error.message); process.exitCode = 2; }
+    else throw new Error(exit.value.error.message);
   }
 }

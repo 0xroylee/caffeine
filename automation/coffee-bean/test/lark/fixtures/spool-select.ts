@@ -25,15 +25,19 @@ process.env.LARK_APP_ID = "cli_fixture";
 process.env.LARK_APP_SECRET = "fixture";
 process.env.COFFEE_LARK_CHAT_ID = "oc_fixture";
 process.env.COFFEE_LARK_STATE = dir;
-if (mode === "spool") process.env.COFFEE_LARK_SOURCE = `spool:${join(dir, "spool")}`;
+if (mode === "spool" || mode === "trust") process.env.COFFEE_LARK_SOURCE = `spool:${join(dir, "spool")}`;
 else delete process.env.COFFEE_LARK_SOURCE;
 process.argv = [process.execPath, "cli.mjs", "listen"];
 const deadline = Date.now() + 10000;
 const timer = setInterval(() => {
-  if (bridge && (mode === "spool" ? bridge.lookup("om_u11_select") : calls.length === 1)) {
+  if (mode === "trust" && bridge?.adapter._getChannel()) {
+    writeFileSync(join(dir, "selection.json"), JSON.stringify({ calls, ws: !!bridge.adapter._getChannel()?.rawWsClient }));
+    clearInterval(timer);
+    process.kill(process.pid, "SIGTERM");
+  } else if (bridge && (mode === "spool" ? bridge.lookup("om_u11_select") : mode === "default" && calls.length === 1)) {
     writeFileSync(join(dir, "selection.json"), JSON.stringify({ calls, intake: !!bridge.lookup("om_u11_select"), ws: !!bridge.adapter._getChannel()?.rawWsClient }));
     clearInterval(timer);
     process.kill(process.pid, "SIGTERM");
   } else if (Date.now() > deadline) { clearInterval(timer); process.exit(4); }
 }, 25);
-await import("../../../src/lark/cli-main.ts");
+try { await import("../../../src/lark/cli-main.ts"); } finally { clearInterval(timer); }

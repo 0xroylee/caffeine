@@ -33,8 +33,10 @@ const bridge = openBridge({
       read: async () => {
         const issue = JSON.parse(readFileSync(issuePath, "utf8"));
         appendFileSync(join(dir, "verifications"), `${mode}\n`);
+        const open = mode !== "kickoff-closed" && mode !== "kickoff-closed-hold";
+        if (mode === "kickoff-closed-hold") { writeFileSync(join(dir, "closed-observed"), JSON.stringify({ open })); await new Promise(() => {}); }
         if (mode === "kickoff-hold") await new Promise(() => {});
-        return { ...issue, open: mode !== "kickoff-closed" };
+        return { ...issue, open };
       },
     },
   }),
@@ -62,10 +64,11 @@ const bridge = openBridge({
   },
   request: async (request) => {
     if (request.url.includes("tenant_access_token")) return Response.json({ code: 0, tenant_access_token: "fixture" });
+    appendFileSync(join(dir, "replies"), `${JSON.stringify(await request.json())}\n`);
     return Response.json({ code: 0, data: { message_id: "om_fixture_ack", create_time: String(Date.now() - 1000) } });
   },
 });
-spool.bind({ lookup: bridge.lookup, read: bridge.readDisposition, record: bridge.recordDisposition });
+spool.bind({ lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
 const stop = new Promise<void>((resolve) => process.once("SIGTERM", () => resolve()));
 await bridge.chat.initialize();
 writeFileSync(join(dir, "ready"), "1");

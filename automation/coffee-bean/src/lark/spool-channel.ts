@@ -1,16 +1,22 @@
 import { constants, type Stats } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { LarkChannel } from "@larksuite/channel";
 import type { createLarkAdapter } from "@larksuite/vercel-chat-adapter";
 
-export type SpoolDisposition = "ingested" | "skipped" | "failed";
-export type SpoolAck = SpoolDisposition | "waiting-for-root";
-type Row = { state: string; attempts: number } | undefined;
+export type SpoolDisposition = "ingested" | "skipped" | "failed" | "expired";
+export type SpoolAck = Exclude<SpoolDisposition, "expired"> | "waiting-for-root";
+type Row = { state: string | null; attempts: number; first_claim_at: number | null; waiting_for_root: number } | undefined;
 type Store = {
   lookup: (root: string) => string | undefined;
+  readsWithoutRoot: (text: string) => boolean;
   read: (id: string) => Row;
   record: (id: string, state: SpoolDisposition) => Row;
+  claim: (id: string) => Row;
+  wait: (id: string) => Row;
+  discardClaim: (id: string) => void;
 };
 type Factory = NonNullable<NonNullable<Parameters<typeof createLarkAdapter>[0]>["channelFactory"]>;
 const maxFileBytes = 1024 * 1024;
@@ -81,6 +87,9 @@ function envelopeFrom(value: unknown, name: string) {
       !identifier(chat_id) || (chat_type !== "group" && chat_type !== "p2p") || !identifier(message_type) ||
       typeof content !== "string" || !optionalId(root_id) || !optionalId(parent_id) || !optionalId(thread_id) ||
       !optionalTimestamp(create_time) || !optionalTimestamp(update_time) || !mentions) return undefined;
+  if (message_type === "text") {
+    try { JSON.parse(content); } catch { return undefined; }
+  }
   return {
     schema: "2.0",
     header: { event_id: header.event_id, event_type: "im.message.receive_v1" },
@@ -96,6 +105,22 @@ function envelopeFrom(value: unknown, name: string) {
       },
     },
   };
+}
+
+export class SpoolUsageError extends Error {}
+const runFile = promisify(execFile);
+async function checkDirectory(path: string) {
+  let entry: Stats;
+  try { entry = await lstat(path); } catch { throw new SpoolUsageError(`Spool directory ${path}: cannot inspect`); }
+  if (!entry.isDirectory()) throw new SpoolUsageError(`Spool directory ${path}: not a directory`);
+  if (typeof process.getuid !== "function" || entry.uid !== process.getuid()) throw new SpoolUsageError(`Spool directory ${path}: owner mismatch`);
+  if (entry.mode & 0o077) throw new SpoolUsageError(`Spool directory ${path}: permissions must deny group and other access`);
+  if (process.platform === "darwin") {
+    let stdout: string;
+    try { ({ stdout } = await runFile("/bin/ls", ["-led", path])); }
+    catch { throw new SpoolUsageError(`Spool directory ${path}: ACL cannot be inspected`); }
+    if (stdout.split("\n").slice(1).some((line) => line.includes(" allow "))) throw new SpoolUsageError(`Spool directory ${path}: ACL allows access`);
+  }
 }
 
 async function ensureDirectory(path: string) {
@@ -137,6 +162,46 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
     const connect = channel.connect.bind(channel), disconnect = channel.disconnect.bind(channel);
     let stopped = false, running: Promise<void> | undefined, timer: ReturnType<typeof setTimeout> | undefined;
     const processing = join(spoolDir, "processing"), rejected = join(spoolDir, "rejected");
+    const lock = join(spoolDir, ".listener.lock");
+    let locked = false;
+    async function takeLock() {
+      for (;;) {
+        try {
+          const file = await open(lock, "wx", 0o600);
+          try { await file.writeFile(String(process.pid)); }
+          catch (error) { await file.close(); await unlink(lock).catch(() => {}); throw error; }
+          await file.close(); locked = true; return;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw new SpoolUsageError(`Spool lock ${lock}: cannot create`);
+        }
+        let pid: number;
+        try {
+          const file = await open(lock, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+          try {
+            const stat = await file.stat();
+            if (!stat.isFile() || stat.size > 32) throw new Error("invalid lock");
+            const contents = await file.readFile("utf8");
+            if (!/^[1-9]\d*$/.test(contents)) throw new Error("invalid lock");
+            pid = Number(contents);
+            if (!Number.isSafeInteger(pid)) throw new Error("invalid lock");
+          } finally { await file.close(); }
+        } catch { throw new SpoolUsageError(`Spool lock ${lock}: cannot inspect`); }
+        try { process.kill(pid, 0); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ESRCH") {
+            try { await unlink(lock); } catch { throw new SpoolUsageError(`Spool lock ${lock}: cannot remove stale lock`); }
+            continue;
+          }
+          throw new SpoolUsageError("another Coffee Bean listener holds the spool");
+        }
+        throw new SpoolUsageError("another Coffee Bean listener holds the spool");
+      }
+    }
+    async function releaseLock() {
+      if (!locked) return;
+      locked = false;
+      await unlink(lock);
+    }
     const deferred = new Set<string>();
     const reject = async (path: string, name: string) => {
       try {
@@ -144,9 +209,10 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
         await rename(path, join(rejected, name));
       } catch {
         console.error("Spool file could not be quarantined:", JSON.stringify(name));
-        return;
+        return false;
       }
       onError(name);
+      return true;
     };
     async function scan() {
       if (!store) throw new Error("Spool disposition store is not configured.");
@@ -158,21 +224,36 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
         for (const name of names) {
           if (!name.endsWith(".json") || name.startsWith(".") || deferred.has(name.slice(0, -5))) continue;
           let path = join(folder, name);
+          // Do not overwrite a recovered claim with a newly published duplicate.
+          if (folder === spoolDir && recovered.has(name)) continue;
+          const id = name.slice(0, -5);
+          const validId = /^[A-Za-z0-9_-]{1,128}$/.test(id);
+          if (validId) {
+            try {
+              const row = store.read(id);
+              if (!row || (row.state === null && row.first_claim_at === null)) store.claim(id);
+            } catch {
+              console.error("Spool file could not be completed:", JSON.stringify(name));
+              continue;
+            }
+          }
           try {
-            const entry = await lstat(path);
-            if (!entry.isFile() || entry.size > maxFileBytes) throw new Error("Invalid spool file");
-            // Do not overwrite a recovered claim with a newly published duplicate.
             if (folder === spoolDir) {
-              if (recovered.has(name)) continue;
               const target = join(processing, name);
               await rename(path, target);
               path = target;
             }
+            const entry = await lstat(path);
+            if (!entry.isFile() || entry.size > maxFileBytes) throw new Error("Invalid spool file");
             const payload = envelopeFrom(JSON.parse(await readBounded(path, entry)), name);
             if (!payload) throw new Error("Invalid spool envelope");
             candidates.push({ name, path, payload });
           } catch {
             await reject(path, name);
+            if (validId) {
+              try { store.discardClaim(id); }
+              catch { console.error("Spool file could not be completed:", JSON.stringify(name)); }
+            }
           }
         }
       }
@@ -194,9 +275,46 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
       const { message_id: id, root_id: root } = payload.event.message;
       const existing = store.read(id);
       const remove = () => unlink(path).catch(() => reject(path, name));
-      if (existing && existing.state !== "failed") { await remove(); return; }
+      if (existing?.state === "expired") {
+        if (await reject(path, name)) console.error(`Spool file expired: ${name}`);
+        return;
+      }
+      if (existing && existing.state !== "failed" && existing.state !== null) { await remove(); return; }
+      const waitForRoot = async () => {
+        const row = store.wait(id);
+        if (row?.first_claim_at != null && Date.now() - row.first_claim_at > 86400000) {
+          store.record(id, "expired");
+          if (await reject(path, name)) console.error(`Spool file expired: ${name}`);
+        }
+      };
       // Do not enter the SDK's seen cache until the reply can be saved.
-      if (root && !store.lookup(root)) return;
+      if (root) {
+        const boardRoot = store.lookup(root);
+        const message = payload.event.message;
+        const bot = channel.getBotIdentity().openId;
+        const mentioned = Boolean(bot && message.mentions.some((mention) => mention.key !== "@_all" && mention.id.open_id === bot));
+        let text = "";
+        if (mentioned && message.message_type === "text") {
+          const content = JSON.parse(message.content) as { text?: unknown } | null;
+          if (typeof content?.text === "string") {
+            text = content.text;
+            for (const mention of new Map(message.mentions.map((item) => [item.key, item])).values()) {
+              if (mention.key !== "@_all" && bot && mention.id.open_id === bot) {
+                const key = mention.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                text = text.replace(new RegExp(`\\s?${key}\\s?`, "g"), " ");
+              } else {
+                text = text.split(mention.key).join(mention.name ? `@${mention.name}` : mention.key);
+              }
+            }
+            text = text.replace(/[ \t]{2,}/g, " ").trim().normalize("NFKC");
+          }
+        }
+        const independent = mentioned && store.readsWithoutRoot(text);
+        if (!independent && (!boardRoot || (existing?.waiting_for_root === 1 && existing.first_claim_at != null && Date.now() - existing.first_claim_at > 86400000))) {
+          await waitForRoot();
+          return;
+        }
+      }
       if (existing && existing.attempts >= 2) { await reject(path, name); return; }
       let timeout: ReturnType<typeof setTimeout> | undefined;
       const result = new Promise<SpoolAck>((resolve) => {
@@ -212,7 +330,7 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
       } catch {
         disposition = "failed";
       } finally { if (timeout) clearTimeout(timeout); waiting = undefined; }
-      if (disposition === "waiting-for-root") return;
+      if (disposition === "waiting-for-root") { await waitForRoot(); return; }
       const row = store.record(id, disposition);
       if (disposition === "failed") {
         if (row && row.attempts >= 2) { await reject(path, name); return; }
@@ -236,8 +354,25 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
       if (!stopped) timer = setTimeout(() => { running = tick(); }, nextDelay);
     }
     channel.on("reject", (event) => ack(event.messageId, "skipped"));
-    channel.connect = async () => { await connect(); stopped = false; running = tick(); };
-    channel.disconnect = async () => { stopped = true; if (timer) clearTimeout(timer); await running; await disconnect(); };
+    channel.connect = async () => {
+      try { await mkdir(spoolDir, { recursive: true, mode: 0o700 }); }
+      catch { throw new SpoolUsageError(`Spool directory ${spoolDir}: cannot create`); }
+      await checkDirectory(spoolDir);
+      try { await mkdir(processing, { mode: 0o700 }); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw new SpoolUsageError(`Spool directory ${processing}: cannot create`); }
+      await checkDirectory(processing);
+      try { await lstat(rejected); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new SpoolUsageError(`Spool directory ${rejected}: cannot inspect`); }
+      try { await lstat(rejected); await checkDirectory(rejected); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      await takeLock();
+      try { await connect(); stopped = false; running = tick(); }
+      catch (error) { await releaseLock(); throw error; }
+    };
+    channel.disconnect = async () => {
+      stopped = true; if (timer) clearTimeout(timer);
+      try { await running; await disconnect(); } finally { await releaseLock(); }
+    };
     return channel;
   };
   return Object.assign(factory, { ack, bind: (value: Store) => { store = value; } });
