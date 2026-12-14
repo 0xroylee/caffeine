@@ -469,6 +469,25 @@ try:
     ), seen
     (repo / "hello.txt").write_text("stale")
     assert "changed after freeze" in delivery("status", rc=3)["error"]
+    summary = run("bean", "performance", "report", "--json")
+    runs = [x for x in summary["summary"] if x["category"] == "run"]
+    assert (
+        len(runs) == 1 and runs[0]["count"] == 1 and runs[0]["model"] == "reply"
+    ), summary
+    assert (
+        runs[0]["retries"]["mean"] == 1 and runs[0]["firstPass"]["mean"] == 0
+    ), summary
+    assert "reply" in run(
+        "bean",
+        "board",
+        "--view",
+        "performance",
+        "--source",
+        "delivery",
+        "--snapshot",
+        raw=True,
+    )
+    print("PASS one measured delivery after recovery, replay and stale status")
     print("PASS separate sessions, real tools, correction, board, replay, tree drift")
 finally:
     if hr:

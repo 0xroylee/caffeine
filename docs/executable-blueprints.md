@@ -46,6 +46,8 @@ The supported Open Factory 0.1 subset uses a root `worker`, `start.to` and flat 
 
 Use one stage of each mandatory kind. Add or reorder QA stages by connecting their edges. Each QA stage names an effective required check in `x-coffee-bean.check`. Coffee Bean excludes those IDs from the general checks stage. Evidence still covers every required ID. Unknown actions, missing workers, unreachable stages, unbounded success loops, arbitrary runners and paths around required checks or review are refused. Nested scopes and free-text conditions are outside this version.
 
+For opt-in model selection by workload, see [adaptive routing and performance](model-performance.md#opt-in-to-adaptive-routing-on-paseo).
+
 ### Policy
 
 Add the following inside the factory's existing `x-coffee-bean` mapping. A task can override individual fields under its own `workflowPolicy`. Task settings win over repository settings, then defaults apply. A setting never authorizes a PR or overrides host capabilities.

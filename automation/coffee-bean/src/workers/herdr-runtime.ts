@@ -86,6 +86,7 @@ const event = Schema.decodeUnknownSync(
         toolCallId: Schema.optionalKey(Schema.String),
         toolName: Schema.optionalKey(Schema.String),
         isError: Schema.optionalKey(Schema.Boolean),
+        usage: Schema.optionalKey(Schema.Unknown),
         stopReason: Schema.optionalKey(Schema.String),
         provider: Schema.optionalKey(Schema.String),
         model: Schema.optionalKey(Schema.String),
@@ -486,5 +487,33 @@ export async function deliveryReply(job: SavedJob, operation: Operation) {
           .filter((p) => p.type === "text")
           .map((p) => p.text)
           .join("");
-  return { reply: text, ...(missingRead ? { missingRead: true } : {}) };
+  // Sum only assistant messages on the verified turn, including tool calls.
+  // Some providers omit counters. Leave the entire turn unmeasured in that case.
+  const byId = new Map(items?.map((row) => [row.id, row]));
+  let id: string | null | undefined = operation.output;
+  let freshTokens = 0,
+    cacheRead = 0;
+  const seen = new Set<string>();
+  while (id && id !== operation.input && !seen.has(id)) {
+    seen.add(id);
+    const row = byId.get(id);
+    if (row?.message?.role === "assistant") {
+      const u = row.message.usage as Record<string, number> | undefined;
+      if (
+        !u ||
+        ![u.input, u.output, u.cacheRead, u.cacheWrite].every(
+          (n) => Number.isSafeInteger(n) && n! >= 0,
+        )
+      )
+        break;
+      freshTokens += u.input! + u.output! + u.cacheWrite!;
+      cacheRead += u.cacheRead!;
+    }
+    id = row?.parentId;
+  }
+  return {
+    reply: text,
+    ...(missingRead ? { missingRead: true } : {}),
+    ...(id === operation.input && freshTokens > 0 ? { usage: { freshTokens, cacheRead } } : {}),
+  };
 }

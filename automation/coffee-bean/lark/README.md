@@ -52,6 +52,10 @@ The terminal refreshes every three seconds. Use ↑ and ↓ to scroll, `r` to re
 
 The Lark interview launches Pi with tool and MCP discovery disabled and supplies the selected skill text. Managed delivery workers can inherit skills or MCP tools from their host. The Skills table shows the role defaults. Edit `defaults` in the [skill policy](../skills/intake-task/references/skill-policy.json) for skills that a role always loads. Use `onDemand` for task-specific choices and `sources` to register where the selector finds each skill. The listener reads its intake settings at startup. A hard limit requires checking the worker's effective inventory. [Worker launch controls](../skills/deliver-task/references/worker-context.md#apply-the-limit-at-launch)
 
+### Performance
+
+Press **7** or run `bean board --view performance --snapshot` to inspect locally saved outcomes. Compare matched trials separately from real runs. See [metrics, filters and opt-out](../../../docs/model-performance.md).
+
 ### Inspect the running workflow
 
 With `bean board --run DIR --view blueprint`, the [saved executable workflow](../../../docs/executable-blueprints.md) takes precedence. The board shows its runtime, active checkpoint, stage, transitions and available budget. Use `--view workers` to inspect worker identities and `--view checkpoints` for each review. The diagram below remains available for standalone visualization.

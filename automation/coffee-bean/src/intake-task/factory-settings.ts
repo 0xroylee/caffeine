@@ -1,3 +1,4 @@
+import { validateRouting, type Routing } from "../routes/adaptive.ts";
 import { IncompatibleRuntime, runtimeName, type RuntimeName } from "../shared/runtime-selection.ts";
 import { parseWorkflowPolicy, type WorkflowPolicy } from "../workflow/policy.ts";
 import { resolveBlueprint } from "../workflow/blueprint.ts";
@@ -182,7 +183,7 @@ export function yaml(text: string, path: string): Obj {
   jsonTree(value, path);
   return object(value, path);
 }
-function factory(text: string, p: string): {requiredChecks: string[]; reviewScopes?: ReviewScope[]; runtime?: RuntimeName; blueprint?: unknown; workflowPolicy?: WorkflowPolicy} {
+function factory(text: string, p: string): {requiredChecks: string[]; reviewScopes?: ReviewScope[]; runtime?: RuntimeName; blueprint?: unknown; routing?: Routing; workflowPolicy?: WorkflowPolicy} {
   const f = yaml(canonicalYamlFile(text, p), p);
   for (const [k, value] of Object.entries(f)) if (k !== "x-coffee-bean" && k !== "blueprint") noNestedNamespace(value, p);
   fields(f, ["schemaVersion", "name", "description", "repositories", "codeForges", "workerDefaults", "x-coffee-bean", "blueprint"], ["secrets", "mcpServers", "networkPolicy", "cloudProviders", "integrations", "scorerDefaults"], p);
@@ -205,12 +206,13 @@ function factory(text: string, p: string): {requiredChecks: string[]; reviewScop
   const d = object(f.workerDefaults, p);
   if (d.model !== "auto" || Object.keys(d).some(k => k === "x-coffee-bean" || (k !== "model" && !k.startsWith("x-")))) fail(p, "workerDefaults must be {model: auto}; a literal default would move every unlisted role onto one model.");
   const ext = f["x-coffee-bean"] === undefined ? {} : object(f["x-coffee-bean"], p);
-  if (Object.keys(ext).some(k => k !== "requiredChecks" && k !== "reviewScopes" && k !== "runtime" && k !== "workflowPolicy")) fail(p, "unknown field x-coffee-bean.");
+  if (Object.keys(ext).some(k => k !== "requiredChecks" && k !== "reviewScopes" && k !== "runtime" && k !== "workflowPolicy" && k !== "routing")) fail(p, "unknown field x-coffee-bean.");
   const checks = ext.requiredChecks ?? [];
   if (!Array.isArray(checks) || new Set(checks).size !== checks.length || checks.some(x => typeof x !== "string" || !/^\S(?:[\s\S]*\S)?(?![\s\S])/u.test(x))) fail(p, "invalid x-coffee-bean.requiredChecks.");
   const settings = {
     requiredChecks: checks as string[],
     ...(Object.hasOwn(f, "blueprint") ? { blueprint: f.blueprint } : {}),
+    ...(Object.hasOwn(ext,"routing") ? {routing:validateRouting(ext.routing)} : {}),
     ...(ext.workflowPolicy === undefined && !Object.hasOwn(ext, "workflowPolicy") ? {} : { workflowPolicy: parseWorkflowPolicy(ext.workflowPolicy, p + " x-coffee-bean.workflowPolicy") }),
     ...(ext.runtime === undefined ? {} : { runtime: runtimeName(ext.runtime) }),
   };

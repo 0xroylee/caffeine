@@ -30,6 +30,7 @@ try {
       JSON.stringify(
         {
           ...blueprint,
+          ...(pin.adaptive ? { adaptive: pin.adaptive } : {}),
           ...(pin.workflow_policy === undefined ? {} : { workflow_policy: pin.workflow_policy }),
         },
         null,
@@ -38,6 +39,10 @@ try {
     );
   else {
     process.stdout.write(`Blueprint ${blueprint.digest} (start: ${blueprint.start})\n`);
+    if (pin.adaptive)
+      process.stdout.write(
+        "Routing " + pin.adaptive.complexity + " · " + pin.adaptive.decisions.join(", ") + "\n",
+      );
     for (const [id, stage] of Object.entries(blueprint.stages))
       process.stdout.write(
         `${id} [${stage.action}] ${stage.label} · ${stage.worker}${stage.check ? ` · ${stage.check}` : ""} → ${Object.entries(

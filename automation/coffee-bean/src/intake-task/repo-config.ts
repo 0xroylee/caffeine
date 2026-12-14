@@ -1,3 +1,4 @@
+import {selectAdaptive,validateRouting,type Workload,type Routing} from "../routes/adaptive.ts";
 import { mergeWorkflowPolicy, parseWorkflowPolicy, type WorkflowPolicy } from "../workflow/policy.ts";
 import { deliveryRuntime, selectRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
 import { loadHostSnapshot } from "../routes/host.ts";
@@ -40,7 +41,7 @@ type ScopeOverride = {
   focus?: string;
   mode?: ReviewScope["mode"] | "disabled";
 };
-export type Task = RouteSettings & { runtime?: RuntimeName; requiredChecks: string[]; reviewScopes?: ScopeOverride[]; workflowPolicy?: WorkflowPolicy };
+export type Task = RouteSettings & { routing?: Routing; workload?: Workload; runtime?: RuntimeName; requiredChecks: string[]; reviewScopes?: ScopeOverride[]; workflowPolicy?: WorkflowPolicy };
 
 
 function validate(value: unknown, rule: Rule, where: string, schema: Schema): void {
@@ -180,6 +181,12 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
     });
     if (runtime === "herdr" && [config.routes, task.routes, task.models].some(layer => Object.keys(layer ?? {}).length))
       return yield* Effect.fail(invalid(new Error("Local Herdr delivery uses the host Pi profile. Remove conflicting role overrides.")));
+    const adaptive = yield* Effect.try({
+      try:()=> selectAdaptive(task.routing===undefined?factorySettings?.routing:validateRouting(task.routing),task.workload,config,task),
+      catch:invalid,
+    });
+    if (adaptive && runtime==="herdr") return yield* Effect.fail(invalid(new Error("Adaptive role profiles require Paseo. Use fixed routing with the approved Herdr host profile.")));
+    if(adaptive)config.routes={...config.routes,...adaptive.routes};
     const scopes = yield* Effect.try({
       try: () => mergeScopes(factorySettings?.reviewScopes, task.reviewScopes),
       catch: invalid,
@@ -197,6 +204,7 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       ...(requested === undefined ? {} : { runtime }),
       ...(factorySettings?.reviewScopes || task.reviewScopes ? { review_scopes: scopes } : {}),
       required_checks: requiredChecks,
+      ...(adaptive?{adaptive}:{}),
       ...(factorySettings?.blueprint ? { blueprint: factorySettings.blueprint } : {}),
       ...(workflowPolicy === undefined ? {} : { workflow_policy: workflowPolicy }),
       models,
@@ -278,6 +286,7 @@ export const resolveRouteSnapshotEffect = (repo: string, base: string, task: Tas
     return {
       ...("settings_tree" in config ? { schemaVersion: 2, baseline_commit: base, settings_tree: config.settings_tree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
       ...(config.runtime ? { runtime: config.runtime } : {}),
+      ...(config.adaptive?{adaptive:config.adaptive}:{}),
       host_file: host ? { path: host.path, sha256: host.sha256 } : null,
       routes: Object.fromEntries(Object.entries(routes).map(([id, item]) => [id, { ...item, candidates: item.candidates ?? [{route: item.route, billing: billingFor(item.route)}], effortDowngrade: item.effortDowngrade ?? false }])) as Record<RoleId, ResolvedRoute>,
     };

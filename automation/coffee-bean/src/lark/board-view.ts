@@ -13,6 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import { piSessionPath, type HerdrView } from "./board-herdr.ts";
 import type { JobView } from "../workers/store.ts";
+import type { Sample } from "../performance/store.ts";
 
 export type Thread = {
   root: string;
@@ -48,6 +49,7 @@ export type BoardView = {
   herdr?: HerdrView;
   localJobs?: JobView[];
   notices: string[];
+  performance?: { samples: Sample[]; recommendationSamples?: Sample[]; filters: string; notice?: string };
 };
 export const emptyBoard = (): BoardView => ({
   threads: [],

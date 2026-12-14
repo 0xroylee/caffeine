@@ -8,11 +8,13 @@ import { groupDirectory } from "./state-paths.ts";
 import { boardFrame, clean, pages, readBoardPolicy, snapshot } from "./board-layout.ts";
 import { jobStatePath } from "../workers/runtime.ts";
 import { readJobs } from "../workers/store.ts";
+import { readSamples } from "../performance/store.ts";
 
 const usage = [
   "Usage: board [--scope GROUP_DIRECTORY] [--thread LARK_ROOT_ID] [--blueprint FILE] [--view NAME] [--herdr] [--snapshot]",
   "       board --run RUN_DIRECTORY [--snapshot]   Show local checkpoint progress without Lark.",
   "Views: " + pages.join(", ").toLowerCase() + ". A snapshot with --view prints only that page.",
+  "Performance filters: --category NAME --complexity NAME --lookback DAYS --source delivery|trial --role NAME --status passed|failed|pending.",
   "Add --herdr to show matching open Pi sessions on the Workers page (read-only).",
   "With no scope, use COFFEE_LARK_STATE, LARK_APP_ID and COFFEE_LARK_CHAT_ID.",
   "With no settings, display the workflow blueprint. COFFEE_DELIVERY_STATE adds worker evidence.",
@@ -26,6 +28,12 @@ function run() {
       thread: { type: "string" },
       blueprint: { type: "string" },
       view: { type: "string" },
+      category: { type: "string" },
+      complexity: { type: "string" },
+      lookback: { type: "string" },
+      source: { type: "string" },
+      role: { type: "string" },
+      status: { type: "string" },
       herdr: { type: "boolean" },
       snapshot: { type: "boolean" },
       help: { type: "boolean", short: "h" },
@@ -44,6 +52,13 @@ function run() {
   const selectedPage = pages.find((page) => page.toLowerCase() === requested);
   if (values.view !== undefined && !selectedPage)
     throw new Error("Unknown view. Choose " + pages.join(", ").toLowerCase() + ".");
+  if (values.source !== undefined && !["delivery", "trial"].includes(values.source))
+    throw new Error("Source must be delivery or trial.");
+  if (values.status !== undefined && !["passed", "failed", "pending"].includes(values.status))
+    throw new Error("Status must be passed, failed or pending.");
+  const days = values.lookback === undefined ? undefined : Number(values.lookback);
+  if (days !== undefined && (!Number.isFinite(days) || days <= 0))
+    throw new Error("Lookback must be a positive number of days.");
   const { COFFEE_LARK_STATE: state, LARK_APP_ID: app, COFFEE_LARK_CHAT_ID: chat } = process.env;
   let scope = values.scope;
   if (!values.run && !scope && (state || app || chat)) {
@@ -67,9 +82,28 @@ function run() {
       loadProgress(view, values.run, process.env.COFFEE_DELIVERY_STATE);
     if (view.progressNotice && (values.run || pages[page] === "Blueprint")) view.notices.push(view.progressNotice);
     if (view.workflow && blueprintPath) view.notices.push("Showing the pinned run. The display-only blueprint applies to standalone previews.");
-    if (!scope && !values.run)
+    if (!scope && !values.run && pages[page] !== "Performance")
       view.notices.push("Blueprint only. Supply a group scope to see its threads.");
     if (root && !view.selected) throw new Error("Unknown thread in this group: " + root);
+    if (pages[page] === "Performance" || (printSnapshot && !selectedPage)) {
+      const filters = [values.category && `category ${values.category}`, values.complexity && `complexity ${values.complexity}`, days !== undefined && `last ${days} days`, values.source && `source ${values.source}`, values.role && `role ${values.role}`, values.status && `status ${values.status}`].filter(Boolean).join(" · ") || "all samples";
+      try {
+        const cutoff = days === undefined ? undefined : Date.now() - days * 86400000;
+        const samples = readSamples().filter(s =>
+          (!values.category || s.category === values.category) &&
+          (!values.complexity || s.complexity === values.complexity) &&
+          (!values.source || s.source === values.source) &&
+          (!values.role || s.role === values.role));
+        const displayed = samples.filter(s =>
+          (!values.status || s.status === values.status) &&
+          (cutoff === undefined || (Date.parse(s.at) >= cutoff && Date.parse(s.at) <= Date.now())));
+        const suites = new Set(displayed.map(s => s.suite));
+        const recommendationSamples = samples.filter(s => s.source === "trial" && suites.has(s.suite));
+        view.performance = { samples: displayed, recommendationSamples, filters, ...(process.env.COFFEE_PERFORMANCE === "off" ? { notice: "Performance collection is off." } : {}) };
+      } catch {
+        view.performance = { samples: [], filters, notice: "Performance records unavailable." };
+      }
+    }
     if (showHerdr) view.herdr = readHerdrSessions(view);
     if (pages[page] === "Workers" || (printSnapshot && !selectedPage)) {
       try {
@@ -168,12 +202,12 @@ function run() {
     } else if (key.name === "tab") {
       page = (page + 1) % pages.length;
       scroll = 0;
-    } else if (/^[1-6]$/.test(key.name ?? "")) {
+    } else if (/^[1-7]$/.test(key.name ?? "")) {
       page = Number(key.name) - 1;
       scroll = 0;
     } else return;
     if (
-      pages[page] === "Checkpoints" ||
+      pages[page] === "Checkpoints" || pages[page] === "Performance" ||
       (pages[page] === "Workers" && (!view.localJobs || (values.herdr && !view.herdr)))
     ) {
       refresh();
