@@ -191,6 +191,7 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
       assert.equal(stopped.state, "blocked");
       assert.match(stopped.reason, /finished without review-ready evidence/);
       assert.equal(readFileSync(join(home, "count"), "utf8"), "x");
+      assert.ok(assignment.includes("/skills/deliver-task/SKILL.md"));
       assert.match(assignment, /--review-plan/);
       const jobDir = join(checkout, "..");
       assert.equal(
@@ -253,9 +254,10 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
       return;
     }
     const legacyDir = join(dir, "state", "owner", "repo", "9");
+    const legacyPacket = "Read skills/run-paseo-workflow/SKILL.md now. Legacy assignment.\n";
     writeFileSync(
       join(legacyDir, "assignment.md"),
-      "legacy assignment bytes\n",
+      legacyPacket,
     );
     writeFileSync(
       join(legacyDir, "required-checks.json"),
@@ -288,12 +290,12 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
     assert.deepEqual(await restarted.advance(job), { state: "running", runId });
     assert.equal(
       readFileSync(join(legacyDir, "assignment.md"), "utf8"),
-      "legacy assignment bytes\n",
+      legacyPacket,
     );
     assert.equal(readFileSync(join(home, "count"), "utf8"), "x");
     assert.match(
       readFileSync(join(home, "sent"), "utf8"),
-      /legacy assignment bytes/,
+      /skills\/run-paseo-workflow\/SKILL\.md/,
     );
     const jobDir = join(dir, "state", "owner", "repo", "9"),
       tree = "c".repeat(40),
@@ -458,7 +460,7 @@ test("new job provisions one checkout, workspace and coordinator and resumes it"
         root: "r",
         issueUrl: "https://github.com/owner/repo/issues/7",
         request: "r",
-        accepted: "Decide the rollout order together.\n\nRun length: long",
+        accepted: "Decide the rollout order together.\nDelivery runtime: paseo\n\nRun length: long",
       };
     writeFileSync(join(home, "malformed"), "x");
     assert.equal((await d.advance(job)).state, "blocked");
@@ -480,6 +482,15 @@ test("new job provisions one checkout, workspace and coordinator and resumes it"
         "utf8",
       ),
     );
+    assert.equal(pin.runtime, "paseo");
+    const routeFile = join(checkout, "..", "routes.json");
+    const saved = JSON.parse(readFileSync(routeFile, "utf8"));
+    assert.equal(saved.runtime, "paseo");
+    writeFileSync(routeFile, JSON.stringify({ ...saved, runtime: "herdr" }));
+    const incompatible = await d.advance(job);
+    assert.equal(incompatible.state, "blocked");
+    assert.match(incompatible.reason, /Herdr/);
+    assert.equal(readFileSync(join(home, "launches"), "utf8"), "x");
     assert.deepEqual(pin.required_checks, [
       "unit-tests",
       "confirmed-acceptance",

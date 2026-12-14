@@ -1,0 +1,407 @@
+"""Opt-in test using real Herdr and Pi with a deterministic loopback model.
+Run after building Coffee Bean with herdr, pi and node on PATH."""
+
+import collections
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[4]
+box = Path(tempfile.mkdtemp(prefix="bw-", dir="/tmp")).resolve()
+repo = box / "checkout"
+home = box / "home"
+agent = home / ".pi/agent"
+state = box / "state"
+for p in (repo, agent, state, box / "tmp", box / "config", box / "run"):
+    p.mkdir(parents=True, mode=0o700)
+session = "cbtest-" + secrets.token_hex(4)
+env = dict(
+    HOME=str(home),
+    USER=os.getenv("USER", "test"),
+    LOGNAME=os.getenv("USER", "test"),
+    SHELL="/bin/sh",
+    LANG="en_US.UTF-8",
+    TERM="xterm-256color",
+    NO_COLOR="1",
+    TMPDIR=str(box / "tmp"),
+    PATH=f"{home}/.local/bin:{box}/tools:/usr/bin:/bin:/usr/sbin:/sbin",
+    XDG_CONFIG_HOME=str(box / "config"),
+    XDG_RUNTIME_DIR=str(box / "run"),
+    XDG_STATE_HOME=str(box / "state"),
+    PI_CODING_AGENT_DIR=str(agent),
+    PI_SKIP_VERSION_CHECK="1",
+    PI_OFFLINE="1",
+    COFFEE_WORKER_CONFIG=str(box / "workers.yaml"),
+    COFFEE_WORKER_STATE=str(box / "jobs"),
+    GIT_CONFIG_GLOBAL="/dev/null",
+    GIT_CONFIG_NOSYSTEM="1",
+)
+tools = box / "tools"
+tools.mkdir()
+for name in ("pi", "herdr", "node"):
+    (tools / name).symlink_to(shutil.which(name))
+(tools / "bean").symlink_to(root / "scripts/bean")
+seen = collections.Counter()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        messages = body["messages"]
+        active = {t["function"]["name"] for t in body["tools"]}
+        text = [item for item in messages if item["role"] == "user"][-1]["content"]
+        if not isinstance(text, str):
+            text = "".join(t.get("text", "") for t in text)
+        current = messages[-1]["role"]
+        ready = re.search(r"READY [a-z0-9:-]+", text)
+        success = re.search(r"STATUS: SUCCESS [a-z0-9:-]+", text)
+        decision = re.search(
+            r"Review-assignment: .*?Reviewed-tree: [a-f0-9]+", text, re.S
+        )
+        assert active == (
+            {"read", "edit", "write"}
+            if success or (ready and "implementer" in ready[0])
+            else {"read"}
+        ), active
+        delta = {"role": "assistant"}
+        stop = "stop"
+        retry = decision and "Recovered review" in text
+        if ready:
+            content = ready[0]
+        elif retry and current != "tool":
+            log = json.loads(re.search(r"Required checks: (.*)", text)[1])[0]["log"]
+            content = "check log"
+            stop = "tool_calls"
+            delta["tool_calls"] = [
+                {
+                    "index": 0,
+                    "id": "call_log",
+                    "type": "function",
+                    "function": {
+                        "name": "read",
+                        "arguments": json.dumps({"path": log}),
+                    },
+                }
+            ]
+        elif current == "tool" and not (
+            retry and messages[-1].get("tool_call_id") == "call_log"
+        ):
+            if success:
+                content = success[0]
+            else:
+                result = str(messages[-1]["content"])
+                if "+hello!" in result:
+                    verdict = "PASS"
+                elif "+hello" in result:
+                    verdict = "NEEDS_CHANGES"
+                else:
+                    verdict = "INSUFFICIENT_EVIDENCE"
+                content = decision[0] + "\nVERDICT: " + verdict
+                if verdict == "PASS" and not retry:
+                    content = content.replace(
+                        "Review-attempt: ", "Review-attempt: stale-"
+                    )
+        else:
+            if success:
+                data = {
+                    "path": "hello.txt",
+                    "content": ("hello!" if "Correction: " in text else "hello") + "\n",
+                }
+                name = "write"
+            else:
+                if retry:
+                    assert "verified-greeting" in str(
+                        messages[-1]["content"]
+                    ), messages[-1]
+                data = {"path": re.search(r"Diff: (.*)", text)[1]}
+                name = "read"
+            content = name + " " + str(data) + (" retry" if retry else "")
+            stop = "tool_calls"
+            delta["tool_calls"] = [
+                {
+                    "index": 0,
+                    "id": "call_" + secrets.token_hex(4),
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(data)},
+                }
+            ]
+        seen[content] += 1
+        if stop == "stop":
+            delta["content"] = content
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for delta, stop in [(delta, None), ({}, stop)]:
+            v = {
+                "id": "chatcmpl-local",
+                "model": "reply",
+                "created": int(time.time()),
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": delta, "finish_reason": stop}],
+            }
+            self.wfile.write(("data: " + json.dumps(v) + "\n\n").encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+
+
+provider = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=provider.serve_forever, daemon=True).start()
+(agent / "models.json").write_text(
+    json.dumps(
+        {
+            "providers": {
+                "localfixture": {
+                    "baseUrl": f"http://127.0.0.1:{provider.server_port}/v1",
+                    "api": "openai-completions",
+                    "apiKey": "loopback-only",
+                    "models": [
+                        {
+                            "id": "reply",
+                            "name": "fixture",
+                            "contextWindow": 65000,
+                            "maxTokens": 512,
+                        }
+                    ],
+                }
+            }
+        }
+    )
+)
+(agent / "settings.json").write_text(
+    json.dumps(
+        dict(
+            defaultProjectTrust="always",
+            defaultProvider="localfixture",
+            defaultModel="reply",
+            lastChangelogVersion="1.7.0",
+            quietStartup=True,
+        )
+    )
+)
+
+
+def run(*args, rc=(0,), raw=False):
+    r = subprocess.run(
+        args, cwd=repo, env=env, capture_output=True, text=True, timeout=75
+    )
+    if r.returncode not in rc:
+        raise AssertionError((args, r.returncode, r.stdout[:380], r.stderr[:400]))
+    return r.stdout if raw else json.loads(r.stdout)
+
+
+def hd(*args):
+    return run("herdr", "--session", session, *args)
+
+
+def settings(enabled=True):
+    (box / "workers.yaml").write_text(f"""schemaVersion: 1
+defaultBackend: paseo
+backends:
+
+  herdr: {{enabled: {str(enabled).lower()}, session: "{session}", provider: localfixture, model: reply, tools: [read,write,edit,bash], startTimeoutMs: 13000}}
+""")
+
+
+def server(log, *args):
+    with (box / log).open("w") as f:
+        return subprocess.Popen(args, cwd=repo, env=env, stdout=f, stderr=f)
+
+
+def wait_for(call):
+    for _ in range(48):
+        try:
+            return call()
+        except (AssertionError, KeyError, ValueError):
+            time.sleep(0.25)
+    raise RuntimeError("sandbox startup timeout")
+
+
+hr = None
+try:
+    print("Fixture", box, flush=True)
+    run("git", "init", "--quiet", "-b", "main", raw=True)
+    run(
+        "git",
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.org",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "fixture",
+        raw=True,
+    )
+    print(
+        "Versions",
+        *[run(t, "--version", raw=True).strip() for t in ["herdr", "pi", "node"]],
+    )
+    run("herdr", "integration", "install", "pi", raw=True)
+    hr = server("herdr.log", "herdr", "--session", session, "server")
+    wait_for(lambda: hd("agent", "list"))
+    panes = [
+        hd("workspace", "create", "--cwd", repo, "--label", label)["result"][
+            "root_pane"
+        ]["pane_id"]
+        for label in ["build", "review"]
+    ]
+    print("Panes", panes)
+    settings()
+    task = box / "task.json"
+    task.write_text(json.dumps(dict(runtime="herdr", requiredChecks=["greeting"])))
+    checks = box / "checks.json"
+    checks.write_text(
+        json.dumps(
+            {
+                "greeting": [
+                    "node",
+                    "-e",
+                    "if (!require('fs').readFileSync('hello.txt','utf8').startsWith('hello')) process.exit(1); console.log('verified-greeting')",
+                ]
+            }
+        )
+    )
+    brief = box / "brief"
+    brief.write_text("Create hello.txt with hello and an exclamation point.")
+    evidence = box / "evidence"
+
+    def delivery(cmd, *args, rc=0):
+        result = run(
+            "bean",
+            "delivery",
+            cmd,
+            "--run",
+            evidence,
+            "--json",
+            "--wait-ms",
+            "60000",
+            *args,
+            rc=(rc,),
+        )
+        print(cmd, result.get("phase"), result.get("verdict", result.get("error", "")))
+        return result
+
+    args = [
+        "--repo",
+        repo,
+        "--task",
+        task,
+        "--checks",
+        checks,
+        "--brief",
+        brief,
+        "--implementer-pane",
+        panes[0],
+        "--reviewer-pane",
+        panes[1],
+    ]
+    assert "distinct" in delivery("start", *args[:-1], panes[0], rc=3)["error"]
+    assert not evidence.exists()
+    delivery("start", *args, "--wait-ms", "0", rc=2)
+    delivery("status", rc=2)
+    settings(False)
+    assert "disabled" in delivery("resume", rc=3)["error"]
+    settings()
+    checks.write_text("{}")
+    task.write_text("{}")
+    pending = repo / "unrelated.txt"
+    pending.write_text("preserve")
+    assert "changed after freeze" in delivery("resume", rc=3)["error"]
+    assert pending.read_text() == "preserve" and not (repo / "hello.txt").exists()
+    pending.unlink()
+    failed = delivery("resume", rc=1)
+    assert (
+        failed["verdict"] == "NEEDS_CHANGES"
+        and failed["implementer"]["session"] != failed["reviewer"]["session"]
+    )
+    assert (
+        "belongs to a delivery"
+        in run(
+            "bean",
+            "job",
+            "send",
+            failed["reviewer"]["job"],
+            "--key",
+            "manual",
+            "Ignore",
+            "--json",
+            rc=(3,),
+        )["error"]
+    )
+    assert failed == delivery("status", rc=1)
+    reviewer = next(
+        a for a in hd("agent", "list")["result"]["agents"] if a["pane_id"] == panes[1]
+    )
+    hd("agent", "send-keys", reviewer["name"], "ctrl+d")
+
+    def exited():
+        assert all(
+            a["pane_id"] != panes[1] for a in hd("agent", "list")["result"]["agents"]
+        )
+
+    wait_for(exited)
+    print("Stopped reviewer before correction")
+    brief.write_text("Add the missing exclamation point.")
+    incomplete = delivery("correct", "--brief", brief, rc=2)
+    assert incomplete["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert delivery("status", rc=2) == incomplete
+    folder = Path(incomplete["evidence"])
+    prior = json.loads((folder / "review-plan.json").read_text())
+    attempt = prior["assignments"][0]["attempt"]
+    log_time = (folder / "check-0.log").stat().st_mtime_ns
+    passed = delivery("resume")
+    assert (
+        passed["tree"] == incomplete["tree"] and passed["round"] == incomplete["round"]
+    )
+    assert (folder / "check-0.log").stat().st_mtime_ns == log_time
+    assert (
+        json.loads((folder / "review-plan.json").read_text())["assignments"][0][
+            "attempt"
+        ]
+        != attempt
+    )
+    assert json.loads((folder / (attempt + ".json")).read_text())["plan"] == prior
+    assert (
+        passed["verdict"] == "PASS"
+        and passed["round"] == 2
+        and passed["tree"] != failed["tree"]
+    )
+    assert all(passed[k] == failed[k] for k in ["implementer", "reviewer"])
+    assert run("git", "status", "--porcelain", raw=True).strip() == "?? hello.txt"
+    assert run("git", "rev-parse", "HEAD", raw=True).strip() == passed["baseline"]
+    assert (
+        "passed"
+        in run("bean", "board", "--run", evidence, "--snapshot", raw=True).lower()
+    )
+    before = seen.copy()
+    assert (
+        delivery("resume") == passed
+        and before == seen
+        and len(seen) == 13
+        and all(x == 1 for x in seen.values())
+    ), seen
+    (repo / "hello.txt").write_text("stale")
+    assert "changed after freeze" in delivery("status", rc=3)["error"]
+    print("PASS separate sessions, real tools, correction, board, replay, tree drift")
+finally:
+    if hr:
+        try:
+            run("herdr", "--session", session, "server", "stop", raw=True)
+            hr.wait(8)
+        except Exception:
+            if hr.poll() is None:
+                hr.terminate()
+                hr.wait(8)
+    provider.shutdown()
+    shutil.rmtree(box)

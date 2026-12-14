@@ -5,6 +5,8 @@ node_modules/
 /lark/board.mjs
 /lark/checkpoint.mjs
 /workers/job.mjs
+/workers/runtime.mjs
+/workers/delivery.mjs
 /lark/delivery-worker.mjs
 /skills/intake-task/scripts/routes.mjs
 /skills/intake-task/scripts/repo-config.mjs

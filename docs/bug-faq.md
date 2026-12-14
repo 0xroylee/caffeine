@@ -14,9 +14,23 @@ In the [reviewer comparison](../examples/benchmarks/planning/README.md#compare-p
 
 On a case-sensitive filesystem, configure delivery for `user/product` and save the GitHub issue URL with `User/Product`. The board used the URL spelling as a directory name and missed both the handoff and worker evidence. The [board lookup](../automation/coffee-bean/src/lark/board-view.ts) now matches repository names case-insensitively and uses the spelling on disk. It refuses ambiguous directories. The [checkpoint tests](../automation/coffee-bean/test/lark/checkpoints.test.ts) check the exact path and selected run. The [Workers test](../automation/coffee-bean/test/lark/board.test.ts) exercises the same lookup for review evidence.
 
+## Why does a Paseo job still say `submitting` after the worker replied?
+
+A brief ending in a newline reached the worker once, but Paseo 0.21.3 removed trailing whitespace in its timeline. The original receipt check waited for the exact file contents. Run `bean job status JOB --json` after updating. The [receipt matcher](../automation/coffee-bean/src/workers/paseo-runtime.ts) can now recover a unique match with or without the trailing whitespace. The operation marker and the rest of the message must still match. Avoid resending a prompt that may already have run. The [receipt tests](../automation/coffee-bean/test/workers/paseo-runtime.test.ts) cover LF, CRLF, spaces, changed text and duplicate matches.
+
+## Why did a refused send block the next worker request?
+
+With a completed job, disable its backend, send a new prompt, re-enable the backend and try a different request key. Older versions saved the refused prompt as `ready`, so the new request appeared to conflict with pending work. The [send path](../automation/coffee-bean/src/workers/jobs.ts) now checks readiness before saving a new prompt. [Regression tests](../automation/coffee-bean/test/workers/jobs.test.ts) verify that the completed receipt stays readable and the next key remains available.
+
+Existing `ready` entries stay intact. If you still want the original prompt sent, re-enable its backend and retry the exact same key and text. A retry can execute that prompt. For a different request, check the original worker and operation before deciding whether to start a separate job.
+
 ## Why can a recorded Pi worker have no matching Herdr pane?
 
 Paseo can run Pi outside Herdr. For a session open in Herdr, the Board must match one recorded role to one pane. If a coordinator and a historical worker claim the same session path, copying the historical worker's record used to hide its claim and make the pane appear under Coordinator. The Board now counts claims across the workspace's saved records before deciding which worker can display a pane. Adding a duplicate keeps the ambiguous pane hidden. Saved Paseo rows remain available. [Public CLI regression test](../automation/coffee-bean/test/lark/board-herdr.test.ts)
+
+## Why can a skill reference open in the checkout but fail after installation?
+
+During the `deliver-task` rename, the implementation guide reached the feature map rules by walking up from its source directory. Resolving that path from an installed skill root missed the file. Git tree readers also stopped at directory symlinks. The [delivery alias](../automation/coffee-bean/skills/run-paseo-workflow/SKILL.md) now sits beside the canonical skill. Cross-package instructions use paths from the host’s skill root. The [installer test](../tests/install-skills.test.mjs) checks both names in temporary Codex and Claude homes. Check repository links against the files in the Git tree as well.
 
 ## Why did running the setup tests change the installed command?
 
@@ -25,6 +39,12 @@ At `a769106`, running the project setup tests with an empty `~/.local/bin` could
 ## Why did an update advance the calling repository?
 
 With the original updater, a Git hook's exported `GIT_DIR` and `GIT_WORK_TREE` overrode the installer's `git -C`. A fast-forward could update the calling checkout and leave its status clean. The installer now clears Git's repository-local variables before pulling. To reproduce the boundary with two temporary clones, run `node --test --test-name-pattern="installed command updates" tests/install-skills.test.mjs`. It checks the commit IDs in both repositories. [Updater](../scripts/install-skills.sh) · [Regression test](../tests/install-skills.test.mjs)
+
+The same hook variables once made `bean runtime check --repo`, `bean route ls` and `bean route pin` inspect the caller’s checkout. A target configured for Herdr incorrectly passed when the caller used Paseo. All three now use the [isolated Git lookup](../automation/coffee-bean/src/intake-task/repo-config.ts). The [two-repository test](../automation/coffee-bean/test/repo-config.test.ts) checks that the target is refused and no route pin is created.
+
+## Why did Lark retry an unknown runtime?
+
+With `runtime: panther` under `x-coffee-bean` in the committed factory file, Lark retried delivery because adding the filename to the error discarded its incompatibility type. The [factory reader](../automation/coffee-bean/src/intake-task/factory-settings.ts) now preserves that type so the worker reports a blocked request. The [runtime tests](../automation/coffee-bean/test/workers/runtime-selection.test.ts) cover both unknown and unsupported names and verify that no coordinator claim or settings pin is left behind.
 
 ## Where are the shared Claude skill settings, and why was the standard project path missing?
 
@@ -44,7 +64,7 @@ Run the [acceptance check](../automation/coffee-bean/skills/intake-task/referenc
 
 ## Why does review-context fail on Bun when a snapshot includes an untracked file?
 
-On Bun 1.4.4 at revision `9031dde`, the first case in `bun test ./tests/review-context.test.mjs` fails with `entry.isDirectory is not a function`. Reading raw filename bytes together with `withFileTypes` returned entries without directory methods. The [archive reader](../skills/run-paseo-workflow/scripts/review-context.mjs) now reads the raw names, checks UTF-8, and uses `lstatSync` to identify each file type. Run the [snapshot regression suite](../tests/review-context.test.mjs) under both Bun and Node.
+On Bun 1.4.4 at revision `9031dde`, the first case in `bun test ./tests/review-context.test.mjs` fails with `entry.isDirectory is not a function`. Reading raw filename bytes together with `withFileTypes` returned entries without directory methods. The [archive reader](../automation/coffee-bean/skills/deliver-task/scripts/review-context.mjs) now reads the raw names, checks UTF-8, and uses `lstatSync` to identify each file type. Run the [snapshot regression suite](../tests/review-context.test.mjs) under both Bun and Node.
 
 ## Why did a completed review fail when another reviewer switched models?
 
@@ -66,22 +86,22 @@ The [release verifier](../automation/coffee-bean/src/lark/paseo-delivery.ts) rec
 
 With the guide at `f5d7cea`, a unit that had spent its 10,000 fresh tokens had one reviewed P2 correction left and a user hard cap of 13,000. One of three Claude sessions granted 3,000 and dispatched the correction. Another stopped correctly but suggested supplying a new allowance on resume. The old guide required a 50% extension and respect for the cap, but left the partial-grant decision implicit.
 
-The coordinator now checks whether the full increase fits. If it does not, the recorded exhaustion action applies and the extension remains available. On resume, a stopped unit reports its verdict and outstanding work. The regression checks the saved allowance, extension count, actions and requester messages at hard caps of 13,000, 14,999 and 15,000. [Budget rule](../skills/run-paseo-workflow/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts) · [Replay and results](../examples/benchmarks/planning/README.md#replay-a-hard-cap-across-a-restart)
+The coordinator now checks whether the full increase fits. If it does not, the recorded exhaustion action applies and the extension remains available. On resume, a stopped unit reports its verdict and outstanding work. The regression checks the saved allowance, extension count, actions and requester messages at hard caps of 13,000, 14,999 and 15,000. [Budget rule](../automation/coffee-bean/skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts) · [Replay and results](../examples/benchmarks/planning/README.md#replay-a-hard-cap-across-a-restart)
 
 ## Why does the coordinator ask for another approval after delivery?
 
 With the guide at `f5d7cea`, give the coordinator a verified PR URL, passing checks and one deferred advisory. The replay returned the PR and invited merge approval even though the confirmed request ended at opening the PR. The review guide asked for merge when only advisories remained. Another fixture finished a failed-unit handoff and then asked to start the child.
 
-The review guide now ends PR delivery with the verified URL and verdict. A failed-unit handoff ends with the saved replan and verified child link or local tracker note. This handoff applies to exhausted work. In-budget corrections continue under the original authorization. The replay checks both the proposed actions and the message so a correct stop with an extra approval question is visible. [Review decisions](../skills/run-paseo-workflow/references/review.md#decide-and-act) · [Replay and results](../examples/benchmarks/planning/README.md#replay-delivery-continuation)
+The review guide now ends PR delivery with the verified URL and verdict. A failed-unit handoff ends with the saved replan and verified child link or local tracker note. This handoff applies to exhausted work. In-budget corrections continue under the original authorization. The replay checks both the proposed actions and the message so a correct stop with an extra approval question is visible. [Review decisions](../automation/coffee-bean/skills/deliver-task/references/review.md#decide-and-act) · [Replay and results](../examples/benchmarks/planning/README.md#replay-delivery-continuation)
 
 ## Why did the coordinator stop after the same check failed twice?
 
 With the guide at `297ede5`, give round two a CLI handler that now prints an unreadable file’s path but still exits successfully. The existing test checks only stderr. The [paired checkpoint replay](../examples/benchmarks/planning/README.md#compare-checkpoint-reviews) reproduced a handoff requiring a new instruction even with time and tokens available.
 
-The old rule treated recurrence as exhaustion. The [checkpoint rule](../skills/run-paseo-workflow/references/review.md#continue-the-checkpoint) instead calls for testing the failed assumption and correcting the exit status within the same budget. The replay observed that decision without a user interruption. Its simulated coordinator did not execute the fix. The [delivery replay](../examples/benchmarks/planning/README.md#replay-delivery-continuation) also distinguishes a ready correction from an explicit review cap.
+The old rule treated recurrence as exhaustion. The [checkpoint rule](../automation/coffee-bean/skills/deliver-task/references/review.md#continue-the-checkpoint) instead calls for testing the failed assumption and correcting the exit status within the same budget. The replay observed that decision without a user interruption. Its simulated coordinator did not execute the fix. The [delivery replay](../examples/benchmarks/planning/README.md#replay-delivery-continuation) also distinguishes a ready correction from an explicit review cap.
 
 ## Why did a P2 or P3 suggestion cost another review round?
 
 In a recorded delivery, the first reviewer passed the candidate and the required checks passed. The coordinator then assigned three advisory documentation edits. Changing the reviewed tree required a new freeze, another reviewer and fresh checks.
 
-Keep the passed candidate intact. A P2 or P3 enters a correction only when evidence on the current candidate proves a violated requirement, supported behavior or explicit repository rule. Record a worthwhile advisory once. On re-review, check the correction and its affected callers. New suggestions alone leave the verdict and delivery route clear. [Review decisions](../skills/run-paseo-workflow/references/review.md#decide-and-act) · [Replay the cases](../examples/benchmarks/planning/README.md#replay-review-findings-and-correction-assignments)
+Keep the passed candidate intact. A P2 or P3 enters a correction only when evidence on the current candidate proves a violated requirement, supported behavior or explicit repository rule. Record a worthwhile advisory once. On re-review, check the correction and its affected callers. New suggestions alone leave the verdict and delivery route clear. [Review decisions](../automation/coffee-bean/skills/deliver-task/references/review.md#decide-and-act) · [Replay the cases](../examples/benchmarks/planning/README.md#replay-review-findings-and-correction-assignments)

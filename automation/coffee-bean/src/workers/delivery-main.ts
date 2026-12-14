@@ -1,0 +1,209 @@
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseArgs } from "node:util";
+import { gitEnv, resolveBaseline, resolveLocalConfig } from "../intake-task/repo-config.ts";
+import {
+  advance,
+  correct,
+  folder,
+  recordProgress,
+  recoverReview,
+  type Delivery,
+} from "./delivery.ts";
+import { assertFrozen, baselineTree, validateChecks } from "./delivery-git.ts";
+import { jobStatePath, localProfile, Refused } from "./runtime.ts";
+import { openJobs } from "./store.ts";
+
+const usage = `Usage: bean delivery start --run NEW_DIR --repo DIR --brief FILE --task FILE --checks FILE
+         --implementer-pane w1:p1 --reviewer-pane w2:p1
+       bean delivery resume|status --run DIR
+       bean delivery correct --run DIR --brief FILE
+Options: --json, --wait-ms N (default 30000, zero advances one step)
+Local Herdr only. Select herdr in the task or repository. --checks supplies trusted
+command arrays keyed by required check ID. Start from a clean checkout and use
+a new external run directory. A pass leaves an unstaged diff for local use.`;
+
+function brief(path: string) {
+  const text = readFileSync(path, "utf8").trim();
+  if (!text || Buffer.byteLength(text) > 8000) throw new Refused("Supply a brief of 1–8000 bytes.");
+  return text;
+}
+function start(run: string, options: Record<string, string>): Delivery {
+  const { repo, base } = resolveBaseline(options.repo!);
+  const settings = resolveLocalConfig(repo, base, JSON.parse(readFileSync(options.task!, "utf8")));
+  if (settings.runtime !== "herdr")
+    throw new Refused(
+      "Select Herdr explicitly for local Pi delivery. Paseo uses the existing delivery workflow.",
+    );
+  const profile = localProfile();
+  const panes = { implementer: options["implementer-pane"]!, reviewer: options["reviewer-pane"]! };
+  if (
+    panes.implementer === panes.reviewer ||
+    !Object.values(panes).every((x) => /^w[1-9]\d*:p[1-9]\d*$/.test(x))
+  )
+    throw new Refused("Use two distinct Herdr panes, one per role.");
+  const checks = JSON.parse(readFileSync(options.checks!, "utf8"));
+  validateChecks(settings.required_checks, checks);
+  const outside = (path: string) => path !== repo && !path.startsWith(repo + sep);
+  if (
+    !outside(run) ||
+    !outside(realpathSync(options.checks!)) ||
+    !outside(realpathSync(jobStatePath()))
+  )
+    throw new Refused(
+      "Keep run evidence, trusted check commands and worker state outside the checkout.",
+    );
+  const task = brief(options.brief!);
+  if (
+    execFileSync(
+      "git",
+      ["-C", repo, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"],
+      { env: gitEnv() },
+    ).length
+  )
+    throw new Refused(
+      "Start from a clean checkout. Preserve existing edits in their own worktree.",
+    );
+  mkdirSync(run, { mode: 0o700 });
+  writeFileSync(join(run, "required-checks.json"), JSON.stringify(settings, null, 2) + "\n", {
+    mode: 0o600,
+  });
+  return {
+    id: randomUUID(),
+    repo,
+    baseline: base,
+    inputTree: baselineTree(repo, base),
+    run,
+    settings,
+    profile,
+    panes,
+    checks,
+    brief: task,
+    round: 1,
+    phase: "preflight",
+    receipts: [],
+  };
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      run: { type: "string" },
+      repo: { type: "string" },
+      brief: { type: "string" },
+      task: { type: "string" },
+      checks: { type: "string" },
+      "implementer-pane": { type: "string" },
+      "reviewer-pane": { type: "string" },
+      "wait-ms": { type: "string" },
+      json: { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  if (values.help || process.argv.length === 2) {
+    console.log(usage);
+    return;
+  }
+  const [cmd] = positionals;
+  const args = ["repo", "brief", "task", "checks", "implementer-pane", "reviewer-pane"];
+  const options = values as Record<string, string>;
+  const wait = Number(values["wait-ms"] ?? 30000);
+  if (
+    !cmd ||
+    positionals.length !== 1 ||
+    !["start", "resume", "status", "correct"].includes(cmd) ||
+    !values.run ||
+    !Number.isSafeInteger(wait) ||
+    wait < 0 ||
+    args.some((k) =>
+      cmd === "start" || (cmd === "correct" && k === "brief")
+        ? !options[k]
+        : options[k] !== undefined,
+    )
+  )
+    throw new Refused(usage);
+  const path = resolve(values.run);
+  const run =
+    cmd === "start" ? join(realpathSync(dirname(path)), basename(path)) : realpathSync(path);
+  // Resume trusts only this user's private controller state, never check commands from exported evidence.
+  const root = jobStatePath();
+  if (cmd === "start") openJobs(root).close();
+  const file = join(root, "delivery-" + createHash("sha256").update(run).digest("hex") + ".sqlite");
+  const initial = cmd === "start" ? start(run, options) : undefined;
+  if (initial) writeFileSync(file, "", { flag: "wx", mode: 0o600 });
+  else if (!existsSync(file)) throw new Refused("No local delivery record for this run.");
+  const db = new DatabaseSync(file, { readOnly: cmd === "status", timeout: 1000 });
+  const deadline = Date.now() + wait;
+  try {
+    if (initial) {
+      db.exec("CREATE TABLE delivery (data TEXT NOT NULL)");
+      db.prepare("INSERT INTO delivery VALUES (?)").run(JSON.stringify(initial));
+      recordProgress(initial);
+    }
+    let correction = cmd === "correct" ? brief(values.brief!) : undefined;
+    for (;;) {
+      if (cmd !== "status") db.exec("BEGIN IMMEDIATE");
+      const raw = db.prepare("SELECT data FROM delivery").get()?.data;
+      if (typeof raw !== "string") throw new Refused("Missing local delivery record.");
+      const s: Delivery = JSON.parse(raw);
+      if (s.run !== run) throw new Refused("Run directory changed.");
+      if (s.tree && (cmd === "status" || s.result)) assertFrozen(s, s.tree);
+      if (cmd !== "status") {
+        if (correction) {
+          correct(s, correction);
+          correction = undefined;
+        } else if (cmd === "resume" && s.plan && s.result?.verdict === "INSUFFICIENT_EVIDENCE") {
+          recoverReview(s);
+        } else if (!s.result) await advance(s);
+        const next = JSON.stringify(s);
+        if (next !== raw) {
+          db.prepare("UPDATE delivery SET data=?").run(next);
+          recordProgress(s);
+        }
+        db.exec("COMMIT");
+        if (!s.result && Date.now() < deadline) {
+          if (next === raw) await delay(400);
+          continue;
+        }
+      }
+      const summary = {
+        runtime: "herdr",
+        run,
+        id: s.id,
+        phase: s.phase,
+        round: s.round,
+        implementer: s.implementer,
+        reviewer: s.reviewer,
+        baseline: s.baseline,
+        tree: s.tree,
+        evidence: folder(s),
+        ...s.result,
+      };
+      console.log(
+        values.json
+          ? JSON.stringify(summary)
+          : [s.result?.verdict ?? s.phase, s.result?.reason, "Evidence: " + folder(s)]
+              .filter(Boolean)
+              .join("\n"),
+      );
+      process.exitCode =
+        s.result?.verdict === "PASS" ? 0 : s.result?.verdict === "NEEDS_CHANGES" ? 1 : 2;
+      return;
+    }
+  } finally {
+    db.close();
+  }
+}
+try {
+  await main();
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (process.argv.includes("--json")) console.log(JSON.stringify({ error: message }));
+  else console.error(message);
+  process.exitCode = 3;
+}

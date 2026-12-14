@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { CST, Lexer } from "yaml";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -11,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -80,6 +81,73 @@ for (const runtime of runtimes) {
     const run = (...args: string[]) => spawnSync(runtime, args, { encoding: "utf8" });
     return { dir, repo, git, commit, folder, config, task, out, json, args, run, factory };
   }
+
+  test("runtime and route checks honor --repo under a foreign Git hook", {timeout:30000}, (t) => {
+    const caller = fixture(t);
+    caller.commit();
+    const target = fixture(t);
+    target.factory();
+    const file = join(target.folder, "factory.yaml");
+    writeFileSync(file, readFileSync(file, "utf8").replace("requiredChecks:", "runtime: herdr, requiredChecks:"));
+    target.commit();
+    const env = {
+      ...process.env,
+      GIT_DIR: join(caller.repo, ".git"),
+      GIT_WORK_TREE: caller.repo,
+      XDG_CONFIG_HOME: join(target.dir, "config"),
+    };
+    const pin = join(target.dir, "routes.json");
+    const attempts = [
+      [join(dirname(cli), "../../../workers/runtime.mjs"), "check"],
+      [join(dirname(cli), "routes.mjs"), "ls"],
+      [join(dirname(cli), "routes.mjs"), "pin", "--out", pin],
+    ].map((args) => spawnSync(runtime, [...args, "--repo", target.folder], { env, encoding: "utf8" }));
+    assert.deepEqual(attempts.map(r => r.status), [3, 1, 1]);
+    for (const result of attempts) assert.match(result.stderr, /Lark and PR delivery require Paseo/);
+    assert.equal(existsSync(pin), false);
+  });
+
+  test("runtime selection uses the confirmed baseline and pins an explicit task override", {timeout: 30000}, t => {
+    const f = fixture(t);
+    f.factory();
+    const path = join(f.folder, "factory.yaml");
+    const original = readFileSync(path, "utf8");
+    const configure = (name: string) =>
+      writeFileSync(path, original.replace("requiredChecks:", "runtime: " + name + ", requiredChecks:"));
+    configure("herdr");
+    const base = f.commit();
+    configure("paseo");
+    const routes = join(f.dir, "routes.json");
+    const commands = [
+      f.args(base),
+      [join(dirname(cli), "routes.mjs"), "pin", "--repo", f.repo, "--base", base, "--task", f.task, "--out", routes],
+    ];
+    const check = [join(dirname(cli), "../../../workers/runtime.mjs"), "check", "--repo", f.repo, "--task", f.task];
+    assert.equal(f.run(...check).status, 3);
+    for (const args of commands) {
+      const refused = f.run(...args);
+      assert.notEqual(refused.status, 0);
+      assert.match(refused.stderr, /Lark and PR delivery require Paseo/);
+      assert.equal(existsSync(args.at(-1)!), false);
+    }
+    f.json(f.task, {requiredChecks: [], runtime: "paseo"});
+    assert.equal(f.run(...check).status, 0);
+    for (const args of commands) {
+      const first = f.run(...args);
+      assert.equal(first.status, 0, first.stderr);
+      assert.equal(JSON.parse(first.stdout).runtime, "paseo");
+      assert.equal(f.run(...args).stdout, first.stdout);
+    }
+    for (const runtime of ["orca", "unknown", null]) {
+      f.json(f.task, {requiredChecks: [], runtime});
+      for (const args of commands) {
+        assert.notEqual(f.run(...args).status, 0);
+        assert.equal(JSON.parse(readFileSync(args.at(-1)!, "utf8")).runtime, "paseo");
+      }
+    }
+    f.json(f.task, {requiredChecks: []});
+    assert.equal(JSON.parse(f.run(...f.args(f.commit()).slice(0,-2)).stdout).runtime, "paseo");
+  });
 
   test("review scopes merge by ID, preserve disabled selections and protect correctness", {
     timeout: 30000,

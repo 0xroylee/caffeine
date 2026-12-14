@@ -42,7 +42,7 @@ For the Node installation, run `node --env-file="$HOME/.config/coffee-bean/lark.
 | `5` | **Skills** shows the active allowlist file and the skills each role loads by default. The board rereads the policy on refresh. |
 | `6` | **Checkpoints** shows the last saved revision, passed count, each unit’s fresh-token usage when recorded, checkpoint states, review rounds, scope verdicts, blockers and any action needed from you. |
 
-Use `bean board --run "$run_directory"` for a local run, including without Lark. Add `--snapshot` for one plain-text report. For a selected thread set `COFFEE_DELIVERY_STATE` and use `--view checkpoints` on the coordinator host. The board matches the issue and coordinator to the saved handoff and [checkpoint record](../../../skills/run-paseo-workflow/references/checkpoints.md). Older runs can have no saved progress. An unreadable or mismatched record shows as unavailable.
+Use `bean board --run "$run_directory"` for a local run, including without Lark. Add `--snapshot` for one plain-text report. For a selected thread set `COFFEE_DELIVERY_STATE` and use `--view checkpoints` on the coordinator host. The board matches the issue and coordinator to the saved handoff and [checkpoint record](../skills/deliver-task/references/checkpoints.md). Older runs can have no saved progress. An unreadable or mismatched record shows as unavailable.
 
 To see which recorded Pi workers have a session open in Herdr, use `bean board --scope "$group_directory" --thread "$root_message_id" --view workers --herdr --snapshot`. Set `COFFEE_DELIVERY_STATE` to the local delivery state directory. The Workers view queries `herdr agent list` when it has an eligible saved role. A pane appears when its checkout and official Pi session path uniquely match the saved Paseo worker. A historical worker that claims the same session file makes the match ambiguous, even when its own record is duplicated. The status describes the open pane. A normal Paseo dispatch can complete without opening a Herdr pane. If the CLI or server is unavailable, the page still shows the saved Paseo records.
 
@@ -50,7 +50,7 @@ The active tab has a cyan background. On the thread list, blue means running, ye
 
 The terminal refreshes every three seconds. Use ↑ and ↓ to scroll, `r` to refresh now and `q` to quit. A running job can span planning, implementation and review. Its recorded agent activity gives more detail when available.
 
-The Lark interview launches Pi with tool and MCP discovery disabled and supplies the selected skill text. Managed delivery workers can inherit skills or MCP tools from their host. The Skills table shows the role defaults. Edit `defaults` in the [skill policy](../skills/intake-task/references/skill-policy.json) for skills that a role always loads. Use `onDemand` for task-specific choices and `sources` to register where the selector finds each skill. The listener reads its intake settings at startup. A hard limit requires checking the worker's effective inventory. [Worker launch controls](../../../skills/run-paseo-workflow/references/worker-context.md#apply-the-limit-at-launch)
+The Lark interview launches Pi with tool and MCP discovery disabled and supplies the selected skill text. Managed delivery workers can inherit skills or MCP tools from their host. The Skills table shows the role defaults. Edit `defaults` in the [skill policy](../skills/intake-task/references/skill-policy.json) for skills that a role always loads. Use `onDemand` for task-specific choices and `sources` to register where the selector finds each skill. The listener reads its intake settings at startup. A hard limit requires checking the worker's effective inventory. [Worker launch controls](../skills/deliver-task/references/worker-context.md#apply-the-limit-at-launch)
 
 ### Edit the blueprint
 
@@ -64,7 +64,7 @@ bun run board --blueprint ./workflow.yml --snapshot
 
 With Node, run `node board.mjs --blueprint /path/to/workflow.yml --snapshot` from `lark/`. Set `COFFEE_BOARD_BLUEPRINT` in `lark.env` to load a file by default. The `--blueprint` option takes precedence. In the terminal, refresh rereads the file. An invalid edit displays an error and leaves the last valid blueprint visible.
 
-The YAML describes the stages and roles shown in the terminal. Recorded workers still come from the run evidence. Set worker models and effort in the product repo's Coffee Bean settings, and use the skill policy for skills. The coordinator decides which roles to delegate. [Per-repo settings](../skills/intake-task/references/repo-config.md) · [Worker selection](../../../skills/run-paseo-workflow/SKILL.md#who-does-the-work)
+The YAML describes the stages and roles shown in the terminal. Recorded workers still come from the run evidence. Set worker models and effort in the product repo's Coffee Bean settings, and use the skill policy for skills. The coordinator decides which roles to delegate. [Per-repo settings](../skills/intake-task/references/repo-config.md) · [Worker selection](../skills/deliver-task/SKILL.md#who-does-the-work)
 
 To inspect a saved replay, pass the group directory containing `receipts.sqlite` and `board/local.db`. An optional Lark root selects a thread. A snapshot prints once and works in a pipe. Set `--view` to `blueprint`, `threads`, `activity`, `workers` or `skills` to start on that tab or print only that view in a snapshot. With `--thread`, the Threads snapshot shows only the selected thread.
 
@@ -212,6 +212,8 @@ Install Poppler for PDF text extraction, for example with `brew install poppler`
 4. From that requester's Lark account, mention Coffee Bean in a **new group message** with a real task. In its reply thread, mention the bot and describe the result you expect. Read the repo, task, and acceptance condition in the summary. Reply **確認，只建 Issue** to receive the GitHub link. Repeating the confirmation returns the same issue.
 
 ## Take the issue to a reviewable PR
+
+Lark supports managed delivery on Paseo. For an explicit runtime request, the confirmed brief includes a separate `Delivery runtime: NAME` line. A conflicting or unsupported choice blocks dispatch and explains why. Check a repository preference locally with `bean runtime check --repo .`. [Runtime compatibility](../../../docs/runtime-adapter-plan.md#check-runtime-compatibility)
 
 On the listener host, [install the delivery skills](../../../README.md#install-on-a-paseo-host), sign in to the model providers, and check that `paseo daemon status` reports a running daemon. The GitHub account needs permission to push a branch and open a PR. Set `COFFEE_DELIVERY_STATE` to a second full, private path in the settings file. If the repo takes feature PRs on a branch other than its default branch, set `COFFEE_GITHUB_BASE` to that branch, for example `integration`. Then restart the listener. A job keeps the base and baseline it started with.
 

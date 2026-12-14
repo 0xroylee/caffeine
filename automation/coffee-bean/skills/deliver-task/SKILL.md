@@ -1,11 +1,11 @@
 ---
-name: run-paseo-workflow
-description: Run or resume confirmed design, implementation or independent review in Paseo, or compare workflow runs.
+name: deliver-task
+description: Coordinate a confirmed Coffee Bean task through design, implementation or independent review. Resume an existing delivery or compare workflow runs.
 ---
 
-# Run Paseo workflow
+# Deliver a task
 
-Invoke `/run-paseo-workflow` in Claude Code, `$run-paseo-workflow` in Codex, or `/skill:run-paseo-workflow` in Pi. A confirmed delivery handoff from `intake-task` also selects this workflow. Resume an existing run from its record.
+Invoke `/deliver-task` in Claude Code, `$deliver-task` in Codex, or `/skill:deliver-task` in Pi. A confirmed delivery handoff from `intake-task` also selects this workflow. Resume an existing run from its record.
 
 ## Route the request
 
@@ -37,7 +37,7 @@ Before bringing a long log into context, search by test name, request ID or erro
 
 Worker entries give the defaults for delegated work. An explicit role override also applies when the coordinator performs that role directly.
 
-At kickoff, use the existing route pin named in the handoff; read and record its table and field sources before selecting roles. Never repin an existing run. For an unmanaged, unpinned kickoff, create a pin beside `required-checks.json` as described in [routes](../intake-task/references/routes.md). For a legacy handoff with no route pin, use the pinned `models` and defaults without host settings; do not create a pin. For a route pin, run `routes.mjs ls --pin "$routes_pin" --check --json`.
+Before managed work, [check runtime compatibility](references/runtime.md) for the requested operation. On resume keep the recorded runtime and owner. For [local Herdr delivery](references/runtime.md#local-herdr-delivery), use the local run and its pinned Pi profile in place of the Paseo handoff and route selection below. For Paseo kickoff, use the existing route pin named in the handoff; read and record its table and field sources before selecting roles. Never repin an existing run. For an unmanaged, unpinned kickoff, create a pin beside `required-checks.json` as described in [routes](../intake-task/references/routes.md). For a legacy handoff with no route pin, use the pinned `models` and defaults without host settings; do not create a pin. For a route pin, run `routes.mjs ls --pin "$routes_pin" --check --json`.
 
 Find the default and alternative role routes in [route defaults](../intake-task/references/routes.default.json); choose a planner for a [bounded planning question](references/plan.md#choose-the-planner).
 
@@ -47,7 +47,7 @@ Use the [intake routing rule](../intake-task/references/handoff.md#choose-the-co
 
 ## Stage references
 
-Read the reference for the active stage. At launch, use [worker context](references/worker-context.md) to resolve required skills and optional methods on the worker’s host. Paseo owns roles, budgets, permissions and verdicts.
+Read the reference for the active stage. At launch, use [worker context](references/worker-context.md) to resolve required skills and optional methods on the worker’s host. Coffee Bean defines roles, budgets, permission checks and review rules. The selected runtime hosts managed agents and records their activity.
 
 | When | Read and act |
 | --- | --- |
@@ -61,6 +61,6 @@ Read the reference for the active stage. At launch, use [worker context](referen
 
 Give each worker the applicable [boundaries](references/safety-boundaries.md). Record who wrote the candidate for review. Commits, pushes and PRs require user authorization. Shared-branch merges, deployment and live-system calls each require separate explicit authorization. A design-only run ends before building, scheduling or enabling a trigger. Use [STE rules](references/ste-rules.md) when editing boundary text.
 
-Run records live under `~/.local/state/paseo-plan-build-review/<run>/`. `PASEO` means the CLI resolved at kickoff.
+Run records live under `~/.local/state/paseo-plan-build-review/<run>/`.
 
 - Claude session ID: ${CLAUDE_SESSION_ID}

@@ -9,8 +9,8 @@ import time
 
 
 HERE = Path(__file__).resolve().parent
-SKILL = Path("skills/run-paseo-workflow")
-GUIDE_FILES = (SKILL / "SKILL.md", SKILL / "references/plan.md")
+SKILL = Path("automation/coffee-bean/skills/deliver-task")
+LEGACY_SKILL = Path("skills/run-paseo-workflow")
 MODEL = "claude-opus-5-5"
 INSTRUCTION = (
     "You are the read-only planner for the confirmed design-only assignment below. "
@@ -24,15 +24,25 @@ def git(*args):
     return subprocess.check_output(["git", "-C", HERE, *args], text=True)
 
 
-def load_guides(ref):
+def skill_at(ref):
+    # Git reads historical blobs without following the installed skill links.
+    if ref == "WORKTREE" or git("ls-tree", "--full-tree", ref, "--", str(SKILL / "SKILL.md")):
+        return SKILL
+    return LEGACY_SKILL
+
+
+def read_guide(ref, path):
     if ref == "WORKTREE":
-        root = Path(git("rev-parse", "--show-toplevel").strip())
-        parts = [(root / path).read_text() for path in GUIDE_FILES]
-        revision = ref
-    else:
-        revision = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").strip()
-        parts = [git("show", f"{revision}:{path.as_posix()}") for path in GUIDE_FILES]
-    return revision, parts
+        return (HERE.parents[2] / path).read_text()
+    return git("show", f"{ref}:{path}")
+
+
+def load_guides(ref):
+    revision = ref if ref == "WORKTREE" else git(
+        "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"
+    ).strip()
+    skill = skill_at(revision)
+    return revision, [read_guide(revision, skill / f) for f in ("SKILL.md", "references/plan.md")]
 
 
 def snapshot(ref, brief):

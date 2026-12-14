@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -119,15 +120,18 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
       job.observation?.lastStatus && job.observation.lastAt
         ? { status: job.observation.lastStatus, at: job.observation.lastAt }
         : null,
-    actions: [
-      "status",
-      ...((status === "needs resume" || status === "unavailable") &&
-      job.runtime.backend === "herdr" &&
-      job.binding
-        ? ["resume"]
-        : []),
-      ...(terminal && job.observation?.send ? ["send"] : []),
-    ],
+    actions:
+      job.runtime.backend === "herdr" && job.runtime.delivery
+        ? ["status", "bean delivery resume"]
+        : [
+            "status",
+            ...((status === "needs resume" || status === "unavailable") &&
+            job.runtime.backend === "herdr" &&
+            job.binding
+              ? ["resume"]
+              : []),
+            ...(terminal && job.observation?.send ? ["send"] : []),
+          ],
     operation: op
       ? { seq: op.seq, state: op.state, input: op.input, output: op.output, failure: op.failure }
       : null,
@@ -221,6 +225,14 @@ export function openJobs(state: string) {
     ).run(id, seq, key, `[coffee-bean ${id}/${seq} ${randomUUID()}]`, content);
     return operation(id, seq);
   }
+  function pinSubmit(id: string, seq: number, binding: Binding) {
+    return (
+      db
+        .prepare(`UPDATE operations SET state='submitting' WHERE job_id=? AND seq=? AND state='ready'
+        AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND binding=?)`)
+        .run(id, seq, id, JSON.stringify(binding)).changes === 1
+    );
+  }
   return {
     close: () => db.close(),
     byId,
@@ -244,6 +256,9 @@ export function openJobs(state: string) {
           const existing = decodeJob(row);
           if (
             row.brief_hash !== hash ||
+            (((existing.runtime.backend === "herdr" && existing.runtime.delivery) ||
+              (input.runtime.backend === "herdr" && input.runtime.delivery)) &&
+              !isDeepStrictEqual(existing.runtime, input.runtime)) ||
             (input.explicitBackend && input.explicitBackend !== existing.runtime.backend) ||
             (input.pane && input.pane !== existing.pane)
           )
@@ -340,30 +355,30 @@ export function openJobs(state: string) {
         );
       });
     },
-    reserve(id: string, key: string, content: string) {
+    pinSubmit,
+    claimSend(id: string, key: string, content: string, binding: Binding, checkReady: () => void) {
       return transaction(() => {
         const existing = db
           .prepare("SELECT * FROM operations WHERE job_id=? AND request_key=?")
           .get(id, key);
+        let op: Operation;
         if (existing) {
-          const op = operationRow(existing);
+          op = operationRow(existing);
           if (op.prompt !== content)
             throw new Refused("Operation key already belongs to a different prompt.");
-          return op;
+          if (op.state !== "ready") return { op, claimed: false };
+        } else {
+          const prior = latest(db, id);
+          if (prior && prior.state !== "completed" && prior.state !== "refused")
+            throw new Refused("An earlier operation is still pending. Inspect job status.");
+          op = insertOperation(id, key, (prior?.seq ?? 0) + 1, content);
         }
-        const op = latest(db, id);
-        if (op && op.state !== "completed" && op.state !== "refused")
-          throw new Refused("An earlier operation is still pending. Inspect job status.");
-        return insertOperation(id, key, (op?.seq ?? 0) + 1, content);
+        // Both checks must succeed before a new key becomes visible to another controller.
+        checkReady();
+        if (!pinSubmit(id, op.seq, binding))
+          throw new Refused("Worker binding changed. Inspect job status.");
+        return { op, claimed: true };
       });
-    },
-    pinSubmit(id: string, seq: number, binding: Binding) {
-      return (
-        db
-          .prepare(`UPDATE operations SET state='submitting' WHERE job_id=? AND seq=? AND state='ready'
-        AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND binding=?)`)
-          .run(id, seq, id, JSON.stringify(binding)).changes === 1
-      );
     },
     receipt(id: string, seq: number, receipt: Receipt) {
       db.prepare(`UPDATE operations SET input=?, output=?, state=?, failure=NULL WHERE job_id=? AND seq=?

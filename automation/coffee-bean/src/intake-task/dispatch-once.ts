@@ -1,3 +1,4 @@
+import { deliveryRuntime } from "../shared/runtime-selection.ts";
 import { loadHostRoutes } from "../routes/host.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -107,6 +108,16 @@ export const dispatchProgram = Effect.gen(function* () {
     try: input,
     catch: failure,
   });
+  // Check the original route before claiming, resuming or sending an assignment.
+  const pin = yield* Effect.try({
+    try: () => {
+      if (v["route-pin"] === undefined) return;
+      const saved = JSON.parse(readFileSync(v["route-pin"], "utf8"));
+      deliveryRuntime(saved.runtime);
+      return saved;
+    },
+    catch: failure,
+  });
   const key = [v.repo.toLowerCase(), v.issue, v.revision, v.route];
   const hash = createHash("sha256").update(JSON.stringify(key)).digest("hex");
   const root =
@@ -132,8 +143,7 @@ export const dispatchProgram = Effect.gen(function* () {
     };
     const selected = yield* Effect.try({
       try: () => {
-        if (v["route-pin"] !== undefined) {
-          const pin = JSON.parse(readFileSync(v["route-pin"], "utf8"));
+        if (pin !== undefined) {
           for (const coordinator of ["coordinator-short", "coordinator-long"] as const) {
             const saved = pin?.routes?.[coordinator]?.route;
             if (saved?.fast !== undefined) resolveRoutes({ host: { [coordinator]: saved } });
@@ -162,9 +172,10 @@ export const dispatchProgram = Effect.gen(function* () {
   const expected = { key, workspace: v.workspace, host, model: v.model, effort: v.effort };
   const attempt = randomUUID();
   const fresh =
-    !deliveryOnly && (yield* createOnce(claimFile, { ...expected, runLength, attempt }));
+    !deliveryOnly && (yield* createOnce(claimFile, { ...expected, ...(pin?.runtime ? { runtime: pin.runtime } : {}), runLength, attempt }));
   const claim: any = yield* read(claimFile);
   if (!claim) return yield* fail("Missing coordinator claim.");
+  yield* Effect.try({ try: () => deliveryRuntime(claim.runtime), catch: failure });
   if (runLength !== undefined && claim.runLength !== runLength)
     return yield* fail("Handoff differs from the pinned run length.");
   for (const [field, value] of Object.entries(expected)) {

@@ -1,7 +1,7 @@
 {
   "defaults": {
     "intake": ["intake-task"],
-    "coordinator": ["run-paseo-workflow"],
+    "coordinator": ["deliver-task"],
     "planner": [],
     "builder": [],
     "fixer": [],
@@ -15,7 +15,8 @@
         "author-skill": "skills/author-skill/SKILL.md",
         "label-pr-by-area": "skills/label-pr-by-area/SKILL.md",
         "intake-task": "automation/coffee-bean/skills/intake-task/SKILL.md",
-        "run-paseo-workflow": "skills/run-paseo-workflow/SKILL.md",
+        "deliver-task": "automation/coffee-bean/skills/deliver-task/SKILL.md",
+        "run-paseo-workflow": "automation/coffee-bean/skills/run-paseo-workflow/SKILL.md",
         "create-product-feature-map": "skills/create-product-feature-map/SKILL.md",
         "design-automation-flow": "automation/coffee-bean/skills/design-automation-flow/SKILL.md",
         "review-skill": "skills/review-skill/SKILL.md",
@@ -54,6 +55,11 @@
     }
   },
   "onDemand": {
+    "run-paseo-workflow": {
+      "roles": ["coordinator"],
+      "when": "A saved handoff or explicit invocation uses the former delivery name.",
+      "aliasFor": "deliver-task"
+    },
     "label-pr-by-area": {
       "roles": ["coordinator"],
       "when": "A request or the base repository calls for suggesting or applying PR labels by changed module or feature."

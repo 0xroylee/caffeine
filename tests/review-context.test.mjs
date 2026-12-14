@@ -7,7 +7,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-const cli = fileURLToPath(new URL('../skills/run-paseo-workflow/scripts/review-context.mjs', import.meta.url));
+const cli = fileURLToPath(new URL('../skills/deliver-task/scripts/review-context.mjs', import.meta.url));
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 test('reconstructs tracked and untracked changes, surfaces unchanged consumers and refuses unverified input', t => {

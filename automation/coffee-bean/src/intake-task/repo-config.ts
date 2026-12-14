@@ -1,3 +1,4 @@
+import { deliveryRuntime, selectRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
 import { loadHostSnapshot } from "../routes/host.ts";
 import { billingFor } from "../routes/resolve.ts";
 import type { ResolvedRoute, RoleId, RouteSettings } from "../routes/resolve.ts";
@@ -36,7 +37,7 @@ type ScopeOverride = {
   focus?: string;
   mode?: ReviewScope["mode"] | "disabled";
 };
-export type Task = RouteSettings & { requiredChecks: string[]; reviewScopes?: ScopeOverride[] };
+export type Task = RouteSettings & { runtime?: RuntimeName; requiredChecks: string[]; reviewScopes?: ScopeOverride[] };
 
 
 function validate(value: unknown, rule: Rule, where: string, schema: Schema): void {
@@ -106,7 +107,7 @@ function mergeScopes(repo: ReviewScope[] = [], task: ScopeOverride[] = []) {
   return [...scopes.values()];
 }
 
-function gitEnv() {
+export function gitEnv() {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" };
   for (const key of [
     "GIT_DIR",
@@ -129,7 +130,7 @@ function git(repo: string, ...args: string[]) {
     Effect.mapError((error) => io(error.cause ?? error)),
   );
 }
-const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = git) =>
+const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = git, local = false) =>
   Effect.gen(function* () {
     const schema = yield* Effect.try({
       try: () =>
@@ -160,6 +161,13 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       },
       catch: invalid,
     });
+    const requested = task.runtime ?? factorySettings?.runtime;
+    const runtime = yield* Effect.try({
+      try: () => local ? selectRuntime(requested ?? "paseo", "local") : deliveryRuntime(requested),
+      catch: invalid,
+    });
+    if (runtime === "herdr" && [config.routes, task.routes, task.models].some(layer => Object.keys(layer ?? {}).length))
+      return yield* Effect.fail(invalid(new Error("Local Herdr delivery uses the host Pi profile. Remove conflicting role overrides.")));
     const scopes = yield* Effect.try({
       try: () => mergeScopes(factorySettings?.reviewScopes, task.reviewScopes),
       catch: invalid,
@@ -169,12 +177,18 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       models[role] = { ...models[role], ...settings };
     return { pin: {
       ...(factorySettings ? { schemaVersion: 2, baseline_commit: base, settings_tree: factorySettings.settingsTree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
+      ...(requested === undefined ? {} : { runtime }),
       ...(factorySettings?.reviewScopes || task.reviewScopes ? { review_scopes: scopes } : {}),
       required_checks: [...new Set([...(config.requiredChecks ?? []), ...task.requiredChecks])],
       models,
     }, config };
 
   });
+
+// Explicit local mode never grants permission to enter the managed PR route.
+export function resolveLocalConfig(repo: string, base: string, task: Task) {
+  return runLegacy(resolveSettingsEffect(repo, base, task, git, true)).pin;
+}
 
 export const resolveConfigEffect = (repo: string, base: string, task: Task, runGit = git) =>
   resolveSettingsEffect(repo, base, task, runGit).pipe(Effect.map(({ pin }) => pin));
@@ -226,6 +240,13 @@ export const repoRootEffect = (repo: string) =>
     return yield* Effect.try({ try: () => realpathSync(root), catch: io });
   });
 
+// Resolve the root and commit with the same isolated Git environment as the settings blobs.
+export function resolveBaseline(directory: string, revision = "HEAD") {
+  const repo = runLegacy(repoRootEffect(directory));
+  const base = runLegacy(git(repo, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}"));
+  return { repo, base };
+}
+
 // Route snapshots share the same committed-blob validation as repo-config.
 export const resolveRouteSnapshotEffect = (repo: string, base: string, task: Task) =>
   Effect.gen(function* () {
@@ -237,6 +258,7 @@ export const resolveRouteSnapshotEffect = (repo: string, base: string, task: Tas
     });
     return {
       ...("settings_tree" in config ? { schemaVersion: 2, baseline_commit: base, settings_tree: config.settings_tree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
+      ...(config.runtime ? { runtime: config.runtime } : {}),
       host_file: host ? { path: host.path, sha256: host.sha256 } : null,
       routes: Object.fromEntries(Object.entries(routes).map(([id, item]) => [id, { ...item, candidates: item.candidates ?? [{route: item.route, billing: billingFor(item.route)}], effortDowngrade: item.effortDowngrade ?? false }])) as Record<RoleId, ResolvedRoute>,
     };

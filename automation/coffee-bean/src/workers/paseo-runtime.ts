@@ -132,8 +132,11 @@ export const paseoRuntime: RuntimeAdapter = {
   },
   async receipt(job, binding, prompt) {
     const entries = log(job, binding);
+    // Paseo can remove trailing whitespace from --prompt-file. Keep the unique
+    // operation marker and message body exact and reject ambiguous matches.
+    const sent = prompt.trimEnd();
     const matches = entries.filter(
-      (entry) => entry.type === "user_message" && entry.text === prompt,
+      (entry) => entry.type === "user_message" && (entry.text === prompt || entry.text === sent),
     );
     const input = matches[0];
     if (matches.length !== 1 || !input?.messageId) return null;

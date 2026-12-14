@@ -1,3 +1,4 @@
+import { deliveryRuntime, IncompatibleRuntime } from "../shared/runtime-selection.ts";
 import { readReports, type ReviewPlan } from "../intake-task/checkpoint-review.ts";
 import { claudeEvidence } from "../routes/verify/claude.ts";
 import { matchesGitHubRepo } from "../shared/github-repo.ts";
@@ -22,7 +23,7 @@ import { checkAcceptance } from "../intake-task/open-reviewed-pr.ts";
 import { assignmentMessage } from "../intake-task/initial-delivery.ts";
 
 const root = packageRoot(import.meta.url);
-const skill = resolve(root, "../../skills/run-paseo-workflow/SKILL.md");
+const skill = resolve(root, "skills/deliver-task/SKILL.md");
 const guide = resolve(root, "skills/intake-task/references/review-to-pr.md");
 const helper = resolve(root, "skills/intake-task/scripts/dispatch-once.mjs");
 const publisher = resolve(root, "skills/intake-task/scripts/open-reviewed-pr.mjs");
@@ -147,7 +148,7 @@ type RunEndLookup = {
   since?: number | undefined;
   root?: string | undefined;
 };
-// Reads the run-paseo-workflow end marker (finish.md "Mark the run's end") for this
+// Reads the deliver-task end marker (finish.md "Mark the run's end") for this
 // coordinator. Returns the blocked reason for a current waiting or finished marker.
 export function runEndReason({ runId, attempt, name, since = 0, root = runsRoot() }: RunEndLookup) {
   const recordOf = (dir: string) => {
@@ -219,6 +220,14 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
         const hash = createHash("sha256").update(JSON.stringify(key)).digest("hex");
         const claimFile = join(dir, "handoffs", hash + ".json");
         const receiptFile = join(dir, "handoffs", hash + ".receipt.json");
+        // Replays use their saved settings. Only parse a runtime request for new work.
+        const preferences = job.expectedRunId !== undefined || existsSync(claimFile) ||
+          existsSync(join(dir, "settings.json")) || existsSync(join(dir, "required-checks.json"))
+          ? [] : [...job.accepted.matchAll(/^Delivery runtime:[ \t]*(.*)$/gim)];
+        if (preferences.length > 1)
+          return { state: "blocked", reason: "Specify a single delivery runtime." };
+        const requested = preferences[0]?.[1]?.trim().toLowerCase();
+        const runtime = requested === undefined ? undefined : deliveryRuntime(requested);
         function existingRunValid() {
           if (job.expectedRunId === undefined) return true;
           try {
@@ -350,13 +359,16 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           });
           settings = yield* resolveConfigAsyncEffect(checkout, baseline, {
             ...(legacyAssignment ? {} : { reviewScopes }),
+            ...(runtime ? { runtime } : {}),
             requiredChecks: ["confirmed-acceptance"],
           }).pipe(Effect.mapError((error) => failure(error.cause)));
         }
+        deliveryRuntime(settings.runtime);
         if (settings.baseline_commit !== baseline) return { state: "blocked", reason: "Pinned project checks differ from the baseline configuration." };
         if (!existsSync(settingsFile)) yield* once(settingsFile, JSON.stringify(settings) + "\n");
         if (existsSync(requiredFile)) {
           const required = parse(requiredFile);
+          deliveryRuntime(required.runtime);
           if (
             required.baseline_commit !== baseline ||
             JSON.stringify(required.review_scopes) !== JSON.stringify(settings.review_scopes) ||
@@ -375,22 +387,29 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
 
         } else yield* once(requiredFile, JSON.stringify(settings) + "\n");
         const pinned = existsSync(claimFile) ? parse(claimFile) : undefined;
+        deliveryRuntime(pinned?.runtime);
         // Replay old launch arguments when resuming a claim from before run-length routing.
         const confirmedLength = /(?:^|\n)Run length: (short|long)\s*$/.exec(job.accepted)?.[1];
         const runLength = pinned && pinned.runLength === undefined ? undefined : confirmedLength;
         const { resolveRoutes } = yield* Effect.promise(() => import("../routes/resolve.ts"));
+        function pinnedRoutes() {
+          const pin = parse(routesFile);
+          deliveryRuntime(pin.runtime);
+          return pin.routes;
+        }
         let routes;
-        if (existsSync(routesFile)) routes = parse(routesFile).routes;
+        if (existsSync(routesFile)) routes = pinnedRoutes();
         else if (pinned) routes = resolveRoutes({ repo: { models: settings.models ?? {} } });
         else {
           const { resolveRouteSnapshotEffect } = yield* Effect.promise(
             () => import("../intake-task/repo-config.ts"),
           );
           const snapshot = yield* resolveRouteSnapshotEffect(checkout, baseline, {
+            ...(settings.runtime ? {runtime: settings.runtime} : {}),
             requiredChecks: ["confirmed-acceptance"],
           }).pipe(Effect.mapError((error) => failure(error.cause)));
           yield* once(routesFile, JSON.stringify(snapshot) + "\n");
-          routes = parse(routesFile).routes;
+          routes = pinnedRoutes();
         }
         const coordinatorId = runLength === "long" ? "coordinator-long" : "coordinator-short";
         const coordinatorRoute = routes[coordinatorId].route;
@@ -758,7 +777,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             runId,
           };
         }
-        const savedRoutes = existsSync(routesFile) ? parse(routesFile).routes : undefined;
+        const savedRoutes = existsSync(routesFile) ? pinnedRoutes() : undefined;
         const routeEvents = savedRoutes
           ? (yield* Effect.promise(() => import("../routes/pick.ts"))).readEvents(routesFile, savedRoutes)
           : undefined;
@@ -902,7 +921,13 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           };
         }
         return { state: "review-ready", prUrl: release.prUrl, runId };
-      }).pipe(Effect.catchDefect((cause) => Effect.fail(failure(cause))));
+      }).pipe(
+        Effect.catchDefect((cause) => Effect.fail(failure(cause))),
+        Effect.catchIf(
+          (error) => error.cause instanceof IncompatibleRuntime,
+          (error) => Effect.succeed({ state: "blocked", reason: error.message }),
+        ),
+      );
     },
   };
 }

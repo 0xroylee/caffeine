@@ -47,7 +47,7 @@ Double-quoted `\u` and `\U` escapes must decode to well-formed Unicode: a lone s
 
 | Spec fields | Coffee Bean behavior |
 | --- | --- |
-| `harness`, worker `x-coffee-bean`, factory `x-coffee-bean.requiredChecks` and `x-coffee-bean.reviewScopes` | Applied to routes, checks or [review scopes](#review-scopes). |
+| `harness`, worker `x-coffee-bean`, factory `x-coffee-bean.runtime`, `x-coffee-bean.requiredChecks` and `x-coffee-bean.reviewScopes` | Applied to [runtime selection](#runtime-selection), routes, checks or [review scopes](#review-scopes). |
 | `schemaVersion`, `name`, `description`, `repositories`, `codeForges`, `workerRole` | Validated, but repository and forge descriptions are not checked against the product. |
 | `workerDefaults: {model: auto}` | Keeps role defaults. |
 | Worker body, `skills`, stages, automations, runners, webhooks, and other execution fields such as secrets and network policy | Stop intake because Coffee Bean does not act on them. |
@@ -64,6 +64,12 @@ node "$intake_skill/scripts/repo-config.mjs" --repo "$product_repo" --base "$bas
 Bun works in place of Node; omit `--out` to preview. The helper reads Git objects at the confirmed baseline. A configured pin records `settings_tree`, the Git tree ID for `.coffee-bean`. Without settings it keeps the v1 bytes with `config_blob: null`. Reusing identical bytes is allowed; different bytes at the same pin path stop. Resume with saved pins. If a pin is lost, recover it from the confirmed baseline and original brief. A Git revert applies to runs based on the revert. Before dispatch, if no route pin or claim exists, resume builds the route snapshot from the baseline. An existing `config.json` stops intake and names `factory.yaml`; there is no fallback or migration command.
 
 Compatibility with Warp's product is untested. Warp's published examples use `schemaVersion: v1alpha1` and extra fields and do not validate against the 0.1 schemas. `harness.type` is passed through as the Coffee Bean provider ID, such as `claude`; availability is checked later. `claude-code` is not an alias for `claude`. The spec repository was created on 2026-12-09 and may change.
+
+## Runtime selection
+
+Use `x-coffee-bean.runtime` in the baseline factory file for the repository preference. For example, add `runtime: paseo` alongside `requiredChecks`. An explicit task preference such as `{"requiredChecks":[],"runtime":"herdr"}` overrides it. The known names are `paseo`, `herdr` and `orca`. Paseo handles Lark and PR delivery. For a local Herdr change, use [local Pi delivery](../../deliver-task/references/runtime.md#local-herdr-delivery) and name at least one required check. The example Herdr request is incompatible with the PR handoff. For Lark, include `Delivery runtime: NAME` on its own line in the confirmed brief only for an explicit request.
+
+The settings and route pins preserve an explicit selection. With no preference, both keep their original format and default to Paseo. On resume use the [saved runtime](../../deliver-task/references/runtime.md#resume). Local jobs have separate host settings.
 
 ## Scorers and benchmarks
 
@@ -123,4 +129,4 @@ For “Require architecture review, skip visual polish and check keyboard naviga
 }
 ```
 
-Task fields override matching repository fields by ID. If a scope comes from the coordinator instead, retain the partial override until planning. For example, a focus-only override for `correctness` keeps its required mode. Supply missing conditions and focus from the proposed scope or the confirmed task at planning. Disabled IDs stay in the pin so automatic selection cannot bring them back. Other repository scopes remain in effect. The coordinator fills uncovered risks at [planning and freeze](../../../../../skills/run-paseo-workflow/references/review.md#assign-checkpoint-reviews). Correctness always covers the complete checkpoint. It cannot be disabled or downgraded, and no mode changes the required checks.
+Task fields override matching repository fields by ID. If a scope comes from the coordinator instead, retain the partial override until planning. For example, a focus-only override for `correctness` keeps its required mode. Supply missing conditions and focus from the proposed scope or the confirmed task at planning. Disabled IDs stay in the pin so automatic selection cannot bring them back. Other repository scopes remain in effect. The coordinator fills uncovered risks at [planning and freeze](../../deliver-task/references/review.md#assign-checkpoint-reviews). Correctness always covers the complete checkpoint. It cannot be disabled or downgraded, and no mode changes the required checks.

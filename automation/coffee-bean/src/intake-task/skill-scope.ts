@@ -11,7 +11,7 @@ type Group = {
   revision?: string;
   files: Record<string, string>;
 };
-type Rule = { roles: string[]; when: string };
+type Rule = { roles: string[]; when: string; aliasFor?: string };
 type Policy = {
   sources: Record<string, Group>;
   defaults: Record<string, string[]>;
@@ -90,14 +90,15 @@ function select(
       `Unknown role: ${role}. Choose one of ${Object.keys(policy.defaults).join(", ")}.`,
     );
   }
-  const selected = new Set(policy.defaults[role]);
+  const canonical = (name: string) => policy.onDemand[name]?.aliasFor ?? name;
+  const selected = new Set(policy.defaults[role]!.map(canonical));
   for (const name of values.need) {
     if (!Object.hasOwn(policy.onDemand, name) || !policy.onDemand[name]!.roles.includes(role)) {
       throw new Error(`No on-demand rule for ${name} on ${role}.`);
     }
-    selected.add(name);
+    selected.add(canonical(name));
   }
-  for (const name of values.loaded) selected.delete(name);
+  for (const name of values.loaded) selected.delete(canonical(name));
   for (const name of selected) {
     if (!catalog.has(name)) throw new Error(`Missing source in allowlist: ${name}`);
   }
