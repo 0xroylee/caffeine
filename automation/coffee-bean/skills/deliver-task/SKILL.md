@@ -1,11 +1,11 @@
 ---
-name: run-paseo-workflow
-description: Run or resume confirmed design, implementation or independent review in Paseo, or compare workflow runs.
+name: deliver-task
+description: Coordinate a confirmed Coffee Bean task through design, implementation or independent review. Resume an existing delivery or compare workflow runs.
 ---
 
-# Run Paseo workflow
+# Deliver a task
 
-Invoke `/run-paseo-workflow` in Claude Code, `$run-paseo-workflow` in Codex, or `/skill:run-paseo-workflow` in Pi. A confirmed delivery handoff from `intake-task` also selects this workflow. Resume an existing run from its record.
+Invoke `/deliver-task` in Claude Code, `$deliver-task` in Codex, or `/skill:deliver-task` in Pi. A confirmed delivery handoff from `intake-task` also selects this workflow. Resume an existing run from its record.
 
 ## Route the request
 
@@ -47,7 +47,7 @@ Use the [intake routing rule](../intake-task/references/handoff.md#choose-the-co
 
 ## Stage references
 
-Read the reference for the active stage. At launch, use [worker context](references/worker-context.md) to resolve required skills and optional methods on the worker’s host. Paseo owns roles, budgets, permissions and verdicts.
+Read the reference for the active stage. At launch, use [worker context](references/worker-context.md) to resolve required skills and optional methods on the worker’s host. Coffee Bean defines roles, budgets, permission checks and review rules. Paseo hosts the managed agents and records their activity.
 
 | When | Read and act |
 | --- | --- |

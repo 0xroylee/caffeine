@@ -37,7 +37,7 @@ Bean names a provider, model and effort for each role in the [route defaults](..
 
 A harness is the program that turns model calls into work. It reads and edits files, runs commands, manages its context window, asks for permission and starts its own subagents. Claude Code, Codex, Pi and OpenCode are harnesses. In akari's terms they own the two inner loops. The agent loop goes model, tool, result, model. The verify loop goes act, check, fix.
 
-Bean leaves all of that alone. Each worker gets a role, the outcome that matters, the evidence that will settle it and the boundaries for its role. The harness decides how to get there. The workflow says so in one line: "The worker chooses how to get there." [Who does the work](../skills/run-paseo-workflow/SKILL.md#who-does-the-work)
+Bean leaves all of that alone. Each worker gets a role, the outcome that matters, the evidence that will settle it and the boundaries for its role. The harness decides how to get there. The workflow says so in one line: "The worker chooses how to get there." [Who does the work](../automation/coffee-bean/skills/deliver-task/SKILL.md#who-does-the-work)
 
 Bean also keeps worker context small. Ordinary planner, builder, fixer and reviewer assignments start with zero extra skill bodies. Only intake, the coordinator and the map worker read a Bean skill on entry. [Worker context](../automation/coffee-bean/README.md#worker-context)
 
@@ -67,7 +67,7 @@ The delivery path is a graph you can open in a text editor. The [board blueprint
 
 Bean fixes structure only at gates and at places where state must survive. The gates are your confirmation, the frozen candidate, the independent verdict, and your authorization to publish or merge. Between gates the coordinator decides. It does the work itself or delegates, chooses a planner, splits units and picks the checks that prove the result. akari reaches the same rule for their example agent: "put structure where it carries state or a gate, and leave the rest to the model."
 
-You can stop the graph early. Delivery can end at the brief, a design, a review verdict, or a reviewed local diff with no PR. [Delivery routes](../skills/run-paseo-workflow/SKILL.md#route-the-request)
+You can stop the graph early. Delivery can end at the brief, a design, a review verdict, or a reviewed local diff with no PR. [Delivery routes](../automation/coffee-bean/skills/deliver-task/SKILL.md#route-the-request)
 
 ### The loops
 
@@ -78,9 +78,9 @@ The harness owns the inner loops. Bean adds the outer ones and gives each one a 
 | Evaluator | Independent reviewers share one frozen candidate and its check results. Required scopes must pass. | Investigate remaining blockers from round three and continue within budget. Advisory findings stay visible without holding delivery. |
 | Session | Resume from the run record after a crash, a lost reply or a host restart | A repeated confirmation resumes the existing run and never starts a second one |
 | Triggered | A Lark mention, a GitHub issue, and scheduled daily and weekly Lark reports | Every delivery needs a confirmed brief |
-| Improvement | The [bug FAQ](bug-faq.md) records causes and prevention checks. The [comparison procedure](../skills/run-paseo-workflow/references/compare-runs.md) scores two versions of a skill on the same cases | Results are reports for the skill author |
+| Improvement | The [bug FAQ](bug-faq.md) records causes and prevention checks. The [comparison procedure](../automation/coffee-bean/skills/deliver-task/references/compare-runs.md) scores two versions of a skill on the same cases | Results are reports for the skill author |
 
-When blockers exhaust the unit budget or an explicit review cap, the coordinator saves a revised plan and links a sub-issue where authorized. Independent work continues. Each unit also has a fresh-token and wall-clock budget, with one automatic 50% extension. [Verdict rules](../skills/run-paseo-workflow/references/review.md#decide-and-act) · [Budgets](../skills/run-paseo-workflow/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
+When blockers exhaust the unit budget or an explicit review cap, the coordinator saves a revised plan and links a sub-issue where authorized. Independent work continues. Each unit also has a fresh-token and wall-clock budget, with one automatic 50% extension. [Verdict rules](../automation/coffee-bean/skills/deliver-task/references/review.md#decide-and-act) · [Budgets](../automation/coffee-bean/skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
 
 ### Side effects that happen once
 
@@ -88,7 +88,7 @@ akari warns that a resumed step repeats any side effect that ran before the paus
 
 - [dispatch-once](../automation/coffee-bean/src/intake-task/dispatch-once.ts) allows one coordinator per repo, issue, scope revision and route. If the launch reply is lost, it finds the agent it already started by its title. If the send reply is lost, it looks for the exact brief in that agent's timeline. It never sends the brief twice.
 - [open-reviewed-pr](../automation/coffee-bean/src/intake-task/open-reviewed-pr.ts) commits the reviewed bytes, pushes and opens the PR. On resume it checks for the existing PR and its head SHA first.
-- The [launch gate](../skills/run-paseo-workflow/references/launch-gate.md) checks that a new worker replied READY and that the provider's own records show the pinned model and effort. A mismatch stops the assignment.
+- The [launch gate](../automation/coffee-bean/skills/deliver-task/references/launch-gate.md) checks that a new worker replied READY and that the provider's own records show the pinned model and effort. A mismatch stops the assignment.
 
 Each of these started as a sentence in a skill and moved into code when the sentence wasn't enough. akari recommends the same move, from rules the agent has to remember to checks the environment enforces.
 

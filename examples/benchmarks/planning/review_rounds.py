@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 
 from boundary import codex
-from run import HERE, SKILL, git, run
+from run import git, read_guide, run, skill_at
 
 COORDINATOR = """Act as the implementation coordinator for a reviewed local diff. Use only
 the checkpoint and the supplied guides. The requester has adopted no additional scope.
@@ -86,8 +86,8 @@ README_CONTROL = (
 
 
 def guide(ref, name):
-    path = SKILL / "references" / (name + ".md")
-    return (HERE.parents[2] / path).read_text() if ref == "WORKTREE" else git("show", f"{ref}:{path}")
+    path = skill_at(ref) / "references" / (name + ".md")
+    return read_guide(ref, path)
 
 
 def replay(folder, name, review, implement):

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = Path("automation/coffee-bean")
 BASE = "52e9ef5482181465b31dce582e253ab08f3a8ee9"
 FIX = "fd36c148585dcd73548c7bfe9729a74f93e6f3ee"
-SKILL = Path("skills/run-paseo-workflow")
+SKILL = PACKAGE / "skills/deliver-task"
 TASKS = {
     "verify": (
         "src/routes/verify/index.ts", "test/route-verify.test.ts",
@@ -39,8 +39,10 @@ def original(path, rev=BASE):
 
 def prompt(task, arm):
     source, test, brief = TASKS[task]
-    ref = SKILL / "references/implement.md"
-    instructions = original(ref, "379a692").decode() if arm == "A" else (ROOT / ref).read_text()
+    if arm == "A":
+        instructions = original("skills/run-paseo-workflow/references/implement.md", "379a692").decode()
+    else:
+        instructions = (ROOT / SKILL / "references/implement.md").read_text()
     instructions = instructions.split("## Correction assignment")[0]
     if arm == "B":
         guidance = (ROOT / SKILL / "SKILL.md").read_text().split("## Bounded output")[1].split("## Roles")[0]

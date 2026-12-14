@@ -191,6 +191,7 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
       assert.equal(stopped.state, "blocked");
       assert.match(stopped.reason, /finished without review-ready evidence/);
       assert.equal(readFileSync(join(home, "count"), "utf8"), "x");
+      assert.ok(assignment.includes("/skills/deliver-task/SKILL.md"));
       assert.match(assignment, /--review-plan/);
       const jobDir = join(checkout, "..");
       assert.equal(
@@ -253,9 +254,10 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
       return;
     }
     const legacyDir = join(dir, "state", "owner", "repo", "9");
+    const legacyPacket = "Read skills/run-paseo-workflow/SKILL.md now. Legacy assignment.\n";
     writeFileSync(
       join(legacyDir, "assignment.md"),
-      "legacy assignment bytes\n",
+      legacyPacket,
     );
     writeFileSync(
       join(legacyDir, "required-checks.json"),
@@ -288,12 +290,12 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
     assert.deepEqual(await restarted.advance(job), { state: "running", runId });
     assert.equal(
       readFileSync(join(legacyDir, "assignment.md"), "utf8"),
-      "legacy assignment bytes\n",
+      legacyPacket,
     );
     assert.equal(readFileSync(join(home, "count"), "utf8"), "x");
     assert.match(
       readFileSync(join(home, "sent"), "utf8"),
-      /legacy assignment bytes/,
+      /skills\/run-paseo-workflow\/SKILL\.md/,
     );
     const jobDir = join(dir, "state", "owner", "repo", "9"),
       tree = "c".repeat(40),

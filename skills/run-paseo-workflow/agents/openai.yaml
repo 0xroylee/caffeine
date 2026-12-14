@@ -1,6 +1,0 @@
-interface:
-  display_name: "Run Paseo Workflow"
-  short_description: "Paseo planning, fast development and independent review"
-  default_prompt: "Use $run-paseo-workflow with the confirmed brief for design, implementation or independent review."
-policy:
-  allow_implicit_invocation: false

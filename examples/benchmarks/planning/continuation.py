@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from run import HERE, SKILL, git, run
+from run import git, read_guide, run, skill_at
 
 MODEL = "claude-sonnet-5-5"
 INSTRUCTION = """You are the Paseo coordinator at the checkpoint below. Decide what you would do
@@ -94,8 +94,8 @@ CASES = {
 def load_guides(ref):
     guides = []
     for name, heading in SECTIONS.items():
-        path = SKILL / "references" / f"{name}.md"
-        source = (HERE.parents[2] / path).read_text() if ref == "WORKTREE" else git("show", f"{ref}:{path}")
+        path = skill_at(ref) / "references" / f"{name}.md"
+        source = read_guide(ref, path)
         section = source.split(heading + "\n", 1)[1]
         if name != "review":
             section = section.split("\n## ", 1)[0]

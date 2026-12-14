@@ -57,7 +57,7 @@ You can also ask Coffee Bean to file an issue from chat. To offer a form, copy [
 | Intake | [intake-task](skills/intake-task/SKILL.md) finds or files the issue. The host’s `grilling` skill or the interview steps in `intake-task` resolve open decisions. |
 | Automation design | For automation requests, [design-automation-flow](skills/design-automation-flow/SKILL.md) identifies triggers, effects, failure recovery and acceptance scenarios during intake and planning. |
 | Confirmation | The requester confirms the outcome, scope, route, acceptance check and permitted actions. Intake-only ends with the brief. |
-| Delivery | [run-paseo-workflow](../../skills/run-paseo-workflow/SKILL.md#route-the-request) receives the confirmed brief once. Design returns a specification and dry-run scenarios. Review returns a verdict. For implementation, confirm commit, branch push and PR creation once. The coordinator [loops through independent review and opens the PR](skills/intake-task/references/review-to-pr.md), with [deeper investigation from round three](../../skills/run-paseo-workflow/references/review.md#continue-the-checkpoint). |
+| Delivery | [deliver-task](skills/deliver-task/SKILL.md#route-the-request) receives the confirmed brief once. Design returns a specification and dry-run scenarios. Review returns a verdict. For implementation, confirm commit, branch push and PR creation once. The coordinator [loops through independent review and opens the PR](skills/intake-task/references/review-to-pr.md), with [deeper investigation from round three](skills/deliver-task/references/review.md#continue-the-checkpoint). |
 
 </details>
 
@@ -80,7 +80,7 @@ Commit an optional [`.coffee-bean/factory.yaml`](skills/intake-task/references/r
 | A launch succeeds but its receipt is lost | Reconcile with the existing worker before dispatching again. |
 | A staging-only price editor changes calculation, storage and display | Confirm rounding and unreadable-price handling. For example, edit, save and reopen one USD invoice. Rounding a total of 2.005 half up once gives 201 stored cents and a displayed $2.01. Resolve any mismatch before extending the editor. Then check the one-time migration of retained staging data, including an unreadable total shown as “Needs review” with the raw value removed. Rerun the original invoice check. |
 | A typo changes only help text | Confirm the corrected wording and check the displayed text. |
-| Make a CSV export 100× faster and simplify its writer | The [optimization plan](../../skills/run-paseo-workflow/references/module-optimization.md) fixes the workload and checks row order, duplicate rows and write failures. Review the measured speedup and code removed as separate results. |
+| Make a CSV export 100× faster and simplify its writer | The [optimization plan](skills/deliver-task/references/module-optimization.md) fixes the workload and checks row order, duplicate rows and write failures. Review the measured speedup and code removed as separate results. |
 | First review and required checks pass | Publish the authorized PR in round 1. |
 | A confirmed implementation needs one correction, then passes | Check the regression on a deliberately faulty copy and on the corrected candidate. Accept the second review. Commit and push the reviewed tree, open one PR, and record its verified URL. |
 | PR creation succeeds but the worker loses the response | Resume from publication and verify the existing PR and head SHA. |
@@ -92,11 +92,11 @@ Run `bun run bench` from `automation/coffee-bean` to [benchmark managed delivery
 
 ## Worker context
 
-Edit `defaults` in the [skill allowlist](skills/intake-task/references/skill-policy.json) to change the skills a role reads on entry. `onDemand` lists the roles and task conditions for optional skills. `sources` maps skill IDs to files. Press `5` in the [terminal board](lark/README.md#open-the-terminal-board) to see the file and its current defaults. Intake reads `intake-task`, the coordinator reads `run-paseo-workflow`, and a map worker reads `create-product-feature-map`. Ordinary planner, builder, fixer and reviewer assignments start with zero additional skill bodies. For visual acceptance, the Codex session with access to the app uses the installed Capture plugin. Select a screenshot for a static result or a recording for motion. Pass the artifact to the reviewer. [Visual evidence and missing captures](../../skills/run-paseo-workflow/references/review.md#visible-ui-captures)
+Edit `defaults` in the [skill allowlist](skills/intake-task/references/skill-policy.json) to change the skills a role reads on entry. `onDemand` lists the roles and task conditions for optional skills. `sources` maps skill IDs to files. Press `5` in the [terminal board](lark/README.md#open-the-terminal-board) to see the file and its current defaults. Intake reads `intake-task`, the coordinator reads `deliver-task`, and a map worker reads `create-product-feature-map`. Ordinary planner, builder, fixer and reviewer assignments start with zero additional skill bodies. For visual acceptance, the Codex session with access to the app uses the installed Capture plugin. Select a screenshot for a static result or a recording for motion. Pass the artifact to the reviewer. [Visual evidence and missing captures](skills/deliver-task/references/review.md#visible-ui-captures)
 
 | Allowlisted source | Entries |
 | --- | --- |
-| This repo and its installed skills | `intake-task`, `run-paseo-workflow`, `create-product-feature-map`, `design-automation-flow`, `label-pr-by-area` (PR labeling), `bug-faq`, `author-skill` (skill creation or edits), `review-skill` (explicit skill review), `init-agents` (explicit setup) |
+| This repo and its installed skills | `intake-task`, `deliver-task`, `create-product-feature-map`, `design-automation-flow`, `label-pr-by-area` (PR labeling), `bug-faq`, `author-skill` (skill creation or edits), `review-skill` (explicit skill review), `init-agents` (explicit setup) |
 | Codex Capture plugin on the evidence host | `capture-screenshot`, `capture-demo-video`. When resolving files with `--from`, supply the installed Capture plugin’s `skills` directory. |
 | [Matt Pocock’s skills](https://github.com/mattpocock/skills/tree/fe3b143d813e0d9f0b22531e4e4c5f239745d643/skills), trusted local copies or pinned upstream | `grilling`, `codebase-design` |
 | [Cursor pstack](https://github.com/cursor/plugins/tree/eb55343ae3a4756eb49fee9367d1e870992414b4/pstack), pinned checkout or remote file | `pstack-never-block-on-the-human`, `pstack-idempotency`, `pstack-prototype` (playbook), `pstack-statechart`, `pstack-blast-radius`, `pstack-benchmark-checklist` (explicit comparison) |
@@ -107,7 +107,7 @@ From the repository root, list every source and its exact file without loading a
 node automation/coffee-bean/skills/intake-task/scripts/skill-scope.mjs --catalog
 ```
 
-[Worker launch controls](../../skills/run-paseo-workflow/references/worker-context.md) explain how to load just the selected files and verify a hard host limit. The host may still advertise other installed skills.
+[Worker launch controls](skills/deliver-task/references/worker-context.md) explain how to load just the selected files and verify a hard host limit. The host may still advertise other installed skills.
 
 ### Scorers and benchmarks
 

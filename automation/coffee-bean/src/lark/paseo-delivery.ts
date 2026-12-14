@@ -22,7 +22,7 @@ import { checkAcceptance } from "../intake-task/open-reviewed-pr.ts";
 import { assignmentMessage } from "../intake-task/initial-delivery.ts";
 
 const root = packageRoot(import.meta.url);
-const skill = resolve(root, "../../skills/run-paseo-workflow/SKILL.md");
+const skill = resolve(root, "skills/deliver-task/SKILL.md");
 const guide = resolve(root, "skills/intake-task/references/review-to-pr.md");
 const helper = resolve(root, "skills/intake-task/scripts/dispatch-once.mjs");
 const publisher = resolve(root, "skills/intake-task/scripts/open-reviewed-pr.mjs");
@@ -147,7 +147,7 @@ type RunEndLookup = {
   since?: number | undefined;
   root?: string | undefined;
 };
-// Reads the run-paseo-workflow end marker (finish.md "Mark the run's end") for this
+// Reads the deliver-task end marker (finish.md "Mark the run's end") for this
 // coordinator. Returns the blocked reason for a current waiting or finished marker.
 export function runEndReason({ runId, attempt, name, since = 0, root = runsRoot() }: RunEndLookup) {
   const recordOf = (dir: string) => {

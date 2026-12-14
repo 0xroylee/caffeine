@@ -12,7 +12,7 @@ import time
 from uuid import uuid4
 
 from delivery import GUIDES, START
-from run import SKILL, git
+from run import git, read_guide, skill_at
 
 MODEL = "claude-sonnet-5-5"
 FINDINGS = {
@@ -160,7 +160,7 @@ def main():
         guide = (GUIDES / "kickoff.md").read_text()
     else:
         revision = git("rev-parse", "--verify", "--end-of-options", args.guide_ref + "^{commit}").strip()
-        guide = git("show", f"{revision}:{SKILL.as_posix()}/references/kickoff.md")
+        guide = read_guide(revision, skill_at(revision) / "references/kickoff.md")
     if args.output:
         output = args.output.resolve()
         output.mkdir(parents=True)

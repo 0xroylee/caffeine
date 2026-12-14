@@ -45,6 +45,44 @@ function fixture(t) {
   return { upstream, clone, env, bin, dir, git, write, commit, run };
 }
 
+test('both hosts expose deliver-task and resolve old handoffs to the same workflow', t => {
+  const f = fixture(t);
+  const legacy = 'run-paseo-workflow';
+  for (const host of [f.env.CODEX_HOME, f.env.CLAUDE_CONFIG_DIR]) {
+    mkdirSync(join(host, 'skills'), { recursive: true });
+    symlinkSync(join(project, 'skills', legacy), join(host, 'skills', legacy));
+  }
+  const install = spawnSync(join(project, 'install'), ['all'], { cwd: f.dir, env: f.env, encoding: 'utf8' });
+  assert.equal(install.status, 0, install.stderr);
+  for (const host of [f.env.CODEX_HOME, f.env.CLAUDE_CONFIG_DIR]) {
+    const skills = join(host, 'skills');
+    const old = join(skills, legacy);
+    const current = join(skills, 'deliver-task');
+    const redirect = readFileSync(join(old, 'SKILL.md'), 'utf8');
+    assert.match(redirect, /^name: run-paseo-workflow$/m);
+    assert.match(redirect, /^## Bounded output$/m);
+    const target = redirect.match(/\[deliver-task\]\(([^)]+)\)/)[1];
+    assert.equal(realpathSync(join(old, target)), realpathSync(join(current, 'SKILL.md')));
+    const sourceTarget = join(realpathSync(old), target);
+    assert.ok(lstatSync(dirname(sourceTarget)).isDirectory(), 'repository link avoids symlink traversal');
+    assert.match(readFileSync(join(current, 'SKILL.md'), 'utf8'), /^name: deliver-task$/m);
+    // Hosts normalize the installed path before opening it, without resolving symlinks first.
+    for (const entry of [old, current]) {
+      const implementation = readFileSync(join(entry, 'references/implement.md'), 'utf8');
+      const mapRules = implementation.match(/`(create-product-feature-map\/references\/reconcile.md)`/);
+      assert.ok(mapRules && existsSync(join(skills, mapRules[1])), 'installed map evidence rules');
+    }
+    for (const name of ['author-skill', 'review-skill']) {
+      const text = readFileSync(join(skills, name, 'SKILL.md'), 'utf8');
+      const comparison = text.match(/`(deliver-task\/references\/compare-runs.md)`/);
+      assert.ok(comparison && existsSync(join(skills, comparison[1])), 'installed comparison guide');
+    }
+    for (const file of ['references/kickoff.md', 'references/review.md', 'scripts/review-context.mjs']) {
+      assert.equal(realpathSync(join(old, file)), realpathSync(join(current, file)));
+    }
+  }
+});
+
 test('installed command updates its own checkout from another repository', t => {
   const f = fixture(t);
   const caller = join(f.dir, 'another project');

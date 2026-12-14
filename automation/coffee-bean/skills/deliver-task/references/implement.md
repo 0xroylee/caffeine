@@ -26,7 +26,7 @@ Read the report and actual diff. On a recurring failure, [diagnose, replan and c
 
 ## Sync an existing product map
 
-The map must describe the reviewed candidate's affected outcomes, entry points, checks and relationships before freeze. The coordinator can sync the affected rows directly or assign the map alone to `feature-map-sync`. Use the [map evidence rules](../../create-product-feature-map/references/reconcile.md). A map edit cannot resolve a product regression. Keep map reviews read-only and give a shared map one writer at integration.
+The map must describe the reviewed candidate's affected outcomes, entry points, checks and relationships before freeze. The coordinator can sync the affected rows directly or assign the map alone to `feature-map-sync`. Read the map evidence rules at `create-product-feature-map/references/reconcile.md` under the host’s skill root. A map edit cannot resolve a product regression. Keep map reviews read-only and give a shared map one writer at integration.
 
 ## Parallel units
 
