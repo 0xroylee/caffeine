@@ -375,13 +375,14 @@ export function openBridge({
     }
     function enqueue<T>(root: string, run: () => Promise<T>, settled?: (r: PromiseSettledResult<T>) => void): Promise<T> {
       const previous = pending.get(root) ?? Promise.resolve();
-      const next = previous.catch(() => {}).then(run);
+      const next = previous.catch(() => {}).then(run).finally(() => closeCards(root));
       pending.set(root, next);
       if (settled) void next.then(value => settled({ status: "fulfilled", value }), reason => settled({ status: "rejected", reason }));
       return next.finally(() => { if (pending.get(root) === next) pending.delete(root); });
     }
     function scheduleClick(click: Click) {
       void enqueue(click.root, async () => {
+        await closeCards(click.root);
         const { root, id, requester, receipt, stamp, card, answer } = click;
         if (!cards!.canResume(click)) {
           cards!.finish(click);
@@ -677,6 +678,46 @@ export function openBridge({
       return deliver(root, digest("status", appId, chatId, root, event), text, true, false, card);
     }
     // Tokens are fetched before claiming the external write. An auth failure is safe to retry.
+    const tenantToken = () => Effect.gen(function* () {
+      const auth = yield* larkRequest(
+          request,
+          "https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
+          },
+          10000,
+        ).pipe(Effect.mapError((error) => error.cause));
+      const data = yield* Effect.tryPromise({ try: () => auth.json(), catch: (error) => error });
+      if (!auth.ok || data.code !== 0 || !data.tenant_access_token) {
+        throw new Error("Lark tenant authentication failed.");
+      }
+      return data.tenant_access_token as string;
+    });
+    async function closeCards(root: string): Promise<void> {
+      try {
+        if (!cards) return;
+        const pendingCards = cards.toClose(root);
+        if (!pendingCards.length) return;
+        let token: string | undefined;
+        try { token = await Effect.runPromise(tenantToken()); } catch { /* each card is latched below */ }
+        for (const card of pendingCards) {
+          let result: number | "network" = "network";
+          try {
+            if (token) {
+              const response = await Effect.runPromise(larkRequest(request,
+                "https://open.larksuite.com/open-apis/im/v1/messages/" + encodeURIComponent(card.receipt),
+                { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ content: JSON.stringify(card.content) }) }, 10000));
+              const data = await response.json();
+              result = typeof data.code === "number" && (response.ok || data.code !== 0) ? data.code : "network";
+            }
+          } catch { result = "network"; }
+          cards.markClosed(card.id, result === 0 ? "ok" : "failed");
+          if (result !== 0) console.warn("Lark card could not be closed:", result, card.receipt);
+        }
+      } catch { console.error("Lark card closure failed."); }
+    }
     async function deliver(
       root: string | null,
       id: string,
@@ -708,20 +749,7 @@ export function openBridge({
         const existing = read();
         if ((!freezeText && existing.body_hash !== hash) || existing.claimed)
           return result(existing);
-        const auth = yield* larkRequest(
-          request,
-          "https://open.larksuite.com/open-apis/auth/v3/tenant_access_token/internal",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
-          },
-          10000,
-        ).pipe(Effect.mapError((error) => error.cause));
-        const data = yield* Effect.tryPromise({ try: () => auth.json(), catch: (error) => error });
-        if (!auth.ok || data.code !== 0 || !data.tenant_access_token) {
-          throw new Error("Lark tenant authentication failed.");
-        }
+        const token = yield* tenantToken();
         if (recordOnBoard) {
           yield* Effect.tryPromise({
             try: () => team.reply(lookup(root!)!, { id, text, noSync: true }),
@@ -739,7 +767,7 @@ export function openBridge({
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              Authorization: "Bearer " + data.tenant_access_token,
+              Authorization: "Bearer " + token,
             },
             body: JSON.stringify({
               msg_type: payload ? "interactive" : "text",

@@ -702,3 +702,23 @@ test("CARDS J2 spooled card clicks answer as the requester only", async () => wi
   const board = await j.stop(worker);
   assert.ok(board.some(row => row.re && row.text.includes("新增商品")));
 }), 35000);
+
+
+test("CARDS J3 a spooled click closes its card once", async () => withSpoolJourney(async (j) => {
+  const worker = await j.start("cards");
+  j.publish("om_card_root", fixture("om_card_root"));
+  await j.ingested("om_card_root");
+  j.publish("card_ev_a", cardEvent("ev_a", "om_fixture_ack_1"));
+  await j.ingested("card_ev_a");
+  await until(() => j.lines("patches").length === 1, "Card was not patched");
+  const patch = JSON.parse(j.lines("patches")[0]!);
+  assert.ok(patch.url.endsWith("/messages/om_fixture_ack_1"));
+  assert.ok(!patch.body.content.includes('"button"'));
+  assert.ok(patch.body.content.includes("✅ 已選：新增商品"));
+  j.publish("card_ev_a", cardEvent("ev_a", "om_fixture_ack_1"));
+  await j.ingested("card_ev_a");
+  j.publish("card_ev_other", cardEvent("ev_other", "om_fixture_ack_2", "ou_other"));
+  await until(() => j.missing("card_ev_other"));
+  assert.equal(j.lines("patches").length, 1);
+  await j.stop(worker);
+}), 25000);

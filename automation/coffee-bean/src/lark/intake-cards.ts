@@ -49,7 +49,7 @@ function choices(card: IntakeCard) {
 
 const plain = (content: string) => ({ tag: "plain_text", content });
 const paragraph = (content: string) => ({ tag: "div", text: plain(content) });
-export function renderCard(card: IntakeCard, selected?: string) {
+export function renderCard(card: IntakeCard, footer?: string) {
   const question = card.kind === "question" ? card.question : undefined;
   const view = card.kind === "guide" ? guideView(card.guide) : undefined;
   const heading =
@@ -60,8 +60,8 @@ export function renderCard(card: IntakeCard, selected?: string) {
       : card.kind === "guide"
         ? view!.lines.map(paragraph)
         : [paragraph(card.brief)];
-  if (selected) {
-    elements.push(paragraph("已選擇 · " + selected));
+  if (footer) {
+    elements.push(paragraph(footer));
   } else {
     const buttons = choices(card).map(({ label, primary }, index) => ({
       tag: "button",
@@ -118,7 +118,7 @@ export function renderCard(card: IntakeCard, selected?: string) {
   return {
     schema: "2.0",
     config: { update_multi: true },
-    header: { title: plain(heading), template: "blue" },
+    header: { title: plain(heading), template: footer ? "grey" : "blue" },
     body: { elements },
   };
 }
@@ -133,6 +133,7 @@ type Row = {
   choice: number | null;
   stamp: number;
   state: string;
+  closed: string | null;
 };
 export type Click = {
   id: string;
@@ -153,6 +154,8 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
     choice INTEGER, stamp INTEGER, state TEXT NOT NULL DEFAULT 'open');
     CREATE INDEX IF NOT EXISTS intake_card_root ON intake_cards(root,state);
     CREATE INDEX IF NOT EXISTS delivery_receipt ON deliveries(receipt);`);
+  if (!db.prepare("PRAGMA table_info(intake_cards)").all().some((column) => column.name === "closed"))
+    db.exec("ALTER TABLE intake_cards ADD COLUMN closed TEXT");
   const rows = `SELECT c.*,d.receipt,d.sent_at,q.requester FROM intake_cards c
     JOIN deliveries d ON d.id=c.id JOIN intake_questions q ON q.root=c.root WHERE `;
   function readClick(row: Row): Click {
@@ -189,6 +192,9 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
         (issue?.summary_sent === 1 && issue.summary_key === "github-summary-" + card.turn))
     );
   }
+  function markClosed(id: string, outcome: "ok" | "failed") {
+    db.prepare("UPDATE intake_cards SET closed=? WHERE id=? AND closed IS NULL").run(outcome, id);
+  }
   return {
     prepare(id: string, root: string, card: IntakeCard) {
       // Legacy fixed-question threads have no interview turn to bind to.
@@ -202,6 +208,27 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
       const row = db.prepare("SELECT spec,state FROM intake_cards WHERE id=?").get(id)!;
       return row.state === "text" ? undefined : renderCard(JSON.parse(String(row.spec)));
     },
+    toClose(root: string) {
+      const candidates = db.prepare(rows + "c.root=? AND c.closed IS NULL AND d.receipt IS NOT NULL AND c.state IN ('open','pending','done')").all(root) as Row[];
+      return candidates.flatMap((row) => {
+        let card: IntakeCard;
+        try {
+          card = JSON.parse(row.spec) as IntakeCard;
+        } catch {
+          markClosed(row.id, "failed");
+          return [];
+        }
+        if (row.state === "open" && current(root, card)) return [];
+        const label = row.choice === null ? undefined : choices(card)[row.choice]?.label;
+        if (row.choice !== null && !label) {
+          markClosed(row.id, "failed");
+          return [];
+        }
+        const footer = label ? "✅ 已選：" + label : "已關閉 · 請查看最新回覆";
+        return [{ id: row.id, receipt: row.receipt, content: renderCard(card, footer) }];
+      });
+    },
+    markClosed,
     fallback(id: string) {
       db.prepare("UPDATE intake_cards SET state='text' WHERE id=?").run(id);
     },
@@ -218,13 +245,13 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
       if (!row || row.requester !== evt.operator.openId) return warning("只有原提問者可以回答。");
       const card = JSON.parse(row.spec) as IntakeCard;
       const option = choices(card)[value.index!];
-      if (!option || !row.sent_at || row.state !== "open" || !current(row.root, card))
+      if (!option || !row.sent_at || row.state !== "open" || row.closed !== null || !current(row.root, card))
         return warning("這張卡片已失效，請查看最新回覆。");
       const stamp = Math.max(now(), row.sent_at + 1);
       if (
         !db
           .prepare(
-            "UPDATE intake_cards SET choice=?,stamp=?,state='pending' WHERE id=? AND state='open'",
+            "UPDATE intake_cards SET choice=?,stamp=?,state='pending' WHERE id=? AND state='open' AND closed IS NULL",
           )
           .run(value.index!, stamp, row.id).changes
       )
@@ -232,7 +259,7 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
       schedule(readClick({ ...row, choice: value.index!, stamp }));
       return {
         toast: { type: "success", content: "已收到回答" },
-        card: { type: "raw", data: renderCard(card, option.label) },
+        card: { type: "raw", data: renderCard(card, "✅ 已選：" + option.label) },
       };
     },
     pending: () =>
