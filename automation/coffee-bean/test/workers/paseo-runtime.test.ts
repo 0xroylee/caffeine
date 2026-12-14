@@ -24,7 +24,11 @@ test("Paseo receipts survive long tool-heavy turns and preserve turn boundaries"
     sessionFile: null,
   };
   const target = { target: "test-agent", session: null, generation: null, endpoint: null };
-  const user = { type: "user_message", text: "unique operation prompt", messageId: "input" };
+  const user = {
+    type: "user_message",
+    text: "[coffee-bean j-test/1 marker]\n\nunique operation prompt",
+    messageId: "input",
+  };
   const entries = [
     user,
     { type: "assistant_message", text: "Starting.", messageId: "interim" },
@@ -54,6 +58,21 @@ if (action === "inspect") {
       input: "input",
       output: "final",
     });
+    for (const suffix of ["\n", "\r\n", "  \t\n\n"]) {
+      expect(await paseoRuntime.receipt(job, target, user.text + suffix)).toEqual({
+        input: "input",
+        output: "final",
+      });
+    }
+    expect(await paseoRuntime.receipt(job, target, user.text + " changed\n")).toBeNull();
+    for (const altered of [
+      user.text.replace("marker", "other"),
+      user.text.replace("operation ", "operation  "),
+    ]) {
+      expect(await paseoRuntime.receipt(job, target, altered + "\n")).toBeNull();
+    }
+    writeFileSync(timeline, JSON.stringify([...entries, { ...user, text: user.text + "\n" }]));
+    expect(await paseoRuntime.receipt(job, target, user.text + "\n")).toBeNull();
     writeFileSync(
       timeline,
       JSON.stringify([

@@ -45,12 +45,12 @@ Double-quoted `\u` and `\U` escapes must decode to well-formed Unicode: a lone s
 
 `harness.type`, `model`, and `reasoningLevel` map to provider, model, and effort. A model may be set alone to inherit the earlier provider; a type requires a model. Worker `x-coffee-bean` accepts `mode`, `fast`, `fallback`, and `effortDowngrade`. Factory `x-coffee-bean.requiredChecks` lists check IDs. `workerDefaults: {model: auto}` keeps each role's built-in or host default.
 
-| Spec fields | Coffee Bean behavior |
+| Spec fields | Coffee Bean Factory behavior |
 | --- | --- |
-| `harness`, worker `x-coffee-bean`, factory `x-coffee-bean.requiredChecks` and `x-coffee-bean.reviewScopes` | Applied to routes, checks or [review scopes](#review-scopes). |
+| `harness`, worker `x-coffee-bean`, factory `x-coffee-bean.runtime`, `x-coffee-bean.requiredChecks` and `x-coffee-bean.reviewScopes` | Applied to [runtime selection](#runtime-selection), routes, checks or [review scopes](#review-scopes). |
 | `schemaVersion`, `name`, `description`, `repositories`, `codeForges`, `workerRole` | Validated, but repository and forge descriptions are not checked against the product. |
 | `workerDefaults: {model: auto}` | Keeps role defaults. |
-| Worker body, `skills`, stages, automations, runners, webhooks, and other execution fields such as secrets and network policy | Stop intake because Coffee Bean does not act on them. |
+| Worker body, `skills`, unsupported stage types, automations, runners, webhooks, and other execution fields such as secrets and network policy | Stop intake because Coffee Bean Factory does not act on them. |
 
 Other `x-*` namespaces are ignored. Unknown fields outside them stop intake. See [routes](routes.md) for precedence and route pins.
 
@@ -63,13 +63,31 @@ node "$intake_skill/scripts/repo-config.mjs" --repo "$product_repo" --base "$bas
 
 Bun works in place of Node; omit `--out` to preview. The helper reads Git objects at the confirmed baseline. A configured pin records `settings_tree`, the Git tree ID for `.coffee-bean`. Without settings it keeps the v1 bytes with `config_blob: null`. Reusing identical bytes is allowed; different bytes at the same pin path stop. Resume with saved pins. If a pin is lost, recover it from the confirmed baseline and original brief. A Git revert applies to runs based on the revert. Before dispatch, if no route pin or claim exists, resume builds the route snapshot from the baseline. An existing `config.json` stops intake and names `factory.yaml`; there is no fallback or migration command.
 
-Compatibility with Warp's product is untested. Warp's published examples use `schemaVersion: v1alpha1` and extra fields and do not validate against the 0.1 schemas. `harness.type` is passed through as the Coffee Bean provider ID, such as `claude`; availability is checked later. `claude-code` is not an alias for `claude`. The spec repository was created on 2026-12-09 and may change.
+Compatibility with Warp's product is untested. Warp's published examples use `schemaVersion: v1alpha1` and extra fields and do not validate against the 0.1 schemas. `harness.type` is passed through as the Coffee Bean Factory provider ID, such as `claude`; availability is checked later. `claude-code` is not an alias for `claude`. The spec repository was created on 2026-12-09 and may change.
+
+## Executable blueprint
+
+Use `bean blueprint preview --repo "$product_repo" --base "$baseline_sha" --task "$task_settings" --json` to validate the committed graph before launching workers. A root `blueprint` supports flat Open Factory stages with a declared worker, prompt, outgoing edges and `x-coffee-bean.action`. The supported sequence is optional plan, build, checks, optional QA stages, independent review and delivery. Send failures to fix and recheck. Use `x-coffee-bean.check` on a QA stage to name a trusted required check. Unknown actions and bypasses fail validation. Keep the display-only board YAML separate.
+
+Put optional `workflowPolicy` under factory `x-coffee-bean` or at task top level. Task fields override individual repository fields. Supported sections are `checkpoints.strategy` (adaptive or explicit), `review.parallel`, `review.maxReviewers` (1–3), `recovery.maxAttempts`, `recovery.reviewRoundsBeforeInvestigation`, `recovery.repeatedFailure` (replan), and `delivery.target` (local or pr). The saved graph and policy govern execution under the confirmed permissions. Follow [runtime operations](../../deliver-task/references/runtime.md) for the selected route.
+
+## Adaptive model routing
+
+For a committed `x-coffee-bean.routing` policy or an explicit task `routing` override, record the workload in the task settings before pinning. Use `workload.complexity` (mechanical, routine or complex), `risks` (architecture, data-integrity, compatibility, concurrency or publication), `exploration`, `previousFailures` and `budget` (normal or constrained). Base the classification on the brief and actual evidence. Use `bean blueprint preview --repo "$product_repo" --task "$task_settings" --json` to inspect the decision and verify the selected roles with the usual route checks.
+
+With `strategy: adaptive`, use `planning.default` and `planning.exploration` for astra, fable, sonnet or opus. Implementation keys are mechanical, routine and complex with luna, terra, sonnet or opus. Reserve Astra builds for explicit requester selection under [route settings](routes.md#select-an-alternative-before-pinning). Review keys are correctness and architecture with sol, astra, sonnet or opus. Use explicit role settings first. Keep the default routes when a profile is absent. A task routing block replaces the repository block. Use `strategy: fixed` for Herdr. A recommendation from `bean performance report` is evidence for a future decision. It cannot change the current run.
+
+## Runtime selection
+
+Use `x-coffee-bean.runtime` in the baseline factory file for the repository preference. For example, add `runtime: paseo` alongside `requiredChecks`. An explicit task preference such as `{"requiredChecks":[],"runtime":"herdr"}` overrides it. The known names are `paseo`, `herdr` and `orca`. Paseo handles Lark and PR delivery. For a local Herdr change, use [local Pi delivery](../../deliver-task/references/runtime.md#local-herdr-delivery) and name at least one required check. The example Herdr request is incompatible with the PR handoff. For Lark, include `Delivery runtime: NAME` on its own line in the confirmed brief only for an explicit request.
+
+The settings and route pins preserve an explicit selection. With no preference, both keep their original format and default to Paseo. On resume use the [saved runtime](../../deliver-task/references/runtime.md#resume). Local jobs have separate host settings.
 
 ## Scorers and benchmarks
 
 Keep scorer rubrics in `.coffee-bean/scorers/<slug>/scorer.md` and benchmark suites in `.coffee-bean/benchmarks/<suite>/suite.yaml` with tasks in `tasks/<task>.yaml`. Run `bean bench init` to add starter scorers and `bean bench check` to check the files. Both accept `--repo DIR`. `bean bench check` lists every problem with its path and then the valid scorers and suites; a scorer or suite with a reported problem is not listed. Grades are report only and never block a run or PR. Intake accepts these folders without reading them. The settings pin covers the whole `.coffee-bean/` tree, so editing a scorer changes the pin on a new baseline. Scoring (`bean score`), harvesting and replay are not built yet.
 
-A valid file passes the published schemas at pinned Open Factory Spec commit `a2e08ab586c0c962b19a74cec89781c8bd6f88fa`; compatibility with Warp's own product is untested. Suite harnesses take `type` and `model` only. The published schema accepts `auth`, but Coffee Bean refuses it. Keys starting with `x-`, including `x-coffee-bean`, are ignored in these files. Scorer folder, suite folder and task file slugs use lowercase letters, digits and hyphens.
+A valid file passes the published schemas at pinned Open Factory Spec commit `a2e08ab586c0c962b19a74cec89781c8bd6f88fa`; compatibility with Warp's own product is untested. Suite harnesses take `type` and `model` only. The published schema accepts `auth`, but Coffee Bean Factory refuses it. Keys starting with `x-`, including `x-coffee-bean`, are ignored in these files. Scorer folder, suite folder and task file slugs use lowercase letters, digits and hyphens.
 
 ```markdown scorer
 ---
@@ -123,4 +141,4 @@ For “Require architecture review, skip visual polish and check keyboard naviga
 }
 ```
 
-Task fields override matching repository fields by ID. If a scope comes from the coordinator instead, retain the partial override until planning. For example, a focus-only override for `correctness` keeps its required mode. Supply missing conditions and focus from the proposed scope or the confirmed task at planning. Disabled IDs stay in the pin so automatic selection cannot bring them back. Other repository scopes remain in effect. The coordinator fills uncovered risks at [planning and freeze](../../../../../skills/run-paseo-workflow/references/review.md#assign-checkpoint-reviews). Correctness always covers the complete checkpoint. It cannot be disabled or downgraded, and no mode changes the required checks.
+Task fields override matching repository fields by ID. If a scope comes from the coordinator instead, retain the partial override until planning. For example, a focus-only override for `correctness` keeps its required mode. Supply missing conditions and focus from the proposed scope or the confirmed task at planning. Disabled IDs stay in the pin so automatic selection cannot bring them back. Other repository scopes remain in effect. The coordinator fills uncovered risks at [planning and freeze](../../deliver-task/references/review.md#assign-checkpoint-reviews). Correctness always covers the complete checkpoint. It cannot be disabled or downgraded, and no mode changes the required checks.

@@ -1,3 +1,6 @@
+import {selectAdaptive,validateRouting,type Workload,type Routing} from "../routes/adaptive.ts";
+import { mergeWorkflowPolicy, parseWorkflowPolicy, type WorkflowPolicy } from "../workflow/policy.ts";
+import { deliveryRuntime, selectRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
 import { loadHostSnapshot } from "../routes/host.ts";
 import { billingFor } from "../routes/resolve.ts";
 import type { ResolvedRoute, RoleId, RouteSettings } from "../routes/resolve.ts";
@@ -19,6 +22,8 @@ type Rule = {
   pattern?: string;
   items?: Rule;
   minProperties?: number;
+  minimum?: number;
+  maximum?: number;
   required?: string[];
   properties?: Record<string, Rule>;
 };
@@ -36,7 +41,7 @@ type ScopeOverride = {
   focus?: string;
   mode?: ReviewScope["mode"] | "disabled";
 };
-export type Task = RouteSettings & { requiredChecks: string[]; reviewScopes?: ScopeOverride[] };
+export type Task = RouteSettings & { routing?: Routing; workload?: Workload; runtime?: RuntimeName; requiredChecks: string[]; reviewScopes?: ScopeOverride[]; workflowPolicy?: WorkflowPolicy };
 
 
 function validate(value: unknown, rule: Rule, where: string, schema: Schema): void {
@@ -51,6 +56,7 @@ function validate(value: unknown, rule: Rule, where: string, schema: Schema): vo
   ) {
     throw new Error(`Invalid identifier at ${where}.`);
   }
+  if (rule.type === "integer" && (typeof value !== "number" || !Number.isInteger(value) || value < (rule.minimum ?? -Infinity) || value > (rule.maximum ?? Infinity))) throw new Error(`Invalid ${where}.`);
   if (rule.type === "boolean" && typeof value !== "boolean") throw new Error(`Invalid ${where}.`);
   if (rule.type === "array") {
     if (!Array.isArray(value) || new Set(value).size !== value.length) {
@@ -106,7 +112,7 @@ function mergeScopes(repo: ReviewScope[] = [], task: ScopeOverride[] = []) {
   return [...scopes.values()];
 }
 
-function gitEnv() {
+export function gitEnv() {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" };
   for (const key of [
     "GIT_DIR",
@@ -129,7 +135,7 @@ function git(repo: string, ...args: string[]) {
     Effect.mapError((error) => io(error.cause ?? error)),
   );
 }
-const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = git) =>
+const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = git, local = false) =>
   Effect.gen(function* () {
     const schema = yield* Effect.try({
       try: () =>
@@ -160,6 +166,27 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       },
       catch: invalid,
     });
+    const workflowPolicy = yield* Effect.try({
+      try: () => mergeWorkflowPolicy(factorySettings?.workflowPolicy, Object.hasOwn(task, "workflowPolicy") ? parseWorkflowPolicy(task.workflowPolicy, "task.workflowPolicy") : undefined),
+      catch: invalid,
+    });
+    const requested = task.runtime ?? factorySettings?.runtime;
+    if (requested === "herdr" && workflowPolicy?.delivery?.target === "pr")
+      return yield* Effect.fail(invalid(new Error("Herdr does not support a PR delivery target.")));
+    if (!local && workflowPolicy?.delivery?.target === "local")
+      return yield* Effect.fail(invalid(new Error("A local-only delivery target cannot use the publish path.")));
+    const runtime = yield* Effect.try({
+      try: () => local ? selectRuntime(requested ?? "paseo", "local") : deliveryRuntime(requested),
+      catch: invalid,
+    });
+    if (runtime === "herdr" && [config.routes, task.routes, task.models].some(layer => Object.keys(layer ?? {}).length))
+      return yield* Effect.fail(invalid(new Error("Local Herdr delivery uses the host Pi profile. Remove conflicting role overrides.")));
+    const adaptive = yield* Effect.try({
+      try:()=> selectAdaptive(task.routing===undefined?factorySettings?.routing:validateRouting(task.routing),task.workload,config,task),
+      catch:invalid,
+    });
+    if (adaptive && runtime==="herdr") return yield* Effect.fail(invalid(new Error("Adaptive role profiles require Paseo. Use fixed routing with the approved Herdr host profile.")));
+    if(adaptive)config.routes={...config.routes,...adaptive.routes};
     const scopes = yield* Effect.try({
       try: () => mergeScopes(factorySettings?.reviewScopes, task.reviewScopes),
       catch: invalid,
@@ -167,14 +194,28 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
     const models = { ...config.models };
     for (const [role, settings] of Object.entries(task.models ?? {}))
       models[role] = { ...models[role], ...settings };
+    const requiredChecks = [...new Set([...(config.requiredChecks ?? []), ...task.requiredChecks])];
+    if (factorySettings?.blueprint) for (const stage of Object.values(factorySettings.blueprint.stages)) {
+      if (stage.action === "qa" && (!stage.check || !requiredChecks.includes(stage.check)))
+        return yield* Effect.fail(invalid(new Error(`blueprint: QA check ${stage.check} is not in effective required checks.`)));
+    }
     return { pin: {
       ...(factorySettings ? { schemaVersion: 2, baseline_commit: base, settings_tree: factorySettings.settingsTree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
+      ...(requested === undefined ? {} : { runtime }),
       ...(factorySettings?.reviewScopes || task.reviewScopes ? { review_scopes: scopes } : {}),
-      required_checks: [...new Set([...(config.requiredChecks ?? []), ...task.requiredChecks])],
+      required_checks: requiredChecks,
+      ...(adaptive?{adaptive}:{}),
+      ...(factorySettings?.blueprint ? { blueprint: factorySettings.blueprint } : {}),
+      ...(workflowPolicy === undefined ? {} : { workflow_policy: workflowPolicy }),
       models,
     }, config };
 
   });
+
+// Explicit local mode never grants permission to enter the managed PR route.
+export function resolveLocalConfig(repo: string, base: string, task: Task, runGit = git) {
+  return runLegacy(resolveSettingsEffect(repo, base, task, runGit, true)).pin;
+}
 
 export const resolveConfigEffect = (repo: string, base: string, task: Task, runGit = git) =>
   resolveSettingsEffect(repo, base, task, runGit).pipe(Effect.map(({ pin }) => pin));
@@ -226,6 +267,13 @@ export const repoRootEffect = (repo: string) =>
     return yield* Effect.try({ try: () => realpathSync(root), catch: io });
   });
 
+// Resolve the root and commit with the same isolated Git environment as the settings blobs.
+export function resolveBaseline(directory: string, revision = "HEAD") {
+  const repo = runLegacy(repoRootEffect(directory));
+  const base = runLegacy(git(repo, "rev-parse", "--verify", "--end-of-options", revision + "^{commit}"));
+  return { repo, base };
+}
+
 // Route snapshots share the same committed-blob validation as repo-config.
 export const resolveRouteSnapshotEffect = (repo: string, base: string, task: Task) =>
   Effect.gen(function* () {
@@ -237,6 +285,8 @@ export const resolveRouteSnapshotEffect = (repo: string, base: string, task: Tas
     });
     return {
       ...("settings_tree" in config ? { schemaVersion: 2, baseline_commit: base, settings_tree: config.settings_tree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
+      ...(config.runtime ? { runtime: config.runtime } : {}),
+      ...(config.adaptive?{adaptive:config.adaptive}:{}),
       host_file: host ? { path: host.path, sha256: host.sha256 } : null,
       routes: Object.fromEntries(Object.entries(routes).map(([id, item]) => [id, { ...item, candidates: item.candidates ?? [{route: item.route, billing: billingFor(item.route)}], effortDowngrade: item.effortDowngrade ?? false }])) as Record<RoleId, ResolvedRoute>,
     };

@@ -1,3 +1,4 @@
+import { readWorkflow, type Workflow } from "../workflow/engine.ts";
 import { latestProgress } from "../checkpoints.ts";
 import { runDirName, runsRoot } from "./run-paths.ts";
 import {
@@ -12,6 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import { piSessionPath, type HerdrView } from "./board-herdr.ts";
 import type { JobView } from "../workers/store.ts";
+import type { Sample } from "../performance/store.ts";
 
 export type Thread = {
   root: string;
@@ -38,6 +40,7 @@ export type BoardView = {
   threads: Thread[];
   selected?: Thread;
   localRun?: boolean;
+  workflow?: Workflow | undefined;
   progress?: ReturnType<typeof latestProgress>;
   progressNotice?: string;
   events: Event[];
@@ -46,6 +49,7 @@ export type BoardView = {
   herdr?: HerdrView;
   localJobs?: JobView[];
   notices: string[];
+  performance?: { samples: Sample[]; recommendationSamples?: Sample[]; filters: string; notice?: string };
 };
 export const emptyBoard = (): BoardView => ({
   threads: [],
@@ -213,6 +217,7 @@ export function loadProgress(
   try {
     if (run) {
       view.progress = latestProgress(run);
+      view.workflow = readWorkflow(run);
       return;
     }
     const t = view.selected;
@@ -242,6 +247,7 @@ export function loadProgress(
     if (latest && (latest.data.coordinatorId !== t.runId || latest.data.issue !== t.issue))
       throw new Error("Unmatched run");
     view.progress = latest;
+    view.workflow = readWorkflow(dir);
   } catch {
     view.progressNotice =
       "Progress unavailable. Check the run directory and latest saved revision.";

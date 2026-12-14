@@ -16,7 +16,7 @@ Start with a real request, the result the user should receive, and a similar req
 
 ## Verify the change
 
-Try the intended request and the nearby request against the catalog and the usual entry point. For an optimization, compare both versions on the same inputs. Check the changed decision, resulting artifact and stopping point. Distinguish a walkthrough from an observed agent run. Report what the check established and what remains unverified. For measured quality, token or timing claims, use the [run comparison procedure](../run-paseo-workflow/references/compare-runs.md).
+Try the intended request and the nearby request against the catalog and the usual entry point. For an optimization, compare both versions on the same inputs. Check the changed decision, resulting artifact and stopping point. Distinguish a walkthrough from an observed agent run. Report what the check established and what remains unverified. For measured quality, token or timing claims, use the comparison procedure at `deliver-task/references/compare-runs.md` under the host’s skill root.
 
 When contributing a skill to **Coffee Bean**, follow the [catalog and installation checks](references/skill-mono.md). For a findings-only assignment use [review-skill](../review-skill/SKILL.md).
 

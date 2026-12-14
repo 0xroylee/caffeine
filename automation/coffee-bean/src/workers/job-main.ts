@@ -1,4 +1,5 @@
 import { readFileSync, realpathSync } from "node:fs";
+import { IncompatibleRuntime, selectRuntime } from "../shared/runtime-selection.ts";
 import { parseArgs } from "node:util";
 import { listJobs, resumeJob, sendJob, startJob, statusJob } from "./jobs.ts";
 import { Refused } from "./runtime.ts";
@@ -81,13 +82,12 @@ try {
         const pane = value("pane");
         const backend = value("backend");
         if (id || !key || !brief) throw new Refused("Pass --key and --brief.");
-        if (backend !== undefined && backend !== "herdr" && backend !== "paseo")
-          throw new Refused("Unknown backend.");
+        const selected = backend === undefined ? undefined : selectRuntime(backend, "job");
         view = await startJob({
           key,
           content: readFileSync(brief, "utf8"),
           checkout: value("checkout") ?? process.cwd(),
-          ...(backend ? { backend } : {}),
+          ...(selected ? { backend: selected } : {}),
           ...(pane ? { pane } : {}),
         });
       } else if (action === "send") {
@@ -113,5 +113,5 @@ try {
         ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? " " : ch,
       ).join(""),
     );
-  process.exitCode = cause instanceof Refused ? 3 : 1;
+  process.exitCode = cause instanceof Refused || cause instanceof IncompatibleRuntime ? 3 : 1;
 }

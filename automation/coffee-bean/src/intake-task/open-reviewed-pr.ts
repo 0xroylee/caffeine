@@ -1,3 +1,4 @@
+import { deliveryRuntime } from "../shared/runtime-selection.ts";
 import {
   checkpointReview,
   reportVerdict,
@@ -19,7 +20,7 @@ type GateInput = {
   review?: string | undefined;
   reviewPlan?: ReviewPlan | null | undefined;
   required?:
-    | { baseline_commit?: string; required_checks?: string[]; review_scopes?: ScopeSetting[] }
+    | { runtime?: string; baseline_commit?: string; required_checks?: string[]; review_scopes?: ScopeSetting[] }
     | undefined;
   receipts?:
     | Array<{
@@ -40,6 +41,7 @@ type PublicationInput = GateInput & {
   body: string;
   draft?: boolean | undefined;
   reviewBytes?: Uint8Array | undefined;
+  validateEvidence?: (() => void) | undefined;
 };
 type Pull = {
   number?: number;
@@ -63,8 +65,18 @@ export function checkAcceptance({
   receipts,
 }: GateInput): ReviewResult {
   const gap = (reason: string) => ({ verdict: "INSUFFICIENT_EVIDENCE" as const, reason });
-  if (!isOid(tree) || !tree)
-    return gap("The final review must identify the current candidate tree.");
+  try {
+    deliveryRuntime(required?.runtime);
+  } catch (error) {
+    return gap((error as Error).message);
+  }
+  return checkEvidence({ tree, review, reviewPlan, required, receipts });
+}
+
+// The local controller can use the evidence rules without entering publication.
+export function checkEvidence({ tree, review, reviewPlan, required, receipts }: GateInput): ReviewResult {
+  const gap = (reason: string) => ({ verdict: "INSUFFICIENT_EVIDENCE" as const, reason });
+  if (!tree || !isOid(tree)) return gap("The final review must identify the current candidate tree.");
   let result: ReviewResult;
   if (reviewPlan !== undefined || required?.review_scopes !== undefined) {
     if (!reviewPlan) return gap("Missing checkpoint review plan.");
@@ -182,6 +194,7 @@ export function openReviewedPrEffect(
     title,
     body,
     draft,
+    validateEvidence,
   }: PublicationInput,
   api?: Api,
   {
@@ -224,6 +237,9 @@ export function openReviewedPrEffect(
           ? new NeedsChanges({ message, cause })
           : new InsufficientEvidence({ message, cause }),
       );
+    }
+    if (validateEvidence) {
+      yield* Effect.try({ try: validateEvidence, catch: failure });
     }
     const key = (name: string | undefined) => name?.toLowerCase();
     if (key(repo) === key(headRepo) && base === head) {

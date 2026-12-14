@@ -33,7 +33,7 @@ for (const runtime of [process.execPath, "node"]) {
     () => {
       for (const [role, name] of [
         ["intake", "intake-task"],
-        ["coordinator", "run-paseo-workflow"],
+        ["coordinator", "deliver-task"],
         ["map-worker", "create-product-feature-map"],
       ] as const) {
         const [skill] = selected(role, "--from", repoSkills);
@@ -46,6 +46,16 @@ for (const runtime of [process.execPath, "node"]) {
       }
     },
   );
+
+  test("the legacy delivery name selects the same coordinator body exactly once", () => {
+    const legacy = "run-paseo-workflow";
+    const args = ["coordinator", "--need", legacy];
+    assert.deepEqual(selected(...args), ["deliver-task"]);
+    for (const name of [legacy, "deliver-task"]) {
+      assert.deepEqual(selected(...args, "--loaded", name, "--from", "/missing"), []);
+    }
+    assert.notEqual(run("builder", "--need", legacy).status, 0);
+  });
 
   test(
     "Codex Capture provides screenshots and video on demand",

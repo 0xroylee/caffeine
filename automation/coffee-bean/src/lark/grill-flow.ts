@@ -131,14 +131,12 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
             ...(model?.images.length ? { images: model.images } : {}) }, startAttempt),
         ).pipe(
           Effect.match({
-            onFailure: (error) => ({ ok: false as const, error }),
+            onFailure: () => ({ ok: false as const }),
             onSuccess: (value) => ({ ok: true as const, value }),
           }),
         );
         if (!attempt.ok) {
-          const cause = attempt.error.cause as { detail?: unknown; message?: unknown } | undefined;
-          const detail = typeof cause?.detail === "string" ? cause.detail : String(cause?.message ?? cause);
-          console.error("Grill turn failed for", root + ":", detail.replace(/\s+/g, " ").slice(0, 1000));
+          console.error("Grill turn failed", root, id);
           db.prepare("UPDATE grill_turns SET failed=1 WHERE root=? AND id=?").run(root, id);
           return yield* operation(() => send(root, event + "-retry", retry));
         }

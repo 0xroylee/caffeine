@@ -1,4 +1,4 @@
-# Contributing to Coffee Bean
+# Contributing to Coffee Bean Factory
 
 Agents working in this repo should start from [AGENTS.md](AGENTS.md). This page covers the maintainer tasks that don't belong in the user README.
 
@@ -19,7 +19,7 @@ Every bundled skill follows the [authoring guide](skills/author-skill/SKILL.md).
 The [planning benchmark examples](examples/benchmarks/planning/README.md) compare two skill revisions on a price editor, an inventory CLI and a one-link README fix. Open this repo in your assistant and paste:
 
 ```text
-/run-paseo-workflow Compare intake-task at 0072a2e and 9b66c00 with a mock tracker and dispatcher.
+/deliver-task Compare intake-task at 0072a2e and 9b66c00 with a mock tracker and dispatcher.
 Test a confirmed README fix, an undecided refund policy and a repeated confirmation after a lost dispatch receipt.
 Run each case three times per version in fresh sessions. Alternate A/B order and fix the model, effort, tools and case inputs.
 Record questions, dispatches, original-run recovery, input/output tokens, cache reads and elapsed time. Score behavior first. Compare costs only for pairs that both passed.
@@ -28,9 +28,23 @@ Record questions, dispatches, original-run recovery, input/output tokens, cache 
 To exercise local delivery with real workers in a throwaway repo:
 
 ```text
-/run-paseo-workflow Verify local delivery end to end in a disposable repo with a failing README check and a confirmed synthetic issue. Run plan, build, test and independent review. Save the original failure, passing checks, reviewed diff, verdict and any operator approvals.
+/deliver-task Verify local delivery end to end in a disposable repo with a failing README check and a confirmed synthetic issue. Run plan, build, test and independent review. Save the original failure, passing checks, reviewed diff, verdict and any operator approvals.
 ```
 
-Scoring rules are in the [comparison procedure](skills/run-paseo-workflow/references/compare-runs.md).
+Scoring rules are in the [comparison procedure](automation/coffee-bean/skills/deliver-task/references/compare-runs.md).
 
 The [tool output trial](examples/benchmarks/tool-output/README.md) compares a full evidence read, a 2,000-token preview and local context-mode search on five fixed verification tasks.
+
+## Harvest a benchmark task
+
+Use a merged PR to turn its issue brief into a draft benchmark. Run `bean bench init` once in the project. Replace `N` with the PR number.
+
+```sh
+bean bench harvest --pr N [--suite slug] [--issue M] [--slug task-slug] [--prompt-file FILE] [--criteria-file FILE] [--repo DIR]
+```
+
+Harvest reads GitHub and writes a draft under `.coffee-bean/benchmarks/`. Read the task before committing it. When a PR closes several issues, select the task issue with `--issue`. Run `bean bench check` to validate the files.
+
+Harvest never overwrites an existing task. In an existing suite, write each `tasks` entry on its own line.
+
+The brief's success criteria section can be headed `How will we know it worked`, `How we'll know it worked`, `Acceptance`, or `Acceptance criteria`. Harvest omits those criteria and delivery-only sections from the prompt. The delivery-only headings are `Checks for the PR`, `Checks for the pull request`, `Routes`, `Coordinator`, `Delivery`, `Authorization`, `Pointers`, and `Left to the planner`. Headings can be Markdown headings or bold labels. Use the file options to supply either field directly.

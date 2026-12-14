@@ -8,13 +8,18 @@ const entries = [
   ["src/lark/cli-main.ts", "lark/cli.mjs"],
   ["src/lark/board-main.ts", "lark/board.mjs"],
   ["src/lark/checkpoint-main.ts", "lark/checkpoint.mjs"],
+  ["src/workflow/blueprint-main.ts", "workflow/blueprint.mjs"],
+  ["src/workflow/paseo-main.ts", "workflow/paseo.mjs"],
   ["src/workers/job-main.ts", "workers/job.mjs"],
+  ["src/workers/delivery-main.ts", "workers/delivery.mjs"],
+  ["src/workers/runtime-main.ts", "workers/runtime.mjs"],
   ["src/lark/delivery-worker-main.ts", "lark/delivery-worker.mjs"],
   ...["repo-config", "open-reviewed-pr", "skill-scope", "dispatch-once"].map(name => [`src/intake-task/${name}-main.ts`, `skills/intake-task/scripts/${name}.mjs`]),
   ...["coordinator-route", "initial-delivery"].map(name => [`src/intake-task/${name}.ts`, `skills/intake-task/scripts/${name}.mjs`]),
   ["src/routes/cli-main.ts", "skills/intake-task/scripts/routes.mjs"],
   ["src/bench/initial-delivery.ts", "bench/initial-delivery.mjs"],
   ["src/bench/cli-main.ts", "bench/cli.mjs"],
+  ["src/performance/cli-main.ts", "performance/cli.mjs"],
   ["src/score/cli-main.ts", "score/cli.mjs"],
 ] as const;
 const check = process.argv.includes("--check");

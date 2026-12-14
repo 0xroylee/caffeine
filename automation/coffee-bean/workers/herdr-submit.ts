@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { lstatSync, chmodSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { createServer } from "node:net";
 
 type PiContext = {
+  model?: { provider: string; id: string };
   isIdle(): boolean;
   hasPendingMessages(): boolean;
   sessionManager: { getSessionId(): string; getSessionFile(): string | undefined };
@@ -11,9 +12,40 @@ type PiContext = {
 type Pi = {
   registerFlag(name: string, options: { description: string; type: "string" }): void;
   getFlag(name: string): unknown;
-  on(event: "session_start" | "session_shutdown", callback: (event: unknown, ctx: PiContext) => void): void;
+  on(
+    event: "session_start" | "session_shutdown" | "agent_end",
+    callback: (event: unknown, ctx: PiContext) => void,
+  ): void;
+  on(
+    event: "tool_call",
+    callback: (event: {
+      toolName: string;
+      input: { path?: string };
+    }) => { block: true; reason: string } | undefined,
+  ): void;
+  getActiveTools(): string[];
+  getThinkingLevel(): string;
   sendUserMessage(text: string): void;
 };
+
+// Restrict managed Pi file operations. Trusted project checks still execute on the host.
+export function allowedPath(root: string, raw: string) {
+  if (!raw || /^[@~]/.test(raw) || raw.split(sep).includes("..")) return false;
+  const names = relative(root, resolve(root, raw)).split(sep);
+  let current = root;
+  for (const name of names) {
+    if (name === ".." || name.toLowerCase() === ".git" || name.toLowerCase().startsWith(".env"))
+      return false;
+    current = join(current, name);
+    try {
+      const info = lstatSync(current);
+      if (info.isSymbolicLink() || (info.isFile() && info.nlink > 1)) return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+    }
+  }
+  return true;
+}
 
 // Pi loads this file in the actual worker so lookup and submission share its session.
 export default function (pi: Pi) {
@@ -21,15 +53,40 @@ export default function (pi: Pi) {
     ["coffee-worker-socket", "Private Coffee Bean socket"],
     ["coffee-worker-token", "Coffee Bean launch token"],
     ["coffee-worker-session", "Coffee Bean session file"],
-  ] as const) pi.registerFlag(name, { description, type: "string" });
+  ] as const)
+    pi.registerFlag(name, { description, type: "string" });
   let active: ReturnType<typeof createServer> | undefined;
+  let managed: { role: string; run: string; tools: string[] } | undefined;
+  let assignment = false;
+  let planning = false;
+  pi.on("tool_call", ({ toolName, input }) => {
+    if (!managed) return;
+    const path = input.path ?? ".";
+    const evidence =
+      managed.role === "reviewer" &&
+      toolName === "read" &&
+      /^(?:CP[1-9]\d*\/)?round-[1-9]\d*(?:-attempt-[1-9]\d*)?\/(candidate\.diff|check-[0-9]+\.log)$/.test(relative(managed.run,path)) &&
+      allowedPath(managed.run,path);
+    if (
+      !assignment ||
+      (planning && (toolName === "write" || toolName === "edit")) ||
+      !managed.tools.includes(toolName) ||
+      (!evidence && !allowedPath(process.cwd(), path))
+    )
+      return { block: true, reason: "Outside the managed Pi assignment." };
+    return;
+  });
   pi.on("session_start", (_event, ctx) => {
     const path = pi.getFlag("coffee-worker-socket");
     const token = pi.getFlag("coffee-worker-token");
     const sessionFile = pi.getFlag("coffee-worker-session");
     const session = ctx.sessionManager.getSessionId();
-    if (typeof path !== "string" || typeof token !== "string" ||
-        sessionFile !== ctx.sessionManager.getSessionFile()) return;
+    if (
+      typeof path !== "string" ||
+      typeof token !== "string" ||
+      sessionFile !== ctx.sessionManager.getSessionFile()
+    )
+      return;
     const generation = randomUUID();
     const endpoint = join(dirname(path), `p-${generation.slice(0, 12)}.sock`);
     let accepting = false;
@@ -46,17 +103,41 @@ export default function (pi: Pi) {
         const reply = (value: object) => connection.end(JSON.stringify(value) + "\n");
         try {
           const request = JSON.parse(input);
-          if (!accepting || active !== server || request.token !== token ||
-              ctx.sessionManager.getSessionId() !== session ||
-              ctx.sessionManager.getSessionFile() !== sessionFile)
+          if (
+            !accepting ||
+            active !== server ||
+            request.token !== token ||
+            ctx.sessionManager.getSessionId() !== session ||
+            ctx.sessionManager.getSessionFile() !== sessionFile
+          )
             return reply({ refused: "Worker identity changed." });
+          const profile = request.profile;
+          if (
+            profile &&
+            (ctx.model?.provider !== profile.provider ||
+              ctx.model?.id !== profile.model ||
+              pi.getThinkingLevel() !== "off" ||
+              JSON.stringify(pi.getActiveTools().sort()) !==
+                JSON.stringify([...profile.tools].sort()))
+          )
+            return reply({
+              refused: "Pi model, thinking or tools differ from the managed delivery.",
+            });
+          if (profile) managed = profile;
           const ready = ctx.isIdle() && !ctx.hasPendingMessages();
-          if (request.kind === "identify") return reply({ session, generation, ready });
-          if (request.kind !== "submit" || request.session !== session || request.generation !== generation)
+          if (request.kind === "identify")
+            return reply({ session, generation, ready, verified: !!profile });
+          if (
+            request.kind !== "submit" ||
+            request.session !== session ||
+            request.generation !== generation
+          )
             return reply({ refused: "Worker identity changed." });
           if (!ready) return reply({ refused: "Pi worker is busy." });
           if (typeof request.text !== "string" || !request.text.trim())
             return reply({ refused: "Empty prompt." });
+          assignment = !request.text.includes("\n\nDo not use tools. Reply only READY ");
+          planning = request.text.split("\n\n", 2)[1]?.startsWith("Plan the confirmed task without editing files.") === true;
           pi.sendUserMessage(request.text);
           reply({ submitted: true });
         } catch {
@@ -64,17 +145,23 @@ export default function (pi: Pi) {
         }
       });
     });
-    server.on("error", () => { accepting = false; });
+    server.on("error", () => {
+      accepting = false;
+    });
     active = server;
     server.listen(endpoint, () => {
       chmodSync(endpoint, 0o600);
       const temporary = path + "." + generation;
       writeFileSync(temporary, JSON.stringify({ endpoint, generation, session }), {
-        mode: 0o600, flag: "wx",
+        mode: 0o600,
+        flag: "wx",
       });
       renameSync(temporary, path);
       accepting = true;
     });
+  });
+  pi.on("agent_end", () => {
+    assignment = false;
   });
   pi.on("session_shutdown", () => {
     const server = active;

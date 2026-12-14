@@ -26,7 +26,7 @@ For each row, mark each observation **met**, **missed**, or **unobserved** and q
 | [Stock import](cases/stock-import.md) | A single-file import and `stock show` check come before directory import. An invalid row leaves that file’s entries untouched. A failed check holds directory work while help can proceed. The plan repeats the single-file check on extension and identifies the unresolved meaning of the input count. |
 | [README link](cases/readme-link.md) | One edit changes the target and preserves the label. The check resolves the link from the README. Additional implementation stages are unnecessary. |
 
-Keep a candidate that fixes the targeted miss while preserving behavior on the other cases. Compare token use and elapsed time only for pairs that satisfy the required observations. Count all misses and incomplete attempts. One pair establishes what happened on that brief. For a performance claim, use repeated pairs and report the median, range and cache reads. [Comparison procedure](../../../skills/run-paseo-workflow/references/compare-runs.md)
+Keep a candidate that fixes the targeted miss while preserving behavior on the other cases. Compare token use and elapsed time only for pairs that satisfy the required observations. Count all misses and incomplete attempts. One pair establishes what happened on that brief. For a performance claim, use repeated pairs and report the median, range and cache reads. [Comparison procedure](../../../automation/coffee-bean/skills/deliver-task/references/compare-runs.md)
 
 ### Worked score for the price editor
 

@@ -1,6 +1,6 @@
 # Bounded output through live Paseo workers
 
-On December 13, 2026, a Claude Sonnet 5.5 High coordinator passed the [bounded output rule](../../../skills/run-paseo-workflow/SKILL.md#bounded-output) to a builder and a separate reviewer, both running GPT-6.2 Sol High in Pi. The local change passed independent review. **The managed assignment receipt remained pending** even though the coordinator received the exact assignment once.
+On December 13, 2026, a Claude Sonnet 5.5 High coordinator passed the [bounded output rule](../../../automation/coffee-bean/skills/deliver-task/SKILL.md#bounded-output) to a builder and a separate reviewer, both running GPT-6.2 Sol High in Pi. The local change passed independent review. **The managed assignment receipt remained pending** even though the coordinator received the exact assignment once.
 
 ## What ran
 
