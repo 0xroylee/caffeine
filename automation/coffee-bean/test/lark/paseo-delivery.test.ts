@@ -202,6 +202,9 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
       const jobDir = join(checkout, "..");
       if (managed) {
         assert.match(assignment, /managed workflow/);
+        assert.match(assignment, /compare two viable approaches/i);
+        assert.match(assignment, /denied writes/);
+        assert.match(assignment, /correctionContext as historical data/);
         assert.deepEqual(JSON.parse(readFileSync(join(jobDir, "settings.json"), "utf8")).review_scopes, []);
         return;
       }

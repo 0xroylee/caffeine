@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   mkdirSync,
   realpathSync,
+  renameSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -23,7 +24,7 @@ import {
 } from "../../src/workers/delivery.ts";
 import { baselineTree, freeze, runCheck, validateChecks } from "../../src/workers/delivery-git.ts";
 import { allowedPath } from "../../workers/herdr-submit.ts";
-import { createWorkflow } from "../../src/workflow/engine.ts";
+import { createWorkflow, step, recovery } from "../../src/workflow/engine.ts";
 import { resolveBlueprint } from "../../src/workflow/blueprint.ts";
 
 const clean: string[] = [];
@@ -430,11 +431,13 @@ test("QA failures consume attempt budget without consuming review rounds", async
   ) => {
     if (role === "reviewer") {
       expect(prompt).toContain("Custom qa");
+      expect(prompt).toContain('"ids":["greet"]');
       return {
         actor: owner!,
         reply: prompt.slice(prompt.indexOf("Review-assignment:")).replace("<decision>", "PASS"),
       };
     }
+    if (s.attempts === 5) expect(prompt).toContain('"ids":["greet"]');
     writeFileSync(join(s.repo, "hello"), "attempt " + s.attempts);
     return { actor: owner!, reply: "STATUS: SUCCESS " + key };
   };
@@ -443,7 +446,51 @@ test("QA failures consume attempt budget without consuming review rounds", async
     expect(s.result.verdict).toBe("NEEDS_CHANGES");
     expect(s.workflow.round).toBe(1);
     expect(s.workflow.history.at(-1)?.stage).toBe("qa");
+    const archive = join(folder(s), "check-receipts.json");
+    const original = readFileSync(archive, "utf8");
     correct(s, "Fix QA");
+    if (attempt === 4) {
+      delete s.correctionContext;
+      for (const invalid of [
+        "broken",
+        original.replace(s.inputTree, "a".repeat(40)),
+        original.replace("greet", "wrong"),
+      ]) {
+        writeFileSync(archive, invalid);
+        const old = structuredClone(s);
+        let sent = false;
+        await advance(
+          old,
+          async (_, role, _owner, _key, prompt) => {
+            sent = true;
+            expect(role).toBe("implementer");
+            expect(prompt).not.toContain("Earlier mandatory failures");
+            return undefined;
+          },
+          () => false,
+        );
+        expect(sent).toBe(true);
+      }
+      writeFileSync(archive, original);
+      const inFlight = structuredClone(s);
+      await advance(
+        inFlight,
+        async (_, _role, _owner, _key, prompt) => {
+          expect(prompt).not.toContain("Earlier mandatory failures");
+          return undefined;
+        },
+        () => true,
+      );
+      await advance(
+        s,
+        async () => {
+          throw Error("Persist before dispatch");
+        },
+        () => false,
+      );
+      expect(s).toHaveProperty("correctionContext.checks.ids", ["greet"]);
+      expect(readFileSync(archive, "utf8")).toBe(original);
+    }
   }
   s.checks.greet = ["node", "-e", "process.exit(0)"];
   while (!s.result) await advance(s, worker);
@@ -548,6 +595,14 @@ test("Herdr shares the acceptance boundary with each role and preserves a capped
   s.attempts = 1;
   s.implementer = { job: "build", session: "one" };
   s.reviewer = { job: "review", session: "two" };
+  s.planningGuidance = "Compare approaches before choosing.";
+  const empty = structuredClone(s);
+  await advance(empty, async (_, _role, owner, key) => ({
+    actor: owner!,
+    reply: "STATUS: SUCCESS " + key,
+  }));
+  expect(empty.result?.verdict).toBe("INSUFFICIENT_EVIDENCE");
+  const comparison = "Prefer a snapshot over a copy because scratch writes touch the original.";
   const roles = new Set<string>();
   const worker: typeof import("../../src/workers/delivery-worker.ts").turn = async (
     _,
@@ -561,6 +616,8 @@ test("Herdr shares the acceptance boundary with each role and preserves a capped
     roles.add(role === "reviewer" ? role : key.endsWith(":plan") ? "plan" : "build");
     if (role === "reviewer") {
       expect(prompt).toContain("hardening");
+      expect(prompt).toContain(JSON.stringify(comparison));
+      expect(prompt).not.toContain("STATUS: SUCCESS");
       return {
         actor: owner!,
         reply: prompt
@@ -568,7 +625,11 @@ test("Herdr shares the acceptance boundary with each role and preserves a capped
           .replace("<decision>", "NEEDS_CHANGES"),
       };
     }
-    if (!key.endsWith(":plan")) writeFileSync(join(s.repo, "hello"), "Hello");
+    if (key.endsWith(":plan")) {
+      expect(prompt).toContain(s.planningGuidance!);
+      return { actor: owner!, reply: comparison + "\nSTATUS: SUCCESS " + key };
+    }
+    writeFileSync(join(s.repo, "hello"), "Hello");
     return { actor: owner!, reply: "STATUS: SUCCESS " + key };
   };
   for (let i = 0; i < 12 && !s.result; i++) await advance(s, worker);
@@ -621,8 +682,10 @@ test("large Herdr assignments keep all criteria within the job limit across resu
       first = file;
       return;
     }
-    if (key.endsWith(":plan")) expect(file).toBe(first);
-    else if (role === "reviewer") {
+    if (key.endsWith(":plan")) {
+      expect(file).toBe(first);
+      expect(body).not.toContain("compare two viable approaches");
+    } else if (role === "reviewer") {
       expect(prompt).toContain("Diff: " + join(folder(s), "candidate.diff"));
       return {
         actor: owner!,
@@ -645,4 +708,359 @@ test("large Herdr assignments keep all criteria within the job limit across resu
   writeFileSync(first, original);
   for (let i = 0; i < 12 && !s.result; i++) await advance(s, worker);
   expect(s.result?.verdict).toBe("PASS");
+});
+
+test("Herdr carries the cause across a no-op fix without paying for another review", async () => {
+  const { s } = setup();
+  s.workflow = createWorkflow({
+    checkpoints: ["CP1", "CP2"],
+    runtime: "herdr",
+    target: "local",
+    requiredChecks: s.settings.required_checks,
+    policy: { recovery: { maxReviewRounds: 2 } },
+  });
+  s.goals = ["Repair import", "Finish"];
+  s.phase = "build";
+  s.attempts = 1;
+  s.implementer = { job: "build", session: "one" };
+  s.reviewer = { job: "review", session: "two" };
+  let reviews = 0;
+  const worker: typeof import("../../src/workers/delivery-worker.ts").turn = async (
+    _,
+    role,
+    owner,
+    key,
+    prompt,
+  ) => {
+    if (role === "reviewer") {
+      reviews++;
+      if (reviews === 2) expect(prompt).toContain("wrong destination");
+      const reply = prompt
+        .slice(prompt.indexOf("Review-assignment:"))
+        .replace("<decision>", reviews === 1 ? "NEEDS_CHANGES" : "PASS");
+      return { actor: owner!, reply: (reviews === 1 ? "wrong destination\n" : "") + reply };
+    }
+    if (key.endsWith(":plan")) return { actor: owner!, reply: "STATUS: SUCCESS " + key };
+    if (s.workflow!.index === 1) {
+      expect(prompt).not.toContain("wrong destination");
+      writeFileSync(join(s.repo, "next"), "done");
+    } else {
+      if (s.attempts! > 1) expect(prompt).toContain("wrong destination");
+      writeFileSync(join(s.repo, "hello"), s.attempts === 3 ? "fixed" : "bad");
+    }
+    return { actor: owner!, reply: "STATUS: SUCCESS " + key };
+  };
+  while (!s.result) await advance(s, worker);
+  expect(s.result.verdict).toBe("NEEDS_CHANGES");
+  const failed = s.tree;
+  const originalPlan = structuredClone(s.plan!);
+  const originalDiff = readFileSync(join(folder(s), "candidate.diff"));
+  correct(s, "Repair the guard");
+  for (const started of [false, true]) {
+    const legacy = structuredClone(s);
+    delete legacy.correctionContext;
+    let called = 0;
+    const resume: typeof import("../../src/workers/delivery-worker.ts").turn = async (
+      _,
+      role,
+      owner,
+      key,
+      prompt,
+    ) => {
+      if (role === "implementer") {
+        called++;
+        expect(prompt.includes("wrong destination")).toBe(!started);
+        writeFileSync(join(s.repo, "hello"), "fixed on resume");
+        return { actor: owner!, reply: "STATUS: SUCCESS " + key };
+      }
+      expect(prompt).toContain("wrong destination");
+      return undefined;
+    };
+    await advance(legacy, resume, () => started);
+    if (!started) {
+      expect(called).toBe(0);
+      await advance(legacy, resume, () => false);
+    }
+    expect(called).toBe(1);
+    expect(legacy.phase).toBe("checks");
+    // No live external checks are needed here. Simulate already recorded checks.
+    legacy.workflow = step(legacy.workflow!, "pass", legacy.tree);
+    await advance(legacy, resume);
+    expect(legacy.phase).toBe("review");
+    await advance(legacy, resume, () => false);
+    writeFileSync(join(s.repo, "hello"), "bad");
+  }
+  for (const atReview of [false, true]) {
+    const resumed = structuredClone(s);
+    delete resumed.correctionContext;
+    resumed.phase = "checks";
+    resumed.tree = failed!;
+    resumed.workflow = step(resumed.workflow!, "pass", failed);
+    if (atReview) resumed.workflow = step(resumed.workflow, "pass", failed);
+    await advance(resumed, async () => {
+      throw Error("Unexpected dispatch");
+    });
+    expect(resumed.workflow.stage).toBe("fix");
+    expect(recovery(resumed.workflow).reviewRoundsRemaining).toBe(1);
+    expect(resumed.result?.verdict).toBe("NEEDS_CHANGES");
+    correct(resumed, "Repair the destination");
+    await advance(resumed, async (_, role, _owner, _key, prompt) => {
+      expect(role).toBe("implementer");
+      expect(prompt).toContain("wrong destination");
+      return undefined;
+    });
+  }
+  for (const started of [false, true]) {
+    const resumed = structuredClone(s);
+    delete resumed.correctionContext;
+    resumed.phase = "review";
+    resumed.tree = failed!;
+    resumed.workflow = step(step(resumed.workflow!, "pass", failed), "pass", failed);
+    resumed.plan = structuredClone(originalPlan);
+    resumed.plan.round = 2;
+    resumed.plan.assignments[0]!.attempt = "old-pending";
+    mkdirSync(folder(resumed), { recursive: true });
+    writeFileSync(join(folder(resumed), "candidate.diff"), originalDiff);
+    let called = 0;
+    await advance(
+      resumed,
+      async (_, _role, _owner, key) => {
+        called++;
+        expect(key).toBe("old-pending");
+        return undefined;
+      },
+      (job, key) => {
+        expect(job).toBe("review");
+        expect(key).toBe("old-pending");
+        return started;
+      },
+    );
+    expect(called).toBe(started ? 1 : 0);
+    expect(resumed.workflow.stage).toBe(started ? "review" : "fix");
+    if (!started)
+      expect(resumed).toHaveProperty(
+        "correctionContext.reviews.0.findings.0.excerpt",
+        "wrong destination",
+      );
+  }
+  const mixed = structuredClone(s);
+  delete mixed.correctionContext;
+  mixed.phase = "review";
+  mixed.tree = failed!;
+  mixed.workflow = step(step(mixed.workflow!, "pass", failed), "pass", failed);
+  mixed.plan = structuredClone(originalPlan);
+  mixed.plan.round = 2;
+  const first = mixed.plan.assignments[0]!;
+  first.attempt = "started";
+  const data = first.scopes.pop()!;
+  mixed.plan.assignments.push({
+    mode: "required",
+    reviewerRunId: "other",
+    attempt: "unsent",
+    scopes: [data],
+  });
+  mixed.reviewers = [mixed.reviewer!, { job: "other", session: "other-session" }];
+  mixed.reviewerPanes = ["w2:p1", "w3:p1"];
+  const reconciled: string[] = [];
+  await advance(
+    mixed,
+    async (_, role, owner, key, prompt) => {
+      expect(role).toBe("reviewer");
+      reconciled.push(key);
+      return {
+        actor: owner!,
+        reply: prompt.slice(prompt.indexOf("Review-assignment:")).replace("<decision>", "PASS"),
+      };
+    },
+    (_, key) => key === "started",
+  );
+  expect(reconciled).toEqual(["started"]);
+  expect(mixed.reports?.started).toContain("VERDICT: PASS");
+  expect(mixed.workflow.stage).toBe("fix");
+  expect(recovery(mixed.workflow).reviewRoundsRemaining).toBe(1);
+  while (!s.result) await advance(s, worker);
+  expect(s.result.reason).toContain("already rejected");
+  expect(s.tree).toBe(failed);
+  expect(s.workflow.history.at(-1)).toMatchObject({ stage: "fix", outcome: "fail", tree: failed });
+  expect(s.workflow.stage).toBe("fix");
+  expect(reviews).toBe(1);
+  expect(s.workflow.round).toBe(2);
+  correct(s, "Use the actual operation and path");
+  while (!s.result) await advance(s, worker);
+  expect(reviews).toBe(3);
+  expect(s.result.verdict).toBe("PASS");
+});
+
+test("pre-blueprint corrections reject the same tree even after resume, but allow check retries", async () => {
+  for (const checkOnly of [false, true]) {
+    for (const legacy of [false, true]) {
+      const { s } = setup();
+      if (checkOnly) s.checks.greet = ["node", "-e", "process.exit(1)"];
+      await build(s);
+      if (!checkOnly) {
+        await advance(s);
+        await advance(s, async (_, _role, owner, _key, prompt) => ({
+          actor: owner!,
+          reply:
+            "wrong destination\n" +
+            prompt
+              .slice(prompt.indexOf("Review-assignment:"))
+              .replace("<decision>", "NEEDS_CHANGES"),
+        }));
+      }
+      expect(s.result?.verdict).toBe("NEEDS_CHANGES");
+      correct(s, "repair");
+      s.checks.greet = ["node", "-e", "process.exit(0)"];
+      const resumed = structuredClone(s);
+      if (legacy) delete resumed.correctionContext;
+      const noChange: typeof import("../../src/workers/delivery-worker.ts").turn = async (
+        _,
+        role,
+        owner,
+        key,
+      ) => {
+        expect(role).toBe("implementer");
+        return { actor: owner!, reply: "STATUS: SUCCESS " + key };
+      };
+      for (let i = 0; i < 2 && resumed.phase === "build"; i++)
+        await advance(resumed, noChange, () => false);
+      expect(resumed.attempts).toBe(2);
+      if (checkOnly) {
+        expect(resumed.phase).toBe("checks");
+        await advance(resumed);
+        expect(resumed.receipts[0]?.status).toBe("PASS");
+      } else {
+        expect(resumed.result?.reason).toContain("already rejected");
+        expect(resumed.plan).toBeUndefined();
+        expect(resumed.receipts).toHaveLength(0);
+        expect(resumed.correctionContext?.reviews[0]?.findings[0]?.excerpt).toBe(
+          "wrong destination",
+        );
+        correct(resumed, "last attempt");
+        await advance(resumed, noChange);
+        expect(() => correct(resumed, "retry")).toThrow(/budget exhausted/);
+      }
+    }
+  }
+});
+
+test("mixed failure history restores required findings and check IDs independently", async () => {
+  for (const managed of [true, false]) {
+    const { s } = setup();
+    if (managed) {
+      s.workflow = createWorkflow({
+        checkpoints: ["CP1"],
+        runtime: "herdr",
+        target: "local",
+        requiredChecks: s.settings.required_checks,
+      });
+      s.goals = ["Repair import"];
+    }
+    s.phase = "build";
+    s.attempts = 1;
+    s.implementer = { job: "build", session: "one" };
+    s.reviewer = { job: "review", session: "two" };
+    const worker: typeof import("../../src/workers/delivery-worker.ts").turn = async (
+      _,
+      role,
+      owner,
+      key,
+      prompt,
+    ) => {
+      if (s.attempts === 3) {
+        expect(prompt).toContain('"ids":["greet"]');
+        expect(prompt).toContain("wrong destination");
+      }
+      if (role === "reviewer") {
+        const verdict = s.attempts === 1 ? "NEEDS_CHANGES" : "PASS";
+        return {
+          actor: owner!,
+          reply:
+            "wrong destination\n" +
+            prompt.slice(prompt.indexOf("Review-assignment:")).replace("<decision>", verdict),
+        };
+      }
+      if (!key.endsWith(":plan")) writeFileSync(join(s.repo, "hello"), "Hello " + s.attempts);
+      return { actor: owner!, reply: "STATUS: SUCCESS " + key };
+    };
+    const run = async () => {
+      for (let i = 0; i < 12 && !s.result; i++) await advance(s, worker, () => false);
+      return s.result?.verdict;
+    };
+    expect(await run()).toBe("NEEDS_CHANGES");
+    const first = s.tree;
+    const report = join(folder(s), "reports.json");
+    const original = readFileSync(report, "utf8");
+    correct(s, "repair import");
+    s.checks.greet = ["node", "-e", "process.exit(1)"];
+    expect(await run()).toBe("NEEDS_CHANGES");
+    expect(s.result?.checks).toEqual(["greet"]);
+    const second = s.tree;
+    expect(second).not.toBe(first);
+    correct(s, "repair greet");
+    delete s.correctionContext;
+    s.checks.greet = ["node", "-e", "process.exit(0)"];
+    expect(await run()).toBe("PASS");
+    expect(s).toHaveProperty("correctionContext.reviews.0.tree", first);
+    expect(s).toHaveProperty("correctionContext.checks.tree", second);
+    expect(readFileSync(report, "utf8")).toBe(original);
+  }
+});
+
+test("interrupted duplicate review cannot become a confirmed finding on legacy recovery", async () => {
+  const { s } = setup();
+  await build(s);
+  const first = folder(s);
+  const reject =
+    (
+      text: string,
+      missingRead: boolean,
+    ): typeof import("../../src/workers/delivery-worker.ts").turn =>
+    async (_, _role, owner, _key, prompt) => ({
+      actor: owner!,
+      missingRead,
+      reply:
+        text +
+        "\n" +
+        prompt.slice(prompt.indexOf("Review-assignment:")).replace("<decision>", "NEEDS_CHANGES"),
+    });
+  await advance(s);
+  await advance(s, reject("real blocker", false));
+  correct(s, "repair");
+  delete s.correctionContext;
+  // Simulate a duplicate assigned by a controller that did not check history.
+  renameSync(first, first + "-saved");
+  await advance(s, async (_, _role, owner, key) => ({
+    actor: owner!,
+    reply: "STATUS: SUCCESS " + key,
+  }));
+  await advance(s);
+  await advance(s);
+  await advance(s, reject("unverified claim", true));
+  renameSync(first + "-saved", first);
+  expect(s.result?.verdict).toBe("INSUFFICIENT_EVIDENCE");
+  const result = join(folder(s), "result.json");
+  const before = readFileSync(result, "utf8");
+  recoverReview(s);
+  expect(s.result?.verdict).toBe("NEEDS_CHANGES");
+  expect(readFileSync(result, "utf8")).toBe(before);
+  correct(s, "really repair");
+  for (const restored of [false, true]) {
+    const old = structuredClone(s);
+    if (restored) delete old.correctionContext;
+    let sent = false;
+    for (let i = 0; i < 2 && !sent; i++)
+      await advance(
+        old,
+        async (_, role, _owner, _key, prompt) => {
+          sent = true;
+          expect(role).toBe("implementer");
+          expect(prompt).toContain("real blocker");
+          expect(prompt).not.toContain("unverified claim");
+          return undefined;
+        },
+        () => false,
+      );
+    expect(sent).toBe(true);
+  }
 });

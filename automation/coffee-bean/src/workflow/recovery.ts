@@ -86,7 +86,8 @@ export function validateRecovery(state: State, decision: Decision) {
   if (!state.recoveryPin) return;
   if ((action === "build" || action === "fix") && !text(decision.workerRunId))
     throw new Error("Adaptive recovery requires the implementer's workerRunId.");
-  if (action === "review") {
+  // returnToFix records an earlier rejection, never a new review report.
+  if (action === "review" && !decision.priorRejection) {
     const plan = decision.reviewPlan as { implementerRunId?: string } | undefined;
     if (plan?.implementerRunId !== lastBuild(state)?.workerRunId)
       throw new Error("Review must name the actual implementer.");

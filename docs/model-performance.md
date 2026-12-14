@@ -92,6 +92,12 @@ New managed Paseo runs opt in through the `routing.recovery` block in the exampl
 | No attempts left | Preserve the last candidate and open findings. Continue independent units without resetting the budget. |
 | Disputed required finding | Request [independent adjudication](../automation/coffee-bean/skills/deliver-task/references/review.md#resolve-a-disputed-review) before recording a failed review. |
 
+### Reuse the failure evidence
+
+`bean workflow paseo current` returns `correctionContext` during correction and verification. It identifies the latest failed checks and up to two rejected reviews in the current checkpoint. Each finding includes the review attempt, assigned scope IDs and up to 1,600 characters from a required blocking report. Use the saved report when `truncated` is true. Advisory reports, missing evidence and disputed attempts are excluded. Reviewers verify the new evidence independently.
+
+If a proposed fix returns any tree already rejected by review in this checkpoint, Paseo refuses that submission and keeps the journal intact. Herdr has already performed the work, so it records the unsuccessful attempt and waits for a revised correction. Both preserve the remaining review rounds. A check failure by itself can be retried on unchanged files. The context clears at the next checkpoint. On an older run already waiting for verification of a rejected version, follow [the return-to-fix action](../automation/coffee-bean/skills/deliver-task/references/runtime.md#recover-a-managed-checkpoint). An interrupted review with recorded evidence can still finish its original assignments. Herdr checks each saved job and attempt. If only part of a group started, it reconciles the submitted required work and sends the duplicate back for correction without launching the rest. If an older correction cleared the reports, Herdr looks for the matching archived assignment and report or failed check receipts. It skips missing or mismatched files and preserves the exact prompt for work already sent. These excerpts can guide the fix but cannot approve a new candidate.
+
 For example, a preview still changes persistent directory timestamps after a correction. Read `bean workflow paseo current` and verify the worker. A replan decision for the default graph can look like this.
 
 ```json

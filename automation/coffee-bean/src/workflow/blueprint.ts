@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
 
+// Coordinator guidance sits outside the blueprint digest so existing runs still replay.
+export const planningGuidance =
+  "For each consequential choice, compare two viable approaches against the same requirements and failure cases. " +
+  "Record the simplest viable choice, deciding evidence and what would change the decision. For a single clear fix, give the reason and direct check. " +
+  "For file effects, cover denied writes, path aliases and supported failures. Check the reported outcome and remaining state.";
+
 export type Action = "plan" | "build" | "checks" | "qa" | "review" | "fix" | "deliver";
 export type Stage = {
   action: Action;

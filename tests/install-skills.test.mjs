@@ -80,6 +80,10 @@ test('both hosts expose deliver-task and resolve old handoffs to the same workfl
     for (const entry of [old, current]) {
       const guide = join(entry, 'references/acceptance.md');
       assert.equal(realpathSync(guide), realpathSync(join(current, 'references/acceptance.md')));
+      const planning = readFileSync(join(entry, 'references/plan.md'), 'utf8');
+      assert.match(planning, /^### Compare approaches$/m);
+      assert.ok(planning.includes('(acceptance.md#test-filesystem-effects)'));
+      assert.match(readFileSync(guide, 'utf8'), /^## Test filesystem effects$/m);
       for (const stage of ['plan', 'implement', 'review']) {
         const source = readFileSync(join(entry, 'references', stage + '.md'), 'utf8');
         const reference = source.match(/\]\((acceptance\.md)(?:#[^)]+)?\)/);

@@ -17,6 +17,7 @@ import {
 import { assertFrozen, baselineTree, validateChecks } from "./delivery-git.ts";
 import { jobStatePath, localProfile, Refused } from "./runtime.ts";
 import { openJobs } from "./store.ts";
+import { planningGuidance } from "../workflow/blueprint.ts";
 import { createWorkflow, saveWorkflow, validateWorkflow } from "../workflow/engine.ts";
 import { recordDelivery } from "../performance/collect.ts";
 
@@ -124,6 +125,7 @@ function start(run: string, options: Record<string, string>, reviewerPanes: stri
     attempts: 1,
     checks,
     brief: task,
+    planningGuidance,
     round: 1,
     phase: "preflight",
     receipts: [],
@@ -235,7 +237,8 @@ async function main() {
           const action = s.workflow!.blueprint.stages[event.stage]!.action;
           if (
             (action === "review" && event.outcome !== "missing") ||
-            ((action === "checks" || action === "qa") && event.outcome === "fail")
+            ((action === "checks" || action === "qa" || action === "fix") &&
+              event.outcome === "fail")
           ) {
             const history = s.workflow!.history.filter((e) => e.checkpoint === event.checkpoint);
             const failures = history.filter((e) => e.outcome === "fail").length;

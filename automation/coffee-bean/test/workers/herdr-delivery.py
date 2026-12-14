@@ -111,10 +111,16 @@ class Handler(BaseHTTPRequestHandler):
             assert file and "Local greeting" in text and "Keep hello readable" in text
             if decision:
                 assert "hardening" in text
+        rationale = "The existing greeting is fixed by the brief. Verify the exact file contents."
+        if decision:
+            assert rationale in text
+        if "Correction: " in text or (decision and re.search(r"Review-assignment: \S+ 2 ", text)):
+            assert "Expected hello with punctuation" in text
         if ready:
             content = ready[0]
         elif success and success[0].endswith(":plan"):
-            content = success[0]
+            assert "compare two viable approaches" in text and "denied writes" in text
+            content = rationale + "\n" + success[0]
         elif retry and current != "tool":
             log = json.loads(re.search(r"Required checks: (.*)", text)[1])[0]["log"]
             content = "check log"
@@ -147,6 +153,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     verdict = "INSUFFICIENT_EVIDENCE"
                 content = decision[0] + "\nVERDICT: " + verdict
+                if verdict == "NEEDS_CHANGES":
+                    content = "Expected hello with punctuation" + "\n" + content
                 if (
                     verdict == "PASS"
                     and not retry

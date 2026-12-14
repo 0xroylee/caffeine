@@ -194,6 +194,33 @@ test("legacy pin needs no workflow and marker blocks a missing or mismatched sta
   expect(() => validatePaseoPublication(f.pin, tree)).toThrow();
 });
 
+test("resuming a pre-guidance planning turn keeps the original assignment", () => {
+  const f = fixture();
+  const pin = { baseline_commit: base, required_checks: ["unit"] };
+  const original = initPaseo(f.run, pin, ["CP1"]);
+  const path = join(f.run, "paseo-state.json");
+  const legacy = JSON.parse(readFileSync(path, "utf8"));
+  delete legacy.planningVersion;
+  writeFileSync(path, JSON.stringify(legacy));
+  initPaseo(f.run, pin, ["CP1"]);
+  const restored = showPaseo(f.run, pin);
+  expect(restored).not.toHaveProperty("planningGuidance");
+  expect(restored.stage).toEqual(original.blueprint.stages.plan!);
+});
+
+test("planning guidance accompanies the pinned prompt only during planning", () => {
+  const f = fixture();
+  const pin = { baseline_commit: base, required_checks: ["unit"] };
+  const flow = initPaseo(f.run, pin, ["CP1"]);
+  const current = showPaseo(f.run, pin);
+  expect(current.planningGuidance).toContain("compare two viable approaches");
+  expect(current.planningGuidance).toContain("denied writes");
+  expect(current.stage?.prompt).toBe(flow.blueprint.stages.plan!.prompt);
+  expect(showPaseo(f.run, pin).planningGuidance).toBe(current.planningGuidance);
+  advancePaseo(f.run, pin, { stage: "plan", checkpoint: "CP1", round: 1, outcome: "pass" });
+  expect(showPaseo(f.run, pin)).not.toHaveProperty("planningGuidance");
+});
+
 test("coordinator CLI persists a real stage decision and resumes", () => {
   const f = fixture();
   const entry = fileURLToPath(new URL("../../src/workflow/paseo-main.ts", import.meta.url));
@@ -578,6 +605,43 @@ test("new verification attempts on one tree may record new logs and use a mechan
   verify("build-mechanical", "mechanic");
   step("fix", { workerRunId: "mechanic" });
   expect(showPaseo(separate, adaptive).checks).toEqual(["unit", "qa-id"]);
+  step("checks", { receipts: receipts(tree) });
+  const rejected = review("CP1", 1, tree, "NEEDS_CHANGES");
+  expect(() => step("review", { ...rejected, receipts: receipts(tree), outcome: "fail" })).toThrow(
+    /actual implementer/,
+  );
+  rejected.reviewPlan.implementerRunId = "mechanic";
+  step("review", { ...rejected, receipts: receipts(tree), outcome: "fail" });
+  const file = join(separate, "paseo-state.json");
+  const older = JSON.parse(readFileSync(file, "utf8"));
+  const previousWorker = older.decisions.find((d: Decision) => d.stage === "fix");
+  for (const stage of ["fix", "checks"]) {
+    const event = { checkpoint: "CP1", stage, tree, round: 2, outcome: "pass" };
+    older.decisions.push(
+      stage === "fix"
+        ? {
+            ...previousWorker,
+            ...event,
+            correction: {
+              failedTree: tree,
+              cause: "Changed the wrong input",
+              plan: "Check destination",
+            },
+          }
+        : { ...event, receipts: receipts(tree) },
+    );
+    older.flow.history.push(event);
+  }
+  older.flow.stage = "review";
+  writeFileSync(file, JSON.stringify(older));
+  const pending = showPaseo(separate, adaptive);
+  expect(pending.nextAction).toBe("return-to-fix");
+  advancePaseo(separate, adaptive, pending.returnToFix!);
+  const again = showPaseo(separate, adaptive);
+  expect(again.flow.stage).toBe("fix");
+  expect(again.flow.round).toBe(2);
+  expect(again.recoveryToken).toBeTruthy();
+  expect(again.correctionContext?.reviews).toHaveLength(1);
   writeFileSync(f.pin, JSON.stringify(custom));
   initPaseo(f.run, custom, ["CP1", "CP2"], f.pin);
   for (const checkpoint of ["CP1", "CP2"]) {
@@ -679,4 +743,244 @@ test("Paseo stops before another fix and keeps the review evidence when its roun
   ).toThrow(/mismatch/);
   expect(state()).toBe(before);
   expect(before).toContain("NEEDS_CHANGES");
+});
+
+test("corrections reuse only settled mandatory evidence and refuse rejected trees", () => {
+  const f = fixture();
+  initPaseo(f.run, settings, ["CP1", "CP2"]);
+  const status = () => showPaseo(f.run, settings);
+  const propose = (candidate: string) => {
+    f.send("pass", { tree: candidate });
+    f.send("pass", { tree: candidate, receipts: receipts(candidate) });
+    f.send("pass", { tree: candidate, receipts: receipts(candidate) });
+  };
+  propose(tree);
+  const blocked = review("CP1", 1, tree, "NEEDS_CHANGES");
+  const reports = JSON.parse(blocked.review);
+  const assignment = blocked.reviewPlan.assignments[0]!;
+  for (const mode of ["required", "advisory"] as const) {
+    const id = mode === "required" ? "storage" : "style";
+    const text = reports["CP1-1"]
+      .replace("reviewer required", id + " " + mode)
+      .replace("CP1-1", id)
+      .replace("correctness", id);
+    blocked.reviewPlan.assignments.push({
+      ...assignment,
+      mode,
+      attempt: id,
+      reviewerRunId: id,
+      scopes: [{ id, focus: id }],
+    });
+    reports[id] = (mode === "required" ? "Wrong destination" : "Optional wording") + "\n" + text;
+  }
+  reports["CP1-1"] = "Denied input is not a denied write\n" + reports["CP1-1"];
+  f.send("fail", { tree, receipts: receipts(tree), ...blocked, review: JSON.stringify(reports) });
+  const before = status();
+  expect(before.correctionContext?.reviews[0]?.findings.map((x) => x.excerpt)).toEqual([
+    "Denied input is not a denied write",
+    "Wrong destination",
+  ]);
+  expect(JSON.stringify(before.correctionContext)).not.toContain("Optional wording");
+  expect(() => f.send("pass", { tree })).toThrow(/already rejected/);
+  expect(status()).toEqual(before);
+  propose(nextTree);
+  expect(status().correctionContext).toEqual(before.correctionContext);
+  f.send("fail", {
+    tree: nextTree,
+    receipts: receipts(nextTree),
+    ...review("CP1", 2, nextTree, "NEEDS_CHANGES"),
+  });
+  expect(() => f.send("pass", { tree })).toThrow(/already rejected/);
+  const changed = "d".repeat(40);
+  propose(changed);
+  f.send("pass", { tree: changed, receipts: receipts(changed), ...review("CP1", 3, changed) });
+  expect(status()).not.toHaveProperty("correctionContext");
+  propose(tree);
+  expect(status().flow.index).toBe(1);
+});
+
+test("a failed check can be rerun on unchanged files and a dispute is not a rejection", () => {
+  const f = fixture();
+  initPaseo(f.run, settings, ["CP1"]);
+  f.send("pass", { tree });
+  f.send("fail", { tree, receipts: receipts(tree, "FAIL") });
+  expect(showPaseo(f.run, settings).correctionContext?.checks?.ids).toEqual(["unit"]);
+  f.send("pass", { tree });
+  f.send("pass", { tree, receipts: receipts(tree) });
+  f.send("pass", { tree, receipts: receipts(tree) });
+  f.send("missing", {
+    tree,
+    receipts: receipts(tree),
+    ...review("CP1", 1, tree, "NEEDS_CHANGES"),
+    dispute: { attempt: "CP1-1", reason: "Inspect the conflicting evidence." },
+  });
+  expect(showPaseo(f.run, settings).correctionContext?.reviews).toEqual([]);
+  expect(showPaseo(f.run, settings).nextAction).toBe("adjudicate");
+});
+
+test("a legacy duplicate pending verification returns to fix without a new review or fabricated receipts", () => {
+  for (const stage of ["checks", "qa", "review", "interrupted"]) {
+    const f = fixture();
+    const pin = { ...settings, workflow_policy: { recovery: { maxReviewRounds: 2 } } };
+    initPaseo(f.run, pin, ["CP1"]);
+    const send = (stage: string, extra: Partial<Decision> = {}) =>
+      advancePaseo(f.run, pin, {
+        stage,
+        round: 1,
+        checkpoint: "CP1",
+        tree,
+        outcome: "pass",
+        ...extra,
+      });
+    send("make");
+    send("checks", { receipts: receipts(tree) });
+    send("qa", { receipts: receipts(tree) });
+    expect(() => send("review", { outcome: "fail", priorRejection: true })).toThrow(
+      /previously rejected/,
+    );
+    send("review", {
+      outcome: "fail",
+      receipts: receipts(tree),
+      ...review("CP1", 1, tree, "NEEDS_CHANGES"),
+    });
+    const path = join(f.run, "paseo-state.json");
+    const old = JSON.parse(readFileSync(path, "utf8"));
+    // The old controller allowed a fix to submit the exact failed tree.
+    const patch = (stage: string, next: string, extra: Partial<Decision> = {}) => {
+      const event = { checkpoint: "CP1", stage, round: 2, tree, outcome: extra.outcome ?? "pass" };
+      old.decisions.push({ ...event, ...extra });
+      old.flow.history.push(event);
+      old.flow.stage = next;
+    };
+    patch("fix", "checks");
+    if (stage !== "checks") patch("checks", "qa", { receipts: receipts(tree) });
+    if (stage === "review" || stage === "interrupted")
+      patch("qa", "review", { receipts: receipts(tree) });
+    if (stage === "interrupted")
+      patch("review", "review", {
+        outcome: "missing",
+        receipts: receipts(tree),
+        reviewPlan: review("CP1", 2, tree).reviewPlan,
+        review: "{}",
+      });
+    writeFileSync(path, JSON.stringify(old));
+    const current = showPaseo(f.run, pin);
+    if (stage === "interrupted") {
+      expect(current.nextAction).toBe("return-to-fix");
+      const partial = structuredClone(old);
+      const bundle = review("CP1", 2, tree);
+      const reports = JSON.parse(bundle.review);
+      bundle.reviewPlan.assignments.push({
+        mode: "required",
+        reviewerRunId: "storage",
+        attempt: "storage",
+        scopes: [{ id: "storage", focus: "transactions" }],
+      });
+      Object.assign(partial.decisions.at(-1), bundle);
+      for (const attempt of ["storage", "recovered"]) {
+        if (attempt === "recovered") {
+          // A legacy controller replaced only the unfinished reviewer
+          // and dropped the other reviewer's completed report from this save.
+          const retry = structuredClone(partial.decisions.at(-1));
+          retry.review = "{}";
+          Object.assign(retry.reviewPlan.assignments[1], { reviewerRunId: attempt, attempt });
+          partial.decisions.push(retry);
+          partial.flow.history.push(structuredClone(partial.flow.history.at(-1)));
+        }
+        const latest = partial.decisions.at(-1);
+        writeFileSync(path, JSON.stringify(partial));
+        const storage = reports["CP1-2"]
+          .replace("reviewer required", attempt + " required")
+          .replace("CP1-2", attempt)
+          .replace("correctness", "storage");
+        const supplement = (prior: Record<string, string>) =>
+          send("review", {
+            round: 2,
+            receipts: receipts(tree),
+            reviewPlan: latest.reviewPlan,
+            review: JSON.stringify({ ...prior, [attempt]: storage }),
+          });
+        expect(() => supplement({ ...reports, "CP1-2": "Replaced\n" + reports["CP1-2"] })).toThrow(
+          /already rejected/,
+        );
+        expect(() => supplement({})).toThrow(/already rejected/);
+        expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(partial);
+        supplement(reports);
+        expect(showPaseo(f.run, pin).flow.stage).toBe("deliver");
+      }
+      // Inconsistent historical advisory reports must never force a fix.
+      const advisory = structuredClone(old);
+      bundle.reviewPlan.assignments[1]!.mode = "advisory";
+      const opinion = reports["CP1-2"]
+        .replace("reviewer required", "storage advisory")
+        .replace("CP1-2", "storage")
+        .replace("correctness", "storage");
+      Object.assign(advisory.decisions.at(-1), bundle, {
+        review: JSON.stringify({ storage: opinion }),
+      });
+      advisory.decisions.push({
+        ...advisory.decisions.at(-1),
+        review: JSON.stringify({ storage: "Optional suggestion\n" + opinion }),
+      });
+      advisory.flow.history.push(structuredClone(advisory.flow.history.at(-1)));
+      writeFileSync(path, JSON.stringify(advisory));
+      send("review", { round: 2, receipts: receipts(tree), ...bundle });
+      expect(showPaseo(f.run, pin).flow.stage).toBe("deliver");
+      expect(JSON.parse(readFileSync(path, "utf8")).decisions.slice(0, -1)).toEqual(
+        advisory.decisions,
+      );
+      writeFileSync(path, JSON.stringify(old));
+      const replacement = JSON.parse(
+        JSON.stringify(review("CP1", 2, tree))
+          .replaceAll("reviewer required", "replacement required")
+          .replaceAll('"reviewer"', '"replacement"')
+          .replaceAll("CP1-2", "replacement-2"),
+      );
+      expect(() => send("review", { round: 2, receipts: receipts(tree), ...replacement })).toThrow(
+        /already rejected/,
+      );
+      const newAttempt = JSON.parse(
+        JSON.stringify(review("CP1", 2, tree)).replaceAll("CP1-2", "replacement-2"),
+      );
+      expect(() => send("review", { round: 2, receipts: receipts(tree), ...newAttempt })).toThrow(
+        /already rejected/,
+      );
+      const dispute = { attempt: "CP1-2", reason: "Reopen a previously rejected tree" };
+      const disputed = {
+        round: 2,
+        outcome: "missing" as const,
+        receipts: receipts(tree),
+        ...review("CP1", 2, tree, "NEEDS_CHANGES"),
+        dispute,
+      };
+      expect(() => send("review", disputed)).toThrow(/already rejected/);
+      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(old);
+      // A dispute already saved by an older controller may still be settled.
+      const saved = structuredClone(old);
+      Object.assign(saved.decisions.at(-1), disputed);
+      writeFileSync(path, JSON.stringify(saved));
+      expect(showPaseo(f.run, pin).nextAction).toBe("adjudicate");
+      expect(showPaseo(f.run, pin)).not.toHaveProperty("returnToFix");
+      send("review", { round: 2, receipts: receipts(tree), ...replacement });
+      expect(showPaseo(f.run, pin).flow.stage).toBe("deliver");
+      writeFileSync(path, JSON.stringify(old));
+      advancePaseo(f.run, pin, current.returnToFix!);
+      expect(showPaseo(f.run, pin).flow.stage).toBe("fix");
+      writeFileSync(path, JSON.stringify(old));
+      send("review", { round: 2, receipts: receipts(tree), ...review("CP1", 2, tree) });
+      expect(showPaseo(f.run, pin).flow.stage).toBe("deliver");
+      continue;
+    }
+    expect(current.nextAction).toBe("return-to-fix");
+    expect(() => send(stage, { round: 2, receipts: receipts(tree) })).toThrow(/already rejected/);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(old);
+    advancePaseo(f.run, pin, current.returnToFix!);
+    const corrected = showPaseo(f.run, pin);
+    expect(corrected.flow.stage).toBe("fix");
+    expect(corrected.flow.round).toBe(2);
+    expect(corrected.recovery.reviewRoundsRemaining).toBe(1);
+    expect(corrected.correctionContext?.reviews).toHaveLength(1);
+    send("fix", { round: 2, tree: nextTree });
+    expect(showPaseo(f.run, pin).stage?.action).toBe("checks");
+  }
 });
