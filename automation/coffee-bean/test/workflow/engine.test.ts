@@ -54,6 +54,7 @@ function replay(f: Workflow) {
   expect(f.round).toBe(1);
   f = step(f, "fail", two);
   expect(f.round).toBe(2);
+  expect(recovery(f).investigate).toBe(true);
   for (let i = 0; i < 4; i++) f = step(f, "pass", two);
   expect(f.index).toBe(1);
   expect(f.round).toBe(1);

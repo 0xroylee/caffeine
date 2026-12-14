@@ -93,7 +93,8 @@ try {
       if (!expected.provider || !expected.model || !expected.effort) throw new Error("Invalid route.");
     }
     const result = expected ? verifyRoute({ agentId: v.agent, token: v.token, expected }) : { status: "unavailable" as const, observed: {}, evidence: {}, sources: [], reason: "no current selection", missing: [] };
-    if (v.pin) appendEvents(v.pin, readPin(v.pin), "verify", [{ role: v.role as RoleId, kind: "verified", agentId: v.agent, result: result.status, ...(expected ? {route: expected} : {reason: "no current selection"}) }]);
+    if (v.pin) appendEvents(v.pin, readPin(v.pin), "verify", [{ role: v.role as RoleId, kind: "verified", agentId: v.agent, result: result.status,
+      ...((v.role === "build" || v.role === "build-mechanical") && /^recovery-[0-9a-f-]{36}$/.test(v.token) ? { recoveryToken: v.token } : {}), ...(expected ? {route: expected} : {reason: "no current selection"}) }]);
     process.stdout.write(
       v.json
         ? JSON.stringify(result, null, 2) + "\n"

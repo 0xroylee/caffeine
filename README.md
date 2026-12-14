@@ -173,7 +173,7 @@ Run the repository checks from the project you want to change.
 | `bean where` | Path to the Coffee Bean Factory installation |
 | `bean update` | Updates a Git installation, rebuilds commands, and links new skills |
 | `bean blueprint preview --repo .` | Inspect the [executable workflow](docs/executable-blueprints.md) and check its configuration before starting a worker |
-| `bean workflow paseo` | Initialize, inspect or advance a managed Paseo workflow using verified evidence |
+| `bean workflow paseo` | Advance a managed workflow or [recover a failed checkpoint](docs/model-performance.md#recover-a-failed-checkpoint) using verified evidence |
 | `bean delivery` | Start, inspect, resume or correct a [local Herdr delivery](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr) |
 | `bean board --view performance` | Compare delivery and coding trial outcomes by model. [Metrics and opt-in adaptive routing](docs/model-performance.md) |
 | `bean performance import FILE` / `bean performance report` | Import a matched trial or read the saved results without changing model defaults |

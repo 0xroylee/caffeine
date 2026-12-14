@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveRoutes } from "../../src/routes/resolve.ts";
+import { appendEvents } from "../../src/routes/pick.ts";
 import { resolveBlueprint } from "../../src/workflow/blueprint.ts";
 import {
   advancePaseo,
@@ -117,8 +119,10 @@ test("custom stages consume actual evidence across checkpoints and enforce publi
   expect(() => validatePaseoPublication(f.pin, tree)).toThrow();
   initPaseo(f.run, settings, ["CP1", "CP2"]);
   expect(showPaseo(f.run, settings).stage?.prompt).toBe("custom build");
+  expect(showPaseo(f.run, settings).checks).toEqual([]);
   expect(() => initPaseo(f.run, settings, ["CP1"])).toThrow();
   f.send("pass", { tree });
+  expect(showPaseo(f.run, settings).checks).toEqual(["unit"]);
   expect(() => f.send("pass", { tree, receipts: [] })).toThrow();
   f.send("pass", { tree, receipts: receipts(tree) });
   expect(() => f.send("pass", { tree, receipts: receipts(nextTree) })).toThrow();
@@ -527,6 +531,53 @@ test("new verification attempts on one tree may record new logs and use a mechan
       ["coordinator-long", "build", "review", "build-mechanical"],
     ),
   };
+  const adaptive = {
+    ...custom,
+    adaptive: {
+      complexity: "routine",
+      recoveryPolicy: { ineffectiveCorrection: "escalate" as const },
+    },
+  };
+  const separate = join(f.dir, "adaptive");
+  const pin = join(separate, "required-checks.json");
+  const routeFile = join(separate, "routes.json");
+  const roles = resolveRoutes();
+  const verify = (role: "build" | "build-mechanical", agentId: string) =>
+    appendEvents(routeFile, roles, "verify", [
+      {
+        role,
+        kind: "verified",
+        agentId,
+        route: roles[role].route,
+        result: "match",
+        ...(role === "build-mechanical"
+          ? { recoveryToken: showPaseo(separate, adaptive).recoveryToken! }
+          : {}),
+      },
+    ]);
+  mkdirSync(separate);
+  writeFileSync(pin, JSON.stringify(adaptive));
+  writeFileSync(
+    routeFile,
+    JSON.stringify({ baseline_commit: base, adaptive: adaptive.adaptive, routes: roles }),
+  );
+  initPaseo(separate, adaptive, ["CP1"], pin);
+  verify("build", "builder");
+  const step = (stage: string, data: Partial<Decision>) =>
+    advancePaseo(separate, adaptive, {
+      stage,
+      checkpoint: "CP1",
+      tree,
+      round: 1,
+      outcome: "pass",
+      ...data,
+    });
+  step("make", { workerRunId: "builder" });
+  step("checks", { outcome: "fail", receipts: receipts(tree, "FAIL") });
+  expect(showPaseo(separate, adaptive).nextAction).toBe("configured-fixer");
+  verify("build-mechanical", "mechanic");
+  step("fix", { workerRunId: "mechanic" });
+  expect(showPaseo(separate, adaptive).checks).toEqual(["unit", "qa-id"]);
   writeFileSync(f.pin, JSON.stringify(custom));
   initPaseo(f.run, custom, ["CP1", "CP2"], f.pin);
   for (const checkpoint of ["CP1", "CP2"]) {
@@ -544,4 +595,54 @@ test("new verification attempts on one tree may record new logs and use a mechan
     if (checkpoint === "CP2")
       expect(validatePaseoPublication(f.pin, tree, bundle)).toBe("build-mechanical");
   }
+});
+
+test("disputed blockers stay on the same frozen review until independently adjudicated", () => {
+  const f = fixture();
+  f.marker();
+  initPaseo(f.run, settings, ["CP1"]);
+  f.send("pass", { tree });
+  f.send("pass", { tree, receipts: receipts(tree) });
+  f.send("pass", { tree, receipts: receipts(tree) });
+  const blocked = review("CP1", 1, tree, "NEEDS_CHANGES");
+  const original = { tree, receipts: receipts(tree), ...blocked };
+  const dispute = { attempt: "CP1-1", reason: "Existing rule concerns visible suites only" };
+  expect(() =>
+    f.send("missing", { ...original, dispute: { ...dispute, attempt: "unrelated" } }),
+  ).toThrow();
+  expect(() => f.send("missing", { ...original, dispute, receipts: [] })).toThrow(
+    /complete passing/,
+  );
+  expect(() =>
+    f.send("missing", { ...original, dispute, receipts: receipts(tree).slice(0, 1) }),
+  ).toThrow(/complete passing/);
+  f.send("missing", { ...original, dispute });
+  const open = showPaseo(f.run, settings);
+  expect(open.nextAction).toBe("adjudicate");
+  expect(open.recovery.failures).toBe(0);
+  expect(open.flow.round).toBe(1);
+  expect(() => validatePaseoPublication(f.pin, tree, original)).toThrow();
+  expect(() =>
+    f.send("pass", { tree, receipts: receipts(tree), ...review("CP1", 1, tree) }),
+  ).toThrow();
+  const replacement = JSON.parse(
+    JSON.stringify(review("CP1", 1, tree))
+      .replaceAll(" reviewer ", " fresh ")
+      .replaceAll('"reviewer"', '"fresh"')
+      .replaceAll("CP1-1", "second"),
+  );
+  const final = { tree, receipts: receipts(tree), ...replacement };
+  expect(() =>
+    f.send("pass", {
+      ...final,
+      receipts: receipts(tree).map((r) => ({ ...r, detail: "different" })),
+    }),
+  ).toThrow();
+  f.send("missing", { ...final, review: "{}" });
+  expect(showPaseo(f.run, settings).nextAction).toBe("adjudicate");
+  f.send("pass", final);
+  expect(showPaseo(f.run, settings).flow.stage).toBe("deliver");
+  expect(() => validatePaseoPublication(f.pin, tree, original)).toThrow();
+  expect(validatePaseoPublication(f.pin, tree, final)).toBe("build");
+  expect(readFileSync(join(f.run, "paseo-state.json"), "utf8")).toContain(dispute.reason);
 });

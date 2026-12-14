@@ -20,6 +20,16 @@ Use the Codex Astra build alternative only when the requester explicitly selects
 
 Run `bean route ls --json` to inspect effective routes, or add `--check` to query local Paseo. Supply `--repo`, `--base`, and `--task` as needed. Pin the confirmed table with `routes.mjs pin --repo "$product_repo" --base "$baseline_sha" --task "$task_settings" --out "$run_dir/routes.json"`. Resume with `bean route ls --pin "$run_dir/routes.json" --check --json`. A different pin at the same path fails.
 
+## Recover an ineffective correction
+
+For a managed Paseo fix, read `bean workflow paseo current` first. Only `replan-and-escalate` with `routePinned` permits this command. Use the failed tree from the current checkpoint.
+
+```sh
+bean workflow paseo escalate --run "$run" --settings "$required_checks" --tree "$tree" --reason "$cause"
+```
+
+A retry of the same request reuses its journal entry. A provider or billing change returns `needs-approval`. Honor the existing route approval procedure, then check the current selection before launch. If an approval lapses, use a fresh pick to reconcile the available candidates. When no usable alternative remains or the last provider change is declined, keep the current route and verify a new implementer. Never report an ineffective correction as a provider outage. Verify the fresh worker before assigning work.
+
 ## Verify a launched route
 
 After READY, run `bean route verify --agent <id> --token <token> --pin <routes.json> --role <role> --json`. For an unpinned route, use `--provider`, `--model`, `--effort` and optional `--mode` and `--fast` instead. Exit 0 means match, 4 mismatch, 2 evidence unavailable, and 1 invalid options or configuration. Verification does not read host routes. Before launching each checkpoint reviewer, use `bean route pick --pin <routes.json> --role review --attempt <READY-token>`. Use that launch token for initial verification, even after another reviewer switches models. After compaction request and verify a new READY token from the same agent. Its prior verification identifies the original route. Pinned verification records the launched agent ID with the selected route and result. Serialize writes to a shared route journal. Lark uses each reviewer’s own verification when a replacement switches to a fallback.
