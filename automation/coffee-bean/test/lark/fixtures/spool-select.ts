@@ -5,8 +5,13 @@ const [dir, mode] = process.argv.slice(2) as [string, string];
 const sdk = await import("@larksuite/channel");
 const realFactory = sdk.createLarkChannel;
 const calls: unknown[] = [];
-mock.module("@larksuite/channel", () => ({ ...sdk, createLarkChannel: (opts: any) => { calls.push(opts.transport); return realFactory(opts); } }));
+mock.module("@larksuite/channel", () => ({ ...sdk, createLarkChannel: (opts: Parameters<typeof realFactory>[0]) => {
+  calls.push(opts.transport);
+  writeFileSync(join(dir, "websocket-factory"), String(opts.transport));
+  return realFactory(opts);
+} }));
 sdk.LarkChannel.prototype.connect = async function () {
+  writeFileSync(join(dir, "sdk-connect"), "1");
   const channel = this as any;
   channel.botIdentity = { openId: "ou_fixture_bot" };
   channel.safety.setBotIdentity(channel.botIdentity);
@@ -28,16 +33,22 @@ process.env.COFFEE_LARK_STATE = dir;
 if (mode === "spool" || mode === "trust") process.env.COFFEE_LARK_SOURCE = `spool:${join(dir, "spool")}`;
 else delete process.env.COFFEE_LARK_SOURCE;
 process.argv = [process.execPath, "cli.mjs", "listen"];
+let ready = false;
+const log = console.log;
+console.log = (...args) => {
+  log(...args);
+  if (typeof args[0] === "string" && args[0].startsWith("Listening for mentions")) {
+    ready = true;
+    writeFileSync(join(dir, "listener-ready"), "1");
+  }
+};
 const deadline = Date.now() + 10000;
 const timer = setInterval(() => {
-  if (mode === "trust" && bridge?.adapter._getChannel()) {
-    writeFileSync(join(dir, "selection.json"), JSON.stringify({ calls, ws: !!bridge.adapter._getChannel()?.rawWsClient }));
-    clearInterval(timer);
-    process.kill(process.pid, "SIGTERM");
-  } else if (bridge && (mode === "spool" ? bridge.lookup("om_u11_select") : mode === "default" && calls.length === 1)) {
+  if (ready && bridge && (mode === "trust" || mode === "default" || (mode === "spool" && bridge.lookup("om_u11_select")))) {
     writeFileSync(join(dir, "selection.json"), JSON.stringify({ calls, intake: !!bridge.lookup("om_u11_select"), ws: !!bridge.adapter._getChannel()?.rawWsClient }));
     clearInterval(timer);
     process.kill(process.pid, "SIGTERM");
   } else if (Date.now() > deadline) { clearInterval(timer); process.exit(4); }
 }, 25);
-try { await import("../../../src/lark/cli-main.ts"); } finally { clearInterval(timer); }
+try { await import("../../../src/lark/cli-main.ts"); }
+finally { clearInterval(timer); console.log = log; }

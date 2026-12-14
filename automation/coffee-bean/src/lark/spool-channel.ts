@@ -1,9 +1,9 @@
 import { constants, type Stats } from "node:fs";
-import { lstat, mkdir, open, readdir, rename, unlink } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { lstat, mkdir, open, readdir, realpath, rename, unlink } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { LarkChannel } from "@larksuite/channel";
+import { LarkChannel, normalize, type NormalizedMessage } from "@larksuite/channel";
 import type { createLarkAdapter } from "@larksuite/vercel-chat-adapter";
 
 export type SpoolDisposition = "ingested" | "skipped" | "failed" | "expired";
@@ -11,7 +11,7 @@ export type SpoolAck = Exclude<SpoolDisposition, "expired"> | "waiting-for-root"
 type Row = { state: string | null; attempts: number; first_claim_at: number | null; waiting_for_root: number } | undefined;
 type Store = {
   lookup: (root: string) => string | undefined;
-  readsWithoutRoot: (text: string) => boolean;
+  readsWithoutRoot: (message: Pick<NormalizedMessage, "content" | "rawContentType" | "mentionedBot">) => boolean;
   read: (id: string) => Row;
   record: (id: string, state: SpoolDisposition) => Row;
   claim: (id: string) => Row;
@@ -103,24 +103,47 @@ function envelopeFrom(value: unknown, name: string) {
         ...(create_time !== undefined && { create_time }),
         ...(update_time !== undefined && { update_time }),
       },
-    },
+    } satisfies Parameters<typeof normalize>[0],
   };
 }
 
 export class SpoolUsageError extends Error {}
 const runFile = promisify(execFile);
-async function checkDirectory(path: string) {
+async function checkDirectory(path: string, scope: "spool" | "ancestor" = "spool") {
   let entry: Stats;
   try { entry = await lstat(path); } catch { throw new SpoolUsageError(`Spool directory ${path}: cannot inspect`); }
   if (!entry.isDirectory()) throw new SpoolUsageError(`Spool directory ${path}: not a directory`);
-  if (typeof process.getuid !== "function" || entry.uid !== process.getuid()) throw new SpoolUsageError(`Spool directory ${path}: owner mismatch`);
-  if (entry.mode & 0o077) throw new SpoolUsageError(`Spool directory ${path}: permissions must deny group and other access`);
+  const uid = process.getuid?.();
+  const ancestor = scope === "ancestor";
+  if (uid === undefined || (entry.uid !== uid && !(ancestor && entry.uid === 0))) {
+    throw new SpoolUsageError(`Spool directory ${path}: owner mismatch`);
+  }
+  if (entry.mode & (ancestor ? 0o022 : 0o077)) {
+    throw new SpoolUsageError(`Spool directory ${path}: permissions must deny group and other ${ancestor ? "write access" : "access"}`);
+  }
   if (process.platform === "darwin") {
     let stdout: string;
     try { ({ stdout } = await runFile("/bin/ls", ["-led", path])); }
     catch { throw new SpoolUsageError(`Spool directory ${path}: ACL cannot be inspected`); }
     if (stdout.split("\n").slice(1).some((line) => line.includes(" allow "))) throw new SpoolUsageError(`Spool directory ${path}: ACL allows access`);
   }
+}
+
+async function trustedSpoolPath(dir: string) {
+  try { await mkdir(dir, { recursive: true, mode: 0o700 }); }
+  catch { throw new SpoolUsageError(`Spool directory ${dir}: cannot create`); }
+  let spoolDir: string;
+  try { spoolDir = await realpath(dir); }
+  catch { throw new SpoolUsageError(`Spool directory ${dir}: cannot resolve`); }
+  const ancestors: string[] = [];
+  for (let path = spoolDir; path !== dirname(path);) {
+    path = dirname(path);
+    ancestors.push(path);
+  }
+  // Check each parent before trusting the directory entries it contains.
+  for (const path of ancestors.reverse()) await checkDirectory(path, "ancestor");
+  await checkDirectory(spoolDir);
+  return spoolDir;
 }
 
 async function ensureDirectory(path: string) {
@@ -153,7 +176,7 @@ async function readBounded(path: string, entry: Stats) {
 type Candidate = { name: string; path: string; payload: NonNullable<ReturnType<typeof envelopeFrom>> };
 
 export function createSpoolChannelFactory({ dir, onError = (name: string) => console.error("Spool file rejected:", JSON.stringify(name)) }: { dir: string; onError?: (name: string) => void }) {
-  const spoolDir = resolve(dir);
+  const configuredDir = resolve(dir);
   let store: Store | undefined;
   let waiting: { id: string; resolve: (state: SpoolAck) => void } | undefined;
   const ack = (id: string, state: SpoolAck) => { if (waiting?.id === id) waiting.resolve(state); };
@@ -161,8 +184,7 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
     const channel = new LarkChannel({ ...opts, transport: "webhook" });
     const connect = channel.connect.bind(channel), disconnect = channel.disconnect.bind(channel);
     let stopped = false, running: Promise<void> | undefined, timer: ReturnType<typeof setTimeout> | undefined;
-    const processing = join(spoolDir, "processing"), rejected = join(spoolDir, "rejected");
-    const lock = join(spoolDir, ".listener.lock");
+    let spoolDir: string, processing: string, rejected: string, lock: string;
     let locked = false;
     async function takeLock() {
       for (;;) {
@@ -287,30 +309,14 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
           if (await reject(path, name)) console.error(`Spool file expired: ${name}`);
         }
       };
-      // Do not enter the SDK's seen cache until the reply can be saved.
-      if (root) {
-        const boardRoot = store.lookup(root);
-        const message = payload.event.message;
-        const bot = channel.getBotIdentity().openId;
-        const mentioned = Boolean(bot && message.mentions.some((mention) => mention.key !== "@_all" && mention.id.open_id === bot));
-        let text = "";
-        if (mentioned && message.message_type === "text") {
-          const content = JSON.parse(message.content) as { text?: unknown } | null;
-          if (typeof content?.text === "string") {
-            text = content.text;
-            for (const mention of new Map(message.mentions.map((item) => [item.key, item])).values()) {
-              if (mention.key !== "@_all" && bot && mention.id.open_id === bot) {
-                const key = mention.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                text = text.replace(new RegExp(`\\s?${key}\\s?`, "g"), " ");
-              } else {
-                text = text.split(mention.key).join(mention.name ? `@${mention.name}` : mention.key);
-              }
-            }
-            text = text.replace(/[ \t]{2,}/g, " ").trim().normalize("NFKC");
-          }
-        }
-        const independent = mentioned && store.readsWithoutRoot(text);
-        if (!independent && (!boardRoot || (existing?.waiting_for_root === 1 && existing.first_claim_at != null && Date.now() - existing.first_claim_at > 86400000))) {
+      // Keep replies that need their root out of the SDK's seen cache while waiting.
+      if (root && (!store.lookup(root) || (
+        existing?.waiting_for_root === 1 && existing.first_claim_at != null && Date.now() - existing.first_claim_at > 86400000
+      ))) {
+        const type = payload.event.message.message_type;
+        const independent = (type === "text" || type === "post") &&
+          await normalize(payload.event, { botIdentity: channel.getBotIdentity() }).then(store.readsWithoutRoot, () => false);
+        if (!independent) {
           await waitForRoot();
           return;
         }
@@ -355,9 +361,11 @@ export function createSpoolChannelFactory({ dir, onError = (name: string) => con
     }
     channel.on("reject", (event) => ack(event.messageId, "skipped"));
     channel.connect = async () => {
-      try { await mkdir(spoolDir, { recursive: true, mode: 0o700 }); }
-      catch { throw new SpoolUsageError(`Spool directory ${spoolDir}: cannot create`); }
-      await checkDirectory(spoolDir);
+      if (locked) throw new SpoolUsageError("another Coffee Bean listener holds the spool");
+      spoolDir = await trustedSpoolPath(configuredDir);
+      processing = join(spoolDir, "processing");
+      rejected = join(spoolDir, "rejected");
+      lock = join(spoolDir, ".listener.lock");
       try { await mkdir(processing, { mode: 0o700 }); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw new SpoolUsageError(`Spool directory ${processing}: cannot create`); }
       await checkDirectory(processing);

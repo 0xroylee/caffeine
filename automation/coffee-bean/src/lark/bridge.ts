@@ -79,8 +79,17 @@ function classifyReadCommand(text: string) {
   return query ? { kind: "status" as const, query: query[1] } : undefined;
 }
 
-export function readsWithoutRoot(text: string): boolean {
-  return classifyReadCommand(text.trim().normalize("NFKC")) !== undefined;
+type ReadCommandInput = Pick<Incoming["raw"], "rawContentType" | "mentionedBot"> & { content: string };
+
+export function readCommandInput({ content, rawContentType, mentionedBot }: ReadCommandInput) {
+  const text = rawContentType === "post" ? content
+    .replace(/!\[image\]\([^)]*\)/g, "[圖片]")
+    .replace(/<file\s+key="[^"]*"(?:\s+name="([^"]*)")?\s*\/>/g, (_match, name: string | undefined) =>
+      name ? `[附件：${name}]` : "[附件]",
+    ) : content;
+  const command = mentionedBot && (rawContentType === "text" || rawContentType === "post")
+    ? classifyReadCommand(text.trim().normalize("NFKC")) : undefined;
+  return { text, command };
 }
 
 export function openBridge({
@@ -318,20 +327,14 @@ export function openBridge({
         onDisposition?.(msg.id, "skipped");
         return;
       }
-      if (msg.raw.rawContentType === "post") {
-        msg = {
-          ...msg,
-          text: msg.text
-            .replace(/!\[image\]\([^)]*\)/g, "[圖片]")
-            .replace(/<file\s+key="[^"]*"(?:\s+name="([^"]*)")?\s*\/>/g, (_match, name: string | undefined) =>
-              name ? `[附件：${name}]` : "[附件]",
-            ),
-        };
-      }
+      const { text, command } = readCommandInput({
+        content: msg.text, rawContentType: msg.raw.rawContentType, mentionedBot: msg.raw.mentionedBot,
+      });
+      if (msg.raw.rawContentType === "post") msg = { ...msg, text };
       const root = source.rootId;
       // Keep a reply behind its root or preceding revision, including their Lark receipts.
       const previous = pending.get(root) ?? Promise.resolve();
-      const next = previous.catch(() => {}).then(() => saveMessage(root, msg));
+      const next = previous.catch(() => {}).then(() => saveMessage(root, msg, command));
       pending.set(root, next);
       if (onDisposition) void next.then(
         (result) => onDisposition(msg.id, result ?? "ingested"),
@@ -345,9 +348,7 @@ export function openBridge({
     }
     const commandReply = (root: string, msg: Incoming, text: string) =>
       deliver(root, digest("command", appId, chatId, root, msg.id), text, false, true);
-    function readCommand(root: string, text: string) {
-      if (!readsWithoutRoot(text)) return undefined;
-      const command = classifyReadCommand(text);
+    function readCommand(root: string, command: ReturnType<typeof classifyReadCommand>) {
       if (command?.kind === "list") return progress.list();
       if (command?.kind === "report") return progress.report(command.cadence, reportPeriod(command.cadence, now()));
       if (command?.kind === "status") return progress.status(root, command.query);
@@ -484,7 +485,7 @@ export function openBridge({
       const row = db.prepare("SELECT requester FROM intake_questions WHERE root=?").get(root) as { requester: string } | undefined;
       return row?.requester === msg.author.userId;
     }
-    async function saveMessage(root: string, msg: Incoming): Promise<void | "waiting-for-root"> {
+    async function saveMessage(root: string, msg: Incoming, command: ReturnType<typeof classifyReadCommand>): Promise<void | "waiting-for-root"> {
       const type = msg.raw.rawContentType;
       const boardRoot = lookup(root);
       const resourceMessage = { id: msg.id, rawContentType: type, resources: msg.raw.resources ?? [], content: msg.raw.content ?? msg.text };
@@ -505,12 +506,10 @@ export function openBridge({
         await attachments.settle(root);
       }
       const text = msg.text.trim().normalize("NFKC");
-      if (msg.raw.mentionedBot || boardRoot) {
-        const reply = readCommand(root, text);
-        if (reply !== undefined) {
-          await commandReply(root, msg, reply);
-          return;
-        }
+      const response = readCommand(root, command);
+      if (response !== undefined) {
+        await commandReply(root, msg, response);
+        return;
       }
       const existing = /^(?:釐清|開始實作)\s+(.+)$/u.exec(text);
       if (root === msg.id && msg.raw.mentionedBot && existing) {
@@ -746,7 +745,8 @@ export function openBridge({
       claimDisposition,
       waitDisposition,
       discardClaim,
-      readsWithoutRoot,
+      readsWithoutRoot: (message: ReadCommandInput) =>
+        typeof message.content === "string" && readCommandInput(message).command !== undefined,
       adapter,
       team,
       lookup,

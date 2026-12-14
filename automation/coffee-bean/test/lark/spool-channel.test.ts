@@ -1,7 +1,6 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, renameSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { LarkChannel, createLarkChannel } from "@larksuite/channel";
@@ -9,6 +8,7 @@ import { openBridge } from "../../src/lark/bridge.ts";
 import { createSpoolChannelFactory } from "../../src/lark/spool-channel.ts";
 import { groupDirectory } from "../../src/lark/state-paths.ts";
 
+const scratch = realpathSync(import.meta.dir);
 const fixture = (id: string) => ({ header: { event_id: `ev_${id}` }, event: {
   sender: { sender_type: "user", sender_id: { open_id: "ou_fixture_user" } },
   message: { message_id: id, chat_id: "oc_fixture", chat_type: "group", message_type: "text", content: JSON.stringify({ text: "@_user_1 新需求" }), create_time: String(Date.now()), mentions: [{ key: "@_user_1", id: { open_id: "ou_fixture_bot" }, name: "CoffeeBean" }] },
@@ -19,7 +19,7 @@ async function until(check: () => boolean, description = "Timed out waiting for 
 }
 
 test("spool listener ingests, deduplicates, recovers and rejects invalid files", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bean-spool-")), spoolDir = join(dir, "spool");
+  const dir = mkdtempSync(join(scratch, ".bean-spool-")), spoolDir = join(dir, "spool");
   mkdirSync(join(spoolDir, "processing"), { recursive: true, mode: 0o700 });
   const replies: unknown[] = [];
   const original = LarkChannel.prototype.connect;
@@ -88,7 +88,7 @@ test("spool listener ingests, deduplicates, recovers and rejects invalid files",
 
 test("new processes recover claims and compare the same event", async () => {
   const { spawn } = Bun;
-  const root = mkdtempSync(join(tmpdir(), "bean-spool-process-"));
+  const root = mkdtempSync(join(scratch, ".bean-spool-process-"));
   const id = "om_u11_process";
   const fixturePath = join(import.meta.dir, "fixtures", "spool-process.ts");
   const setup = (name: string) => {
@@ -135,7 +135,7 @@ test("new processes recover claims and compare the same event", async () => {
 }, 60000);
 
 test("failed ingest is retained once and rejected after a second process fails", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bean-spool-fail-"));
+  const dir = mkdtempSync(join(scratch, ".bean-spool-fail-"));
   const id = "om_u11_failure", spool = join(dir, "spool");
   mkdirSync(spool, { recursive: true, mode: 0o700 });
   const data = fixture(id);
@@ -170,7 +170,7 @@ test("failed ingest is retained once and rejected after a second process fails",
 
 
 test("reader retries after a scan error", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bean-spool-scan-"));
+  const dir = mkdtempSync(join(scratch, ".bean-spool-scan-"));
   const spool = join(dir, "spool"), id = "om_u11_scan";
   mkdirSync(join(spool, "processing"), { recursive: true, mode: 0o700 });
   const event = fixture(id);
@@ -221,7 +221,7 @@ async function withSpoolJourney(run: (journey: ReturnType<typeof spoolJourney>) 
 }
 
 function spoolJourney() {
-  const dir = mkdtempSync(join(tmpdir(), "bean-spool-correction-"));
+  const dir = mkdtempSync(join(scratch, ".bean-spool-correction-"));
   const spoolDir = join(dir, "spool");
   mkdirSync(join(spoolDir, "processing"), { recursive: true, mode: 0o700 });
   const databasePath = join(groupDirectory(dir, "cli_fixture", "oc_fixture"), "receipts.sqlite");
@@ -449,6 +449,43 @@ test("U11b J2 mentioned command works without a Board root", async () => withSpo
   await j.stop(worker);
 }), 20000);
 
+test("U11b J2 a mentioned rich-text command works without a Board root", async () => withSpoolJourney(async (j) => {
+  const root = "om_missing_post_root";
+  const command = "om_post_command", ordinary = "om_post_reply", unmentioned = "om_post_unmentioned";
+  const post = (id: string, text: string, mention = true) => {
+    const { event, header } = fixture(id);
+    return { header, event: { ...event, message: {
+      ...event.message,
+      root_id: root,
+      message_type: "post",
+      content: JSON.stringify({ title: "", content: [[
+        { tag: "at", user_id: "ou_fixture_bot" }, { tag: "text", text },
+      ]] }),
+      mentions: mention ? event.message.mentions : [],
+    } } };
+  };
+  const event = post(command, " 工作清單");
+  j.publish(command, event);
+  j.publish(ordinary, post(ordinary, " Supplement to the request"));
+  j.publish(unmentioned, post(unmentioned, " 工作清單", false));
+  const worker = await j.start();
+  const state = (id: string) => j.query("SELECT state, waiting_for_root FROM spool_dispositions WHERE message_id=?", id)[0];
+  await until(() => state(ordinary)?.waiting_for_root === 1 && state(unmentioned)?.waiting_for_root === 1);
+  await until(() => state(command)?.waiting_for_root === 1 || state(command)?.state === "ingested");
+  assert.equal(state(command)?.state, "ingested", "Mentioned post command did not dispatch without its root");
+  await j.ingested(command);
+  assert.ok(existsSync(j.path(ordinary, "processing")));
+  assert.ok(existsSync(j.path(unmentioned, "processing")));
+  assert.deepEqual(j.lines("dispatches"), [command]);
+  assert.equal(j.lines("replies").length, 1);
+  assert.match(j.lines("replies")[0]!, /目前工作清單/);
+  j.publish(command, event);
+  await j.ingested(command);
+  assert.deepEqual(j.lines("dispatches"), [command]);
+  assert.equal(j.lines("replies").length, 1);
+  await j.stop(worker);
+}), 20000);
+
 test("U11b J3 expires a persisted orphan and ingests a neighbor", async () => withSpoolJourney(async (j) => {
   const id = "om_expiring_orphan", good = "om_expiry_neighbor";
   j.publish(id, journeyMessage(id, "ordinary reply", "om_absent_root"));
@@ -510,7 +547,7 @@ test("U11b J1 closed issue interrupted during verification stays terminal after 
 }), 40000);
 
 test("U11b J4 atomic republication before rename uses claimed inode", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bean-race-")), spool = join(dir, "spool"), id = "om_j4_race";
+  const dir = mkdtempSync(join(scratch, ".bean-race-")), spool = join(dir, "spool"), id = "om_j4_race";
   mkdirSync(spool, { mode: 0o700 });
   writeFileSync(join(spool, `${id}.json`), JSON.stringify(fixture(id)));
   const child = Bun.spawn([process.execPath, "--no-env-file", join(import.meta.dir, "fixtures", "spool-race-process.ts"), dir, id], { stdout: "ignore", stderr: "pipe" });
