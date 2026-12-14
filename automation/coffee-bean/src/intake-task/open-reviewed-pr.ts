@@ -1,3 +1,4 @@
+import { deliveryRuntime } from "../shared/runtime-selection.ts";
 import {
   checkpointReview,
   reportVerdict,
@@ -19,7 +20,7 @@ type GateInput = {
   review?: string | undefined;
   reviewPlan?: ReviewPlan | null | undefined;
   required?:
-    | { baseline_commit?: string; required_checks?: string[]; review_scopes?: ScopeSetting[] }
+    | { runtime?: string; baseline_commit?: string; required_checks?: string[]; review_scopes?: ScopeSetting[] }
     | undefined;
   receipts?:
     | Array<{
@@ -65,6 +66,11 @@ export function checkAcceptance({
   const gap = (reason: string) => ({ verdict: "INSUFFICIENT_EVIDENCE" as const, reason });
   if (!isOid(tree) || !tree)
     return gap("The final review must identify the current candidate tree.");
+  try {
+    deliveryRuntime(required?.runtime);
+  } catch (error) {
+    return gap((error as Error).message);
+  }
   let result: ReviewResult;
   if (reviewPlan !== undefined || required?.review_scopes !== undefined) {
     if (!reviewPlan) return gap("Missing checkpoint review plan.");

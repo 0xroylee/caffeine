@@ -45,7 +45,7 @@ When a harness improves, Bean gets the improvement without a code change. Change
 
 ## Layer 3: runtimes
 
-Paseo is where agents live. It runs hosts, workspaces, Git worktrees and agent sessions for each supported provider, and it keeps every agent's timeline. Bean starts the coordinator with `paseo run`, passing the provider, model, effort and workspace. It queues the brief with `paseo send` and reads `paseo logs` to prove the brief arrived. [Dispatch helper](../automation/coffee-bean/src/intake-task/dispatch-once.ts)
+Coffee Bean [checks compatibility](runtime-adapter-plan.md#check-runtime-compatibility) for the requested operation before dispatch. Paseo hosts managed delivery. It runs hosts, workspaces, Git worktrees and agent sessions for each supported provider, and it keeps every agent's timeline. Bean starts the coordinator with `paseo run`, passing the provider, model, effort and workspace. It queues the brief with `paseo send` and reads `paseo logs` to prove the brief arrived. [Dispatch helper](../automation/coffee-bean/src/intake-task/dispatch-once.ts)
 
 Herdr runs agents in terminal sessions. `bean job` can start a local job on Paseo or on Herdr, and each job keeps one backend for its whole life. Follow-ups go to the worker recorded on the job, never to whichever pane shares the checkout. Herdr jobs are off by default and run Pi only. Lark delivery always runs on Paseo. [Runtime adapter plan](runtime-adapter-plan.md)
 

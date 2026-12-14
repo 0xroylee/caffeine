@@ -30,7 +30,7 @@ Pass a complete JSON object by file or use `--file -` for stdin. This example sh
 }
 ```
 
-- Use the recorded coordinator agent or session ID. For Lark use the assigned run directory, the coordinator’s Paseo ID and a top-level `issue` with the exact confirmed GitHub issue URL. Set `action` to the decision owed by the requester or `null`.
+- Use the recorded coordinator agent or session ID. For Lark use the assigned run directory, the coordinator’s managed agent ID and a top-level `issue` with the exact confirmed GitHub issue URL. Set `action` to the decision owed by the requester or `null`.
 - Keep stable unit and checkpoint IDs through recovery. Use letters, numbers, dots, underscores, colons or hyphens starting with a letter or number. Include cumulative `freshTokens` only when usage and the current allowance are known.
 - Use `pending`, `building`, `reviewing`, `correcting`, `blocked` or `passed`. Give a blocked checkpoint a `reason`. Once review starts, retain the round count and list each assigned scope with its mode, including required correctness. Use `IN_PROGRESS`, `INTERRUPTED` or the [reported verdict](review.md#decide-and-act). Update the whole list for the current freeze. Follow the shared review rules for retries and advancement.
 

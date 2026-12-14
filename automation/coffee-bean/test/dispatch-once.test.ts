@@ -52,6 +52,19 @@ async function until(predicate: () => boolean) {
   }
 }
 
+test('a conflicting delivery runtime never launches or reuses a coordinator', async t => {
+  const f = fixture(t, ['--run-length', 'short']);
+  const pin = join(f.dir, 'routes.json');
+  writeFileSync(pin, JSON.stringify({runtime: 'herdr', routes: {}}));
+  const attempt = () => f.start('normal', ['--route-pin', pin]).done;
+  assert.match((await attempt()).stderr, /Herdr supports local Pi jobs only/);
+  assert.equal(existsSync(f.state), false);
+  const first = result(await f.start('normal').done);
+  assert.match((await attempt()).stderr, /Herdr supports local Pi jobs only/);
+  assert.deepEqual(f.calls(), [first.runId]);
+  assert.equal(result(await f.start('normal').done).runId, first.runId);
+});
+
 test('short and long briefs launch the selected Claude coordinator and resume its original ID', async t => {
   for (const [length, model] of [['short', 'claude-sonnet-5-5'], ['long', 'claude-opus-5-5']] as const) {
     const f = fixture(t, ['--run-length', length]);

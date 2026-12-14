@@ -166,6 +166,8 @@ Install Poppler for PDF text extraction, for example with `brew install poppler`
 
 ## Take the issue to a reviewable PR
 
+Lark supports managed delivery on Paseo. For an explicit runtime request, the confirmed brief includes a separate `Delivery runtime: NAME` line. A conflicting or unsupported choice blocks dispatch and explains why. Check a repository preference locally with `bean runtime check --repo .`. [Runtime compatibility](../../../docs/runtime-adapter-plan.md#check-runtime-compatibility)
+
 On the listener host, [install the delivery skills](../../../README.md#install-on-a-paseo-host), sign in to the model providers, and check that `paseo daemon status` reports a running daemon. The GitHub account needs permission to push a branch and open a PR. Set `COFFEE_DELIVERY_STATE` to a second full, private path in the settings file. If the repo takes feature PRs on a branch other than its default branch, set `COFFEE_GITHUB_BASE` to that branch, for example `integration`. Then restart the listener. A job keeps the base and baseline it started with.
 
 After the issue link and the bot's invitation appear, the original requester can mention Coffee Bean and send **開始實作**. Coffee Bean implements the task, tests it, and gets an independent review. Open the PR link it posts in that thread. If the run ends without a PR, the thread gets its reason once: **等待決定：** when a person owes a decision, or **已結束，未開 PR：** when the run finished.

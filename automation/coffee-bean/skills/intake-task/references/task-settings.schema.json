@@ -7,6 +7,7 @@
     "requiredChecks"
   ],
   "properties": {
+    "runtime": { "enum": ["paseo", "herdr", "orca"] },
     "reviewScopes": {
       "type": "array",
       "uniqueItems": true,

@@ -24,6 +24,28 @@ Pi is the first fixture provider because both backends can run it and its native
 
 The Coffee Bean package requires Node.js 24 or later and Bun 1.4.4 or later. The design environment uses Node.js 24.7.0 and Bun 1.4.4. V1 acceptance covers the pinned backend versions above. Other versions, platforms, remote hosts and Herdr agent types need their own compatibility runs. [Package requirements](../automation/coffee-bean/package.json)
 
+## Check runtime compatibility
+
+Use `bean runtime check` before starting work. It reads settings locally, without launching an agent, connecting to a daemon or creating a job. It reports whether Coffee Bean supports the operation. Live host and model availability still need their own checks.
+
+| Runtime | Managed delivery, including Lark | Local job |
+| --- | --- | --- |
+| Paseo | Default | Default |
+| Herdr | Unavailable | Pi only, opt in via `workers.yaml` |
+| Orca | Unavailable | Unavailable |
+
+```sh
+bean runtime check --runtime paseo
+bean runtime check --repo . --base HEAD
+bean runtime check --repo . --task /path/to/task.json --json
+bean runtime check --pin /path/to/routes.json
+bean runtime check --for job --runtime herdr
+```
+
+Without `--repo` or `--pin`, the delivery check tests a runtime name and defaults to Paseo. With `--repo`, the task file or explicit `--runtime` takes priority over the committed [factory runtime](../automation/coffee-bean/skills/intake-task/references/repo-config.md#runtime-selection). Use one override at a time. The check ignores uncommitted edits. On resume use the saved route or required-checks file. An older pin without a runtime continues on Paseo. The runtime check reads only the runtime choice from a pin. The normal route, receipt and publication checks still apply.
+
+For local jobs the check uses the requested runtime or the host’s `defaultBackend` in `workers.yaml`. Changing that default leaves managed delivery and existing jobs alone. Exit 0 means compatible, 3 means incompatible or disabled, and 1 indicates invalid arguments or a settings error. Add `--json` for machine-readable output. A refusal never starts a different runtime.
+
 ## Run local jobs
 
 Run `bean job --help` for syntax. The bundled CLI requires Node.js 24 or later. Set `COFFEE_WORKER_CONFIG` to your YAML file or use the default path shown below. The local job store uses SQLite in `COFFEE_WORKER_STATE`. Each job pins its checkout, backend, runtime options, worker binding and latest observation. Each operation stores its stable key, unique prompt marker, state and receipt. A transaction serializes request-key lookup and operation allocation. Conditional updates claim launch and send separately before the native calls.
