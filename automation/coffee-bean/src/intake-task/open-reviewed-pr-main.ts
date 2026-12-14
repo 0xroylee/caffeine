@@ -26,6 +26,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
       "sha",
       "tree",
       "review",
+      "review-plan",
       "required-checks",
       "receipts",
       "title",
@@ -46,6 +47,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     const inputs = {
       tree: strings.tree,
       review: reviewBytes?.toString("utf8"),
+      reviewPlan:
+        strings["review-plan"] === undefined
+          ? undefined
+          : (readGateFile(strings["review-plan"], "json") ?? null),
       required: readGateFile(strings["required-checks"], "json"),
       receipts: readGateFile(strings.receipts, "json"),
     };

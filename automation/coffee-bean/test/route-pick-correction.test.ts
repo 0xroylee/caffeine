@@ -71,7 +71,7 @@ function setup(candidates: Route[] = [primary, backup], downgrade = false, optio
         .map((row, i) => JSON.stringify({ seq: i + 1, at: "now", op: "pick", ...row }))
         .join("\n") + "\n",
     );
-  const verify = (effort = "high") => {
+  const verify = (effort = "high", role = "build") => {
     mkdirSync(join(dir, ".paseo/agents/a"), { recursive: true });
     writeFileSync(
       join(dir, ".paseo/agents/a/agent.json"),
@@ -89,7 +89,7 @@ function setup(candidates: Route[] = [primary, backup], downgrade = false, optio
         JSON.stringify({ type: "api-request", id: "r", params: { output_config: { effort } } }),
       ].join("\n") + "\n",
     );
-    return run("verify", "--pin", pin, "--role", "build", "--agent", "agent", "--token", "x");
+    return run("verify", "--pin", pin, "--role", role, "--agent", "agent", "--token", "x");
   };
   return {
     dir,
@@ -121,6 +121,49 @@ function expectSelected(r: ReturnType<ReturnType<typeof setup>["pick"]>, index: 
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).roles.build.candidate, index);
 }
+for (const lateReady of [true, false]) {
+  test(`reviewer on the primary route survives sibling fallback (${lateReady ? "late READY" : "recovery"})`, () => {
+    const f = setup([backup, { ...backup, model: "backup2" }]);
+    try {
+      f.catalog({claude: ["backup", "backup2"].map(id => ({id, thinkingOptionIds:["high"]}))});
+      assert.equal(f.pick("--role", "review", "--attempt", "x").status, 0);
+      if (!lateReady) assert.equal(f.verify("high", "review").status, 0);
+      const next = f.pick("--role", "review", ...failed, "--attempt", "replacement");
+      assert.equal(JSON.parse(next.stdout).roles.review.candidate, 1);
+      assert.equal(f.verify("high", "review").status, 0);
+      assert.equal(f.events().at(-1).route.model, "backup");
+      assert.equal(f.events().at(-1).agentId, "agent");
+      // Reverification must not move the current selection back to the primary.
+      assert.equal(JSON.parse(f.pick("--role", "review").stdout).roles.review.candidate, 1);
+      assert.equal(f.verify("medium", "review").status, 4, "real drift still fails");
+      for (const options of [[], ["--attempt", "replacement"], [...failed, "--failed-attempt", "x"]]) {
+        const stopped = f.pick("--role", "review", ...options);
+        assert.equal(stopped.status, 1);
+        assert.match(stopped.stderr, /route mismatch/);
+      }
+    } finally {
+      f.close();
+    }
+  });
+}
+test("a late primary failure leaves the selected reviewer fallback available", () => {
+  const f = setup([backup, { ...backup, model: "backup2" }]);
+  try {
+    f.catalog({claude:["backup", "backup2"].map(id => ({id, thinkingOptionIds:["high"]}))});
+    for (const key of ["left","right"]) assert.equal(f.pick("--role","review","--attempt",key).status,0);
+    const recover = (launch:string, replacement:string) => f.pick("--role","review",...failed,
+      "--failed-attempt",launch,"--attempt",replacement);
+    assert.equal(recover("left","new-left").status,0);
+    const before = f.events().length;
+    assert.equal(recover("unknown","unknown-retry").status,1);
+    assert.equal(recover("right","new-right").status,0);
+    assert.equal(recover("right","new-right").status,0);
+    assert.equal(recover("new-left","new-right").status,1);
+    assert.equal(f.events().length,before);
+    assert.equal(JSON.parse(f.pick("--role","review").stdout).roles.review.candidate,1);
+    assert.equal(recover("new-right","next").status,6);
+  } finally {f.close();}
+});
 test("selection survives ordinary all and role picks after failure", () => {
   const f = setup([backup, { ...backup, model: "backup2" }]);
   try {
@@ -520,6 +563,7 @@ test("failed fallback remains pending across ordinary role and all picks", () =>
     assert.match(verified.stdout, /no current selection/);
     const event = f.events().at(-1);
     assert.equal(event.kind, "verified");
+    assert.equal(event.agentId, "agent");
     assert.equal(event.reason, "no current selection");
     assert.equal(event.route, undefined);
     assert.equal(f.pick("--role", "build").status, 5);
@@ -556,6 +600,7 @@ test("exhausted failure remains blocked across ordinary role and all picks", () 
     assert.match(verified.stdout, /no current selection/);
     const event = f.events().at(-1);
     assert.equal(event.kind, "verified");
+    assert.equal(event.agentId, "agent");
     assert.equal(event.reason, "no current selection");
     assert.equal(event.route, undefined);
     assert.equal(f.pick("--role", "build").status, 6);

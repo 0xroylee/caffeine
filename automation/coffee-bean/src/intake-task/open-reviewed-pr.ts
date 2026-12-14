@@ -1,3 +1,10 @@
+import {
+  checkpointReview,
+  reportVerdict,
+  type ReviewPlan,
+  type ReviewResult,
+  type ScopeSetting,
+} from "./checkpoint-review.ts";
 import { exec } from "../shared/process.ts";
 import { Data, Effect } from "effect";
 import { runLegacy } from "./compat.ts";
@@ -10,7 +17,10 @@ import { join } from "node:path";
 type GateInput = {
   tree?: string | undefined;
   review?: string | undefined;
-  required?: { baseline_commit?: string; required_checks?: string[] } | undefined;
+  reviewPlan?: ReviewPlan | null | undefined;
+  required?:
+    | { baseline_commit?: string; required_checks?: string[]; review_scopes?: ScopeSetting[] }
+    | undefined;
   receipts?:
     | Array<{
         required_check: string;
@@ -45,26 +55,35 @@ function isOid(value: unknown) {
   return typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
 }
 
-export function checkAcceptance({ tree, review, required, receipts }: GateInput): {
-  verdict: "PASS" | "NEEDS_CHANGES" | "INSUFFICIENT_EVIDENCE";
-  reason?: string;
-  checks?: string[];
-} {
+export function checkAcceptance({
+  tree,
+  review,
+  reviewPlan,
+  required,
+  receipts,
+}: GateInput): ReviewResult {
   const gap = (reason: string) => ({ verdict: "INSUFFICIENT_EVIDENCE" as const, reason });
-  const lines = typeof review === "string" ? review.trimEnd().split(/\r?\n/) : [];
-  const treeLines = lines.filter((line) => line.startsWith("Reviewed-tree: "));
-  if (
-    !isOid(tree) ||
-    treeLines.length !== 1 ||
-    treeLines[0]!.trimEnd() !== "Reviewed-tree: " + tree
-  ) {
+  if (!isOid(tree) || !tree)
     return gap("The final review must identify the current candidate tree.");
+  let result: ReviewResult;
+  if (reviewPlan !== undefined || required?.review_scopes !== undefined) {
+    if (!reviewPlan) return gap("Missing checkpoint review plan.");
+    result = checkpointReview(
+      reviewPlan,
+      tree,
+      required?.baseline_commit ?? "",
+      required?.review_scopes ?? [],
+      review,
+    );
+  } else {
+    const verdict = reportVerdict(tree, review);
+    if (!verdict) return gap("The final review must identify the current candidate tree.");
+    if (verdict === "NEEDS_CHANGES")
+      return { verdict, reason: "The final review has confirmed blockers." };
+    result =
+      verdict === "PASS" ? { verdict } : gap("The final review must end with VERDICT: PASS.");
   }
-  const last = lines.at(-1);
-  if (last === "VERDICT: NEEDS_CHANGES") {
-    return { verdict: "NEEDS_CHANGES", reason: "The final review has confirmed blockers." };
-  }
-
+  if (result.verdict === "NEEDS_CHANGES") return result;
   const ids = required?.required_checks;
   if (
     !isOid(required?.baseline_commit) ||
@@ -91,8 +110,7 @@ export function checkAcceptance({ tree, review, required, receipts }: GateInput)
     return { verdict: "NEEDS_CHANGES", reason: "Required checks failed.", checks: failed };
   if (missing.length)
     return { ...gap("Rerun required checks for this candidate."), checks: missing };
-  if (last !== "VERDICT: PASS") return gap("The final review must end with VERDICT: PASS.");
-  return { verdict: "PASS" };
+  return result;
 }
 
 export class PublicationError extends Data.TaggedError("PublicationError")<{
@@ -158,6 +176,7 @@ export function openReviewedPrEffect(
     tree,
     review,
     reviewBytes,
+    reviewPlan,
     required,
     receipts,
     title,
@@ -196,7 +215,7 @@ export function openReviewedPrEffect(
         ),
       );
     }
-    const acceptance = checkAcceptance({ tree, review, required, receipts });
+    const acceptance = checkAcceptance({ tree, review, reviewPlan, required, receipts });
     if (acceptance.verdict !== "PASS") {
       const message = JSON.stringify(acceptance);
       const cause = Object.assign(new Error(message), { code: acceptance.verdict });

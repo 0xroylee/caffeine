@@ -57,7 +57,7 @@ You can also ask Coffee Bean to file an issue from chat. To offer a form, copy [
 | Intake | [intake-task](skills/intake-task/SKILL.md) finds or files the issue. The host’s `grilling` skill or the interview steps in `intake-task` resolve open decisions. |
 | Automation design | For automation requests, [design-automation-flow](skills/design-automation-flow/SKILL.md) identifies triggers, effects, failure recovery and acceptance scenarios during intake and planning. |
 | Confirmation | The requester confirms the outcome, scope, route, acceptance check and permitted actions. Intake-only ends with the brief. |
-| Delivery | [run-paseo-workflow](../../skills/run-paseo-workflow/SKILL.md#route-the-request) receives the confirmed brief once. Design returns a specification and dry-run scenarios. Review returns a verdict. For implementation, confirm commit, branch push and PR creation once. The coordinator [loops through independent review and opens the PR](skills/intake-task/references/review-to-pr.md), with [at most two independent review rounds per PR, including the first review, plus one extra-round correction if the brief authorizes it](../../skills/run-paseo-workflow/references/review.md#failed-unit-sub-issue-and-replan). |
+| Delivery | [run-paseo-workflow](../../skills/run-paseo-workflow/SKILL.md#route-the-request) receives the confirmed brief once. Design returns a specification and dry-run scenarios. Review returns a verdict. For implementation, confirm commit, branch push and PR creation once. The coordinator [loops through independent review and opens the PR](skills/intake-task/references/review-to-pr.md), with [deeper investigation from round three](../../skills/run-paseo-workflow/references/review.md#continue-the-checkpoint). |
 
 </details>
 
@@ -67,7 +67,7 @@ Browse [pstack on GitHub](https://github.com/cursor/plugins/tree/main/pstack) fo
 
 ## Configure a product repo
 
-Commit an optional [`.coffee-bean/factory.yaml`](skills/intake-task/references/repo-config.md) in the product repo to set required checks and role models or effort. Intake pins the effective settings at the confirmed baseline. Run the settings helper with Bun or Node.
+Commit an optional [`.coffee-bean/factory.yaml`](skills/intake-task/references/repo-config.md) in the product repo to set review scopes and required checks. Worker frontmatter sets role models and effort. Intake pins the effective settings at the confirmed baseline. Run the settings helper with Bun or Node.
 
 ## Check a handoff
 
@@ -84,9 +84,9 @@ Commit an optional [`.coffee-bean/factory.yaml`](skills/intake-task/references/r
 | First review and required checks pass | Publish the authorized PR in round 1. |
 | A confirmed implementation needs one correction, then passes | Check the regression on a deliberately faulty copy and on the corrected candidate. Accept the second review. Commit and push the reviewed tree, open one PR, and record its verified URL. |
 | PR creation succeeds but the worker loses the response | Resume from publication and verify the existing PR and head SHA. |
-| After a correction, a build check finds the same rule fails for another input | Stop before dispatching another reviewer. Link one sub-issue and its new plan. |
-| The second review finds a new blocker | End the unit with a linked replan and leave the PR unpublished. If the brief authorizes an extra round and the blocker is in scope and does not repeat a corrected rule, correct it once and review it as round 3. |
-| The reviewer is interrupted or evidence is missing in round 2 | Keep the round for the same frozen tree. Hold publication until a current pass and all required checks. A changed tree has exhausted its rounds unless it is the authorized extra-round correction. |
+| After a correction, a build check finds the same rule fails for another input | Test the failed assumption and implement a revised approach within the remaining budget. |
+| The second review finds a new blocker | Correct it and run round three within budget. Investigate any remaining blocker and continue within budget unless the requester set a round cap. |
+| The reviewer is interrupted or evidence is missing in round 2 | Keep the round for the same frozen tree. Hold publication until a current pass and all required checks. A changed tree uses the next round. |
 
 Run `bun run bench` from `automation/coffee-bean` to [benchmark managed delivery](bench/initial-delivery.mjs) with Node and Bun on the same local mock transport. The Node entry `node bench/initial-delivery.mjs` works from that directory too. The benchmark checks send counts and message IDs before reporting latency.
 

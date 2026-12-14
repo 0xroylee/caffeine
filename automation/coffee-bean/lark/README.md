@@ -50,8 +50,11 @@ For the Node installation, run `node --env-file="$HOME/.config/coffee-bean/lark.
 | `1` | **Blueprint** shows the Lark delivery stages, the decision that advances each stage, the fix and review paths, and the selected thread's saved state. |
 | `2` | **Threads** lists this group's requests. Use ↑ and ↓ to select one. The ← and → keys switch threads in any view. |
 | `3` | **Activity** orders the selected thread's latest 30 Vercel Board messages and its issue's latest 30 delivery events by UTC time. Message previews show up to 220 characters. |
-| `4` | **Workers** shows the roles named in the blueprint and the recorded coordinator. With `COFFEE_DELIVERY_STATE`, it also reads the implementer and reviewer IDs from a matching review-ready PR receipt. When the local Paseo agent files are available, it lists titles, IDs, providers and saved statuses for agents in the same checkout and workspace, including earlier attempts. |
+| `4` | **Workers** shows the roles named in the blueprint and the recorded coordinator. With `COFFEE_DELIVERY_STATE`, it also reads the implementer and reviewer IDs for a matching review-ready PR. For checkpoint reviews it shows each assignment’s scopes, mode and reported verdict or missing status. When the local Paseo agent files are available, it lists titles, IDs, providers and saved statuses for agents in the same checkout and workspace, including earlier attempts. |
 | `5` | **Skills** shows the active allowlist file and the skills each role loads by default. The board rereads the policy on refresh. |
+| `6` | **Checkpoints** shows the last saved revision, passed count, each unit’s fresh-token usage when recorded, checkpoint states, review rounds, scope verdicts, blockers and any action needed from you. |
+
+Use `bean board --run "$run_directory"` for a local run, including without Lark. Add `--snapshot` for one plain-text report. For a selected thread set `COFFEE_DELIVERY_STATE` and use `--view checkpoints` on the coordinator host. The board matches the issue and coordinator to the saved handoff and [checkpoint record](../../../skills/run-paseo-workflow/references/checkpoints.md). Older runs can have no saved progress. An unreadable or mismatched record shows as unavailable.
 
 To see which recorded Pi workers have a session open in Herdr, use `bean board --scope "$group_directory" --thread "$root_message_id" --view workers --herdr --snapshot`. Set `COFFEE_DELIVERY_STATE` to the local delivery state directory. The Workers view queries `herdr agent list` when it has an eligible saved role. A pane appears when its checkout and official Pi session path uniquely match the saved Paseo worker. A historical worker that claims the same session file makes the match ambiguous, even when its own record is duplicated. The status describes the open pane. A normal Paseo dispatch can complete without opening a Herdr pane. If the CLI or server is unavailable, the page still shows the saved Paseo records.
 
@@ -203,6 +206,8 @@ To check progress from the host, use `list` to find the original message's `root
 ```sh
 bun --env-file="$HOME/.config/coffee-bean/lark.env" src/lark/cli-main.ts status ROOT_MESSAGE_ID
 ```
+
+For explicit reviewer preferences the intake interview includes a single `Review scopes: [...]` line in the confirmed brief using the [task scope format](../skills/intake-task/references/repo-config.md#review-scopes). Delivery pins the result at kickoff. The listener verifies every required review against the final candidate and Paseo activity. Advisory assignments appear on the board as recorded in local reports.
 
 A completed job shows `review-ready` and its PR URL. If a reply is missing, check the original thread and the saved status. The listener checks outstanding jobs on restart. To check immediately, run `bun --env-file="$HOME/.config/coffee-bean/lark.env" src/lark/cli-main.ts reconcile`. With the Node-only installation, run the same commands from `lark/` using `node --env-file="$HOME/.config/coffee-bean/lark.env" cli.mjs` in place of the Bun entry.
 

@@ -23,13 +23,14 @@ curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean/main/install.s
 
 - One confirmed brief becomes one reviewed PR. The coordinator plans, builds or delegates, runs your repo's checks and freezes the result for review.
 - You can stop earlier: brief only (`intake-only`), design only, review only, or a reviewed local diff with no PR. [Delivery routes](automation/coffee-bean/README.md#start-a-task)
-- For a visible change, the reviewer checks a screenshot or recording of the exact candidate. [UI review](skills/run-paseo-workflow/references/review.md#visible-ui-captures)
+- For a visible change, the correctness reviewer checks a screenshot or recording of the exact candidate. [UI review](skills/run-paseo-workflow/references/review.md#visible-ui-captures)
 
 **You stay in control**
 
 - Nothing is built until you confirm the brief. You approve commit, push and PR creation once, up front. Merging stays with you unless your brief allows a merge after a passing review. Deploying stays with you.
 - A review finding blocks delivery only when it shows evidence of a broken requirement, behavior or repository rule. P2 and P3 findings are advisory by default. [Review priorities](docs/delivery-handbook.md#read-review-priorities)
-- Review gets two rounds, or three if your brief allows an extra round for an in-scope fix. If a correction fails on the same rule again, or the last round finds a blocker, the coordinator stops and files a revised plan as a linked sub-issue. Building it needs your go-ahead. [Replan rules](skills/run-paseo-workflow/references/review.md#failed-unit-sub-issue-and-replan)
+- The coordinator assigns one to three reviewers per checkpoint. Correctness and required checks always gate delivery. You can [configure required or advisory scopes](automation/coffee-bean/skills/intake-task/references/repo-config.md#review-scopes).
+- When a fix fails again, the coordinator investigates the cause and continues within the approved budget. [What changed in checkpoint reviews](docs/updates.md#adaptive-checkpoint-reviews) · [Review decisions](skills/run-paseo-workflow/references/review.md#continue-the-checkpoint)
 - Each unit of work has a token and time budget, with one automatic 50% token extension. [Budgets](skills/run-paseo-workflow/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
 
 **Recovery**
@@ -45,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean/main/install.s
 
 - A feature map links each outcome in your product to its entry point and checks. Planners read it to see what a request touches, and a map worker keeps it in sync. [Set up a product project](#set-up-a-product-project)
 - The bug FAQ records recurring symptoms with their cause and a prevention check. [bug-faq skill](skills/bug-faq/SKILL.md)
-- An optional `.coffee-bean/factory.yaml` in your repo sets required checks and the model and effort for each role. [Repo settings](automation/coffee-bean/skills/intake-task/references/repo-config.md)
+- Set required checks and optional review scopes in `.coffee-bean/factory.yaml`. Choose each role’s model and effort in its worker frontmatter. [Repo settings](automation/coffee-bean/skills/intake-task/references/repo-config.md)
 
 <a id="default-delivery-path"></a>
 
@@ -57,13 +58,17 @@ flowchart LR
     Intake --> Confirm{"You confirm"}
     Confirm --> Coordinator["Coordinator<br>plans, builds or delegates"]
     Coordinator --> Checks["Your repo's checks"]
-    Checks --> Reviewer["Independent reviewer<br>one verdict"]
+    Checks --> Required["Correctness and required scopes"]
+    Checks -.-> Advisory["Advisory scopes"]
+    Required --> Reviewer{"Checkpoint verdict"}
+    Advisory -.-> Reviewer
+    Reviewer -->|"next checkpoint"| Coordinator
     Reviewer -->|"blocker"| Coordinator
-    Reviewer -->|"pass"| PR["Pull request"]
+    Reviewer -->|"integrated pass"| PR["Pull request"]
     PR --> Merge{"You merge, or Bean merges if your brief allows it"}
 ```
 
-Intake runs in your assistant or in the Lark bot. It reads the code, asks about the decisions only you can make, and hands the confirmed brief over exactly once. The coordinator and its workers run as agents on a [Paseo](https://paseo.sh) host. The reviewer is a separate agent that didn't write the change, and it judges one frozen version. The coordinator's model depends on the task. [Coordinator selection](automation/coffee-bean/skills/intake-task/references/handoff.md#choose-the-coordinator)
+Intake runs in your assistant or in the Lark bot. It reads the code, asks about the decisions only you can make, and hands the confirmed brief over exactly once. The coordinator and its workers run as agents on a [Paseo](https://paseo.sh) host. Independent reviewers inspect the same frozen version in parallel. The coordinator combines their findings into one decision. The coordinator's model depends on the task. [Coordinator selection](automation/coffee-bean/skills/intake-task/references/handoff.md#choose-the-coordinator)
 
 [How Coffee Bean works](docs/architecture.md) explains each layer and what Bean leaves to Claude Code, Codex, Pi, Paseo and Herdr. The [delivery handbook](docs/delivery-handbook.md#from-request-to-pr) has the full flow with every route, plus how to check progress and resume a run.
 
@@ -74,9 +79,9 @@ Intake runs in your assistant or in the Lark bot. It reads the code, asks about 
 | Intake | [`intake-task`](automation/coffee-bean/skills/intake-task/SKILL.md) | Turns a request or issue into a confirmed brief and hands it off once |
 | Delivery workflow | [`run-paseo-workflow`](skills/run-paseo-workflow/SKILL.md) | Coordinator instructions for plan, build, test, review and PR |
 | Lark listener | [`automation/coffee-bean/src/lark`](automation/coffee-bean/lark/README.md) | Thread interviews, issue filing, progress and reports |
-| Board | `bean board` | Terminal view of the blueprint, threads, agents and local jobs |
+| Board | `bean board` | Terminal view of the blueprint, threads, agents, local jobs and checkpoint progress |
 | Local jobs | `bean job` | Runs a job on Paseo or in a dedicated [Herdr](https://herdr.dev) session, one backend per job. [Design](docs/runtime-adapter-plan.md) |
-| `bean` CLI | [`scripts/bean`](scripts/bean) | Install, update, board, job and where |
+| `bean` CLI | [`scripts/bean`](scripts/bean) | Install, update, board, checkpoint, job and where |
 | Supporting skills | [`skills/`](skills) | Feature maps, automation design, PR labels, bug FAQ, skill authoring and review, repo instructions |
 | Map worker | [Claude](agents/claude/feature-map-sync.md) · [Codex](agents/codex/feature-map-sync.toml) | Reviews or syncs a product feature map |
 
@@ -122,6 +127,8 @@ New to all this? The [delivery handbook](docs/delivery-handbook.md) walks a smal
 | --- | --- |
 | `bean update` | Updates a Git checkout, builds its Node commands and links new skills. Run it from any folder. |
 | `bean board` | Opens the delivery blueprint in the terminal. Needs Node.js 24 or later. [More](automation/coffee-bean/lark/README.md#open-the-terminal-board) |
+| `bean board --run <run-directory>` | See passed checkpoints, review rounds, blockers, token usage and any decision you owe. Add `--snapshot` for plain text. Works without Lark. |
+| `bean checkpoint show --run <run-directory>` | Read the latest saved JSON. The coordinator [saves a revision](skills/run-paseo-workflow/references/checkpoints.md) when progress changes. |
 | `bean job` | Starts and continues a local job through Paseo or a dedicated Herdr session. The board's Workers page shows each job's backend, receipt and actions. [More](docs/runtime-adapter-plan.md#run-local-jobs) |
 | `bean bench init` / `bean bench check` | Add starter scorers or validate scorer and benchmark files. [More](automation/coffee-bean/skills/intake-task/references/repo-config.md#scorers-and-benchmarks) |
 | `bean bench harvest --pr N` | Copy a merged pull request's issue brief into a draft benchmark task. [More](#harvest-a-benchmark-task) |

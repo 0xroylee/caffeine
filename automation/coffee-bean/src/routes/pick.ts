@@ -5,11 +5,11 @@ import type { Candidate, Effort, ResolvedRoute, RoleId, Route } from "./resolve.
 import { supportsEffort, thinkingOptions } from "./catalog.ts";
 import type { Paseo } from "./catalog.ts";
 
-type Event = { role: RoleId; kind: string; candidate?: number; route?: Route | undefined; reason?: string | undefined; result?: unknown; approval?: string | undefined };
-type PickRequest = { role?: RoleId; all?: true; failed?: true; failedKind?: string; reason?: string; approve?: number; approval?: string; decline?: true };
-type PickOptions = { role?: RoleId | undefined; all?: boolean | undefined; failed?: boolean | undefined; failedKind?: string | undefined; reason?: string | undefined; approve?: number | undefined; approval?: string | undefined; decline?: boolean | undefined; attempt?: string | undefined };
+type Event = { role: RoleId; kind: string; agentId?: string; candidate?: number; route?: Route | undefined; reason?: string | undefined; result?: unknown; approval?: string | undefined };
+type PickRequest = { role?: RoleId; all?: true; failed?: true; failedKind?: string; failedAttempt?: string; reason?: string; approve?: number; approval?: string; decline?: true };
+type PickOptions = { role?: RoleId | undefined; all?: boolean | undefined; failed?: boolean | undefined; failedKind?: string | undefined; failedAttempt?: string | undefined; reason?: string | undefined; approve?: number | undefined; approval?: string | undefined; decline?: boolean | undefined; attempt?: string | undefined };
 type JournalLine = { seq: number; at: string; op: "pick" | "verify"; attempt?: string; request?: PickRequest; output?: PickResult; events: Event[] };
-const requestFields = ["role", "all", "failed", "failedKind", "reason", "approve", "approval", "decline"] as const;
+const requestFields = ["role", "all", "failed", "failedKind", "failedAttempt", "reason", "approve", "approval", "decline"] as const;
 function validRequest(value: unknown): value is PickRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
@@ -17,13 +17,15 @@ function validRequest(value: unknown): value is PickRequest {
   if ((v.all === true) === (typeof v.role === "string" && workerRoles.includes(v.role as RoleId))) return false;
   if (v.all !== undefined && v.all !== true || v.role !== undefined && (typeof v.role !== "string" || !workerRoles.includes(v.role as RoleId))) return false;
   if (v.failed !== undefined && v.failed !== true || v.decline !== undefined && v.decline !== true) return false;
+  if (v.failedAttempt !== undefined && (v.role !== "review" || !v.failed ||
+      typeof v.failedAttempt !== "string" || !v.failedAttempt.trim())) return false;
   if (v.failed === true ? !["unavailable", "provider-error"].includes(v.failedKind as string) || typeof v.reason !== "string" || !v.reason.trim() : v.failedKind !== undefined || v.reason !== undefined) return false;
   if (v.approve !== undefined ? typeof v.approve !== "number" || !Number.isInteger(v.approve) || v.approve < 0 || typeof v.approval !== "string" || !v.approval.trim() : v.approval !== undefined) return false;
   if (v.failed && (v.approve !== undefined || v.decline) || v.approve !== undefined && v.decline || v.all && (v.failed || v.approve !== undefined || v.decline)) return false;
   return true;
 }
 function normalizeRequest(opts: PickOptions): PickRequest {
-  return { ...(opts.all ? {all: true as const} : {role: opts.role!}), ...(opts.failed ? {failed: true as const, failedKind: opts.failedKind!, reason: opts.reason!} : {}), ...(opts.approve !== undefined ? {approve: opts.approve, approval: opts.approval!} : {}), ...(opts.decline ? {decline: true as const} : {}) };
+  return { ...(opts.all ? {all: true as const} : {role: opts.role!}), ...(opts.failed ? {failed: true as const, failedKind: opts.failedKind!, reason: opts.reason!, ...(opts.failedAttempt !== undefined ? {failedAttempt:opts.failedAttempt} : {})} : {}), ...(opts.approve !== undefined ? {approve: opts.approve, approval: opts.approval!} : {}), ...(opts.decline ? {decline: true as const} : {}) };
 }
 function sameRequest(a: PickRequest, b: PickRequest): boolean {
   return requestFields.every((key) => a[key] === b[key]);
@@ -68,6 +70,7 @@ function readJournal(pin: string, routes: Record<RoleId, ResolvedRoute>): Journa
           validateOverride(event.route, "journal route");
           if (!event.route?.provider || !event.route.model || !event.route.effort) throw new Error();
         }
+        if (event.agentId !== undefined && (event.kind !== "verified" || typeof event.agentId !== "string" || !event.agentId.trim())) throw new Error();
         if (event.kind === "verified" && !["match", "mismatch", "unavailable"].includes(event.result as string)) throw new Error();
         if (event.kind === "approved" && (typeof event.approval !== "string" || !event.approval.trim())) throw new Error();
         if (["skipped", "downgrade", "failed", "blocked", "approval-lapsed"].includes(event.kind) && (typeof event.reason !== "string" || !event.reason.trim())) throw new Error();
@@ -106,6 +109,34 @@ export function selection(item: ResolvedRoute, role: RoleId, events: Event[]): {
   if (state.status === "selected" && state.route && state.candidate !== undefined) return {route: state.route, candidate: state.candidate};
   return undefined;
 }
+function reviewerLaunch(journal: JournalLine[], item: ResolvedRoute, token: string) {
+  const launch = journal.find(row => row.attempt === token && row.request?.role === "review");
+  if (!launch) return undefined;
+  const picked = launch.output?.roles.review;
+  const selected = selection(item, "review", journal.slice(0, launch.seq).flatMap(row => row.events));
+  if (picked?.status !== "selected" || !selected || picked.candidate !== selected.candidate ||
+      !sameRoute(picked.route, selected.route)) return null;
+  return selected;
+}
+
+// READY can arrive after a sibling has moved the role to another candidate.
+// Look up the selection at this launch, without changing the route for future launches.
+export function verificationRoute(
+  pin: string, routes: Record<RoleId, ResolvedRoute>, role: RoleId, agentId: string, token: string,
+): Route | undefined {
+  const journal = readJournal(pin, routes);
+  const events = journal.flatMap(row => row.events);
+  if (role === "review") {
+    const launch = reviewerLaunch(journal, routes.review, token);
+    if (launch !== undefined) return launch?.route;
+    // Recovery uses a fresh READY token on an already verified agent.
+    const prior = events.find(e => e.kind === "verified" && e.role === role &&
+      e.agentId === agentId && e.result === "match");
+    if (prior) return prior.route;
+  }
+  return selection(routes[role], role, events)?.route;
+}
+
 export function pinView(routes: Record<RoleId, ResolvedRoute>, events: Event[]) {
   return Object.fromEntries(Object.entries(routes).map(([id, item]) => {
     const role = id as RoleId, state = roleState(role, events), current = selection(item, role, events);
@@ -130,11 +161,15 @@ export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: P
   const ids = opts.all ? workerRoles : opts.role && workerRoles.includes(opts.role) ? [opts.role] : [];
   if (!ids.length || (opts.all && opts.role) || (opts.all && (opts.failed || opts.approve !== undefined || opts.decline)) || (opts.failed && (opts.approve !== undefined || opts.decline)) || (opts.approve !== undefined && opts.decline) || (opts.failed && (!opts.reason?.trim() || !["unavailable", "provider-error"].includes(opts.failedKind ?? ""))) || (!opts.failed && (opts.failedKind !== undefined || opts.reason !== undefined)) || (opts.approve !== undefined && (!Number.isInteger(opts.approve) || opts.approve < 0 || !opts.approval?.trim())) || (opts.approve === undefined && opts.approval !== undefined) || (opts.attempt !== undefined && !opts.attempt.trim())) throw new Error("Invalid pick options.");
   const request = normalizeRequest(opts);
+  if (opts.failedAttempt !== undefined && (!opts.failed || !validRequest(request))) throw new Error("Invalid failed reviewer attempt.");
   const journal = readJournal(pin, routes);
   const events = journal.flatMap((row) => row.events);
   // A mismatch must win over retries too, so a stopped run cannot resume by replaying an attempt.
   for (const role of ids) {
     const item = routes[role]; if (!item?.route) throw new Error(`Missing route ${role}.`);
+    // Concurrent reviewers can still be running on an earlier candidate.
+    if (role === "review" && events.some(e => e.role === role && e.kind === "verified" && e.result === "mismatch"))
+      throw new Error("route mismatch recorded; stop and report");
     const prior = [...events].reverse().find((e) => e.role === role && (e.kind === "selected" || e.kind === "approved"));
     const checkedRoute = prior?.route ?? item.route;
     const selectionIndex = events.findLastIndex((e) => e.role === role && (e.kind === "selected" || e.kind === "approved"));
@@ -153,13 +188,25 @@ export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: P
     const current = selection(item, role, events);
     const state = roleState(role, events);
     const latest = [...events].reverse().find((e) => e.role === role && ["needs-approval", "declined", "selected", "approved", "failed", "blocked", "approval-lapsed"].includes(e.kind));
-    if (!opts.failed && opts.approve === undefined && !opts.decline && state.status !== "unselected" && state.status !== "approval-lapsed") {
+    const failedLaunch = opts.failedAttempt === undefined ? undefined
+      : reviewerLaunch(journal, item, opts.failedAttempt);
+    if (opts.failedAttempt !== undefined && !failedLaunch)
+      throw new Error("Unknown or unselected failed reviewer attempt.");
+    // A sibling already moved the active selection. Preserve any pending billing
+    // decision or exhaustion instead of failing a candidate this worker never used.
+    const moved = failedLaunch && (!current || current.candidate !== failedLaunch.candidate ||
+      !sameRoute(failedLaunch.route, current.route));
+    if ((!opts.failed || moved) && opts.approve === undefined && !opts.decline && state.status !== "unselected" && state.status !== "approval-lapsed") {
       if (state.status === "selected" && current) results[role] = {status: "selected", candidate: current.candidate, route: current.route};
       else if (state.status === "needs-approval" && state.route && state.candidate !== undefined) results[role] = {status: "needs-approval", candidate: state.candidate, route: state.route};
       else {
         const previous = [...journal].reverse().find((row) => row.events.some((e) => e.role === role && (e.kind === "failed" || e.kind === "declined")))?.output?.roles[role];
         results[role] = state.status === "blocked" || !previous || previous.status === "selected" ? {status: "blocked"} : previous;
       }
+      continue;
+    }
+    if (moved) {
+      results[role] = {status:"blocked"};
       continue;
     }
     if (opts.failed && !current) throw new Error("no current selection");

@@ -43,7 +43,7 @@ test("terminal joins only the selected Board thread, delivery and issue workspac
     assert.equal(stage(readBoard(scope, "om_other").selected!), "brief saved on Board");
     db.exec("INSERT INTO grill_turns VALUES('om_other','turn-3',3)");
     assert.equal(stage(readBoard(scope, "om_other").selected!), "intake");
-    const issue = "https://github.com/user/product/issues/7";
+    const issue = "https://github.com/User/Product/issues/7";
     const pr = "https://github.com/user/product/pull/11";
     db.prepare("INSERT INTO implementation_jobs VALUES(?,?,'running','lead',NULL,NULL)").run(
       "om_first",
@@ -84,6 +84,51 @@ test("terminal joins only the selected Board thread, delivery and issue workspac
       { role: "Implementer", id: "lead" },
       { role: "Reviewer", id: "reviewer" },
     ]);
+    const tree = "b".repeat(40);
+    const planFile = join(issueDir, "review-plan.json");
+    writeFileSync(release, JSON.stringify({ prUrl: pr, tree, implementerRunId: "lead" }));
+    writeFileSync(
+      planFile,
+      JSON.stringify({
+        tree,
+        baseline_commit: "a".repeat(40),
+        checkpoint: "final",
+        round: 2,
+        implementerRunId: "lead",
+        assignments: [
+          {
+            reviewerRunId: "reviewer",
+            attempt: "a2",
+            mode: "required",
+            scopes: [{ id: "correctness", focus: "all" }],
+          },
+          {
+            reviewerRunId: "optional",
+            attempt: "b2",
+            mode: "advisory",
+            scopes: [{ id: "ux", focus: "form" }],
+          },
+        ],
+      }),
+    );
+    writeFileSync(
+      join(issueDir, "review.txt"),
+      JSON.stringify({
+        a2: `Review-assignment: final 2 reviewer required\nReview-attempt: a2\nReview-scopes: correctness\nReviewed-tree: ${tree}\nVERDICT: PASS`,
+      }),
+    );
+    assert.deepEqual(readBoard(scope, "om_first", delivery, agents).workers.slice(2), [
+      { role: "Reviewer", id: "reviewer", details: "final · required · correctness · PASS" },
+      { role: "Reviewer", id: "optional", details: "final · advisory · ux · missing" },
+    ]);
+    const snapshot = spawnSync("node", [
+      join(import.meta.dirname, "../../lark/board.mjs"), "--scope", scope,
+      "--thread", "om_first", "--view", "workers", "--snapshot",
+    ], {encoding: "utf8", env: { PATH: process.env.PATH, COFFEE_DELIVERY_STATE: delivery, PASEO_HOME: scope }});
+    assert.equal(snapshot.status, 0, snapshot.stderr);
+    assert.match(snapshot.stdout, /reviewer · final · required · correctness · PASS/);
+    assert.match(snapshot.stdout, /optional · final · advisory · ux · missing/);
+    rmSync(planFile);
     writeFileSync(release, JSON.stringify({ ...ids, prUrl: "other" }));
     view = readBoard(scope, "om_first", delivery, agents);
     assert.deepEqual(view.workers, [{ role: "Coordinator", id: "lead" }]);

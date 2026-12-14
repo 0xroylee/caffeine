@@ -3,7 +3,7 @@ import type { Key } from "node:readline";
 import { parseArgs } from "node:util";
 import { readBlueprint } from "./board-blueprint.ts";
 import { readHerdrSessions } from "./board-herdr.ts";
-import { emptyBoard, readBoard } from "./board-view.ts";
+import { emptyBoard, loadProgress, readBoard } from "./board-view.ts";
 import { groupDirectory } from "./state-paths.ts";
 import { boardFrame, clean, pages, readBoardPolicy, snapshot } from "./board-layout.ts";
 import { jobStatePath } from "../workers/runtime.ts";
@@ -11,6 +11,7 @@ import { readJobs } from "../workers/store.ts";
 
 const usage = [
   "Usage: board [--scope GROUP_DIRECTORY] [--thread LARK_ROOT_ID] [--blueprint FILE] [--view NAME] [--herdr] [--snapshot]",
+  "       board --run RUN_DIRECTORY [--snapshot]   Show local checkpoint progress without Lark.",
   "Views: " + pages.join(", ").toLowerCase() + ". A snapshot with --view prints only that page.",
   "Add --herdr to show matching open Pi sessions on the Workers page (read-only).",
   "With no scope, use COFFEE_LARK_STATE, LARK_APP_ID and COFFEE_LARK_CHAT_ID.",
@@ -20,6 +21,7 @@ const usage = [
 function run() {
   const { values } = parseArgs({
     options: {
+      run: { type: "string" },
       scope: { type: "string" },
       thread: { type: "string" },
       blueprint: { type: "string" },
@@ -33,12 +35,18 @@ function run() {
     console.log(usage);
     return;
   }
-  const selectedPage = pages.find((page) => page.toLowerCase() === values.view);
+  if (
+    values.run !== undefined &&
+    (!values.run || values.scope !== undefined || values.thread !== undefined)
+  )
+    throw new Error("Use --run DIR separately from --scope and --thread.");
+  const requested = values.view ?? (values.run ? "checkpoints" : undefined);
+  const selectedPage = pages.find((page) => page.toLowerCase() === requested);
   if (values.view !== undefined && !selectedPage)
     throw new Error("Unknown view. Choose " + pages.join(", ").toLowerCase() + ".");
   const { COFFEE_LARK_STATE: state, LARK_APP_ID: app, COFFEE_LARK_CHAT_ID: chat } = process.env;
   let scope = values.scope;
-  if (!scope && (state || app || chat)) {
+  if (!values.run && !scope && (state || app || chat)) {
     if (!state || !app || !chat)
       throw new Error("Set all three Lark settings or pass --scope GROUP_DIRECTORY.");
     scope = groupDirectory(state, app, chat);
@@ -54,7 +62,11 @@ function run() {
     const view = scope
       ? readBoard(scope, root, process.env.COFFEE_DELIVERY_STATE, undefined, showHerdr)
       : emptyBoard();
-    if (!scope) view.notices.push("Blueprint only. Supply a group scope to see its threads.");
+    if (values.run) view.localRun = true;
+    if (pages[page] === "Checkpoints" || (printSnapshot && !selectedPage))
+      loadProgress(view, values.run, process.env.COFFEE_DELIVERY_STATE);
+    if (!scope && !values.run)
+      view.notices.push("Blueprint only. Supply a group scope to see its threads.");
     if (root && !view.selected) throw new Error("Unknown thread in this group: " + root);
     if (showHerdr) view.herdr = readHerdrSessions(view);
     if (pages[page] === "Workers" || (printSnapshot && !selectedPage)) {
@@ -152,11 +164,14 @@ function run() {
     } else if (key.name === "tab") {
       page = (page + 1) % pages.length;
       scroll = 0;
-    } else if (/^[1-5]$/.test(key.name ?? "")) {
+    } else if (/^[1-6]$/.test(key.name ?? "")) {
       page = Number(key.name) - 1;
       scroll = 0;
     } else return;
-    if (pages[page] === "Workers" && (!view.localJobs || (values.herdr && !view.herdr))) {
+    if (
+      pages[page] === "Checkpoints" ||
+      (pages[page] === "Workers" && (!view.localJobs || (values.herdr && !view.herdr)))
+    ) {
       refresh();
       return;
     }

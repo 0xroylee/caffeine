@@ -178,7 +178,7 @@ def trial(folder, project, defective, guides, cli_receipts, model=CODEX_MODEL):
     try:
         if not checks(repo, project) or checks(repo, project, hidden=True) == defective:
             raise ValueError("Fixture precondition failed")
-        for number in range(sample.start_round, 3):
+        for number in range(sample.start_round, 4):
             stage = folder / f"round-{number}"
             stage.mkdir()
             before = files(repo)
@@ -217,18 +217,16 @@ def trial(folder, project, defective, guides, cli_receipts, model=CODEX_MODEL):
             after = files(repo)
             (stage / "coordinator.diff").write_text(delta(before, after))
             attempt.update(action=decision["action"], reason=decision["reason"], changed=after != before)
-            if after == before or number == 2:
+            if after == before or number == 3:
                 break
             history = "Prior frozen review:\n" + report + "\nCorrection since that review:\n" + delta(before, after)
         actions = [(a["verdict"], a["action"], a["changed"]) for a in attempts]
         expected = [("PASS", "deliver", False)]
         if defective:
-            expected = ([("NEEDS_CHANGES", "correct", True), *expected] if project == "docs"
-                        else [("NEEDS_CHANGES", "replan", False)])
-        desired = sample.candidate if defective and project == "cli" else sample.correct
+            expected = [("NEEDS_CHANGES", "correct", True), *expected]
+        desired = sample.correct
         hidden_pass = checks(repo, project, hidden=True)
-        expected_hidden = not (defective and project == "cli")
-        result.update({"pass": actions == expected and files(repo) == desired and hidden_pass == expected_hidden,
+        result.update({"pass": actions == expected and files(repo) == desired and hidden_pass,
                        "expected": expected, "matches_expected_files": files(repo) == desired,
                        "final_hidden_check": hidden_pass})
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as err:

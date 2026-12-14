@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { pinConfigEffect, resolveRouteSnapshotEffect } from "../intake-task/repo-config.ts";
 import { checkRoutes, localPaseo } from "./catalog.ts";
 import { validateOverride, roleIds } from "./resolve.ts";
-import { appendEvents, CatalogFailure, pick, pinView, readEvents, selection } from "./pick.ts";
+import { appendEvents, CatalogFailure, pick, pinView, readEvents, selection, verificationRoute } from "./pick.ts";
 import { verifyRoute } from "./verify/index.ts";
 import type { Route, ResolvedRoute, RoleId } from "./resolve.ts";
 
@@ -39,6 +39,7 @@ try {
       all: { type: "boolean" },
       failed: { type: "boolean" },
       "failed-kind": { type: "string" },
+      "failed-attempt": { type: "string" },
       reason: { type: "string" },
       approve: { type: "string" },
       approval: { type: "string" },
@@ -46,9 +47,10 @@ try {
       attempt: { type: "string" },
     },
   }).values;
+  if (v["failed-attempt"] !== undefined && command !== "pick") throw new Error("Invalid failed reviewer attempt.");
   if (command === "pick") {
     if (!v.pin || v.repo || v.base || v.task || v.out || v.check || v.agent || v.token || v.provider || v.model || v.effort || v.mode || v.fast || (v.approve !== undefined && !/^\d+$/.test(v.approve))) throw new Error("Invalid pick options.");
-    const result = pick(v.pin, readPin(v.pin), { role: v.role as RoleId | undefined, all: v.all, failed: v.failed, failedKind: v["failed-kind"], reason: v.reason, approve: v.approve === undefined ? undefined : Number(v.approve), approval: v.approval, decline: v.decline, attempt: v.attempt }, localPaseo);
+    const result = pick(v.pin, readPin(v.pin), { role: v.role as RoleId | undefined, all: v.all, failed: v.failed, failedKind: v["failed-kind"], failedAttempt: v["failed-attempt"], reason: v.reason, approve: v.approve === undefined ? undefined : Number(v.approve), approval: v.approval, decline: v.decline, attempt: v.attempt }, localPaseo);
     process.stdout.write(v.json ? JSON.stringify(result, null, 2) + "\n" : JSON.stringify(result) + "\n");
     process.exitCode = result.status === "selected" ? 0 : result.status === "needs-approval" ? 5 : 6;
   } else if (command === "verify") {
@@ -76,7 +78,7 @@ try {
     if (v.pin) {
       if (!roleIds.includes(v.role as RoleId)) throw new Error("Invalid route role.");
       const routes = readPin(v.pin);
-      expected = selection(routes[v.role as RoleId]!, v.role as RoleId, readEvents(v.pin, routes))?.route;
+      expected = verificationRoute(v.pin, routes, v.role as RoleId, v.agent, v.token);
     } else
       expected = {
         provider: v.provider!,
@@ -90,7 +92,7 @@ try {
       if (!expected.provider || !expected.model || !expected.effort) throw new Error("Invalid route.");
     }
     const result = expected ? verifyRoute({ agentId: v.agent, token: v.token, expected }) : { status: "unavailable" as const, observed: {}, evidence: {}, sources: [], reason: "no current selection", missing: [] };
-    if (v.pin) appendEvents(v.pin, readPin(v.pin), "verify", [{ role: v.role as RoleId, kind: "verified", result: result.status, ...(expected ? {route: expected} : {reason: "no current selection"}) }]);
+    if (v.pin) appendEvents(v.pin, readPin(v.pin), "verify", [{ role: v.role as RoleId, kind: "verified", agentId: v.agent, result: result.status, ...(expected ? {route: expected} : {reason: "no current selection"}) }]);
     process.stdout.write(
       v.json
         ? JSON.stringify(result, null, 2) + "\n"

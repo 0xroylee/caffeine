@@ -20,17 +20,18 @@ flowchart TD
     Checks -->|"Review required and checks pass"| Freeze
     Checks -->|"Failure that needs a fix"| Fix["Correct the failure and rerun checks"]
     Capture["Codex Capture records a screenshot or video"] -.->|"When visual evidence is needed"| Checks
-    Freeze --> Review{"Independent verdict and required checks"}
+    Freeze --> Review{"Required reviews and checks pass?"}
+    Review -->|"Next checkpoint"| Build
     Review -->|"Pass and PR authorized"| PR["Commit and push the task branch. Return the verified PR link."]
     Review -->|"Pass and local delivery"| Local
     Review -->|"Review-only verdict"| Verdict["Return findings and verdict"]
-    Review -->|"Implementation has a first blocker"| Fix
+    Review -->|"Confirmed blocker within budget"| Fix
     Review -->|"Evidence missing"| Hold["Hold delivery and collect evidence for the same version"]
     Hold --> Review
     Fix -->|"Corrected version"| Checks
-    Fix -->|"Same rule fails again"| Stop["Stop the unit and record a replan"]
-    Review -->|"Blocker in round two, no extra round allowed"| Stop
-    Review -->|"In-scope blocker in round two, extra round allowed"| Fix
+    Fix -->|"Same rule fails again"| Replan["Test the cause and revise the approach"]
+    Replan -->|"Within scope and budget"| Fix
+    Review -->|"Budget exhausted"| Stop["Save evidence and report unresolved work"]
 ```
 
 ## Try a small issue
@@ -65,10 +66,18 @@ Mention Coffee Bean in the configured group. For an existing issue, send `釐清
 - In chat, say “Check the status of the same issue and continue the existing run.” In Lark, mention Coffee Bean and send `進度` or `進度 #123`. If you see `pending`, check the original run before starting another. [Progress in Lark](../automation/coffee-bean/lark/README.md#check-progress-and-reports)
 - Run records live under `~/.local/state/paseo-plan-build-review/` on the Paseo host. To trace a worker, run `paseo agent logs <agent-id>`. [Launch and verification guide](../skills/run-paseo-workflow/references/launch-gate.md)
 - The coordinator continues ready work under your confirmed brief. Expect a question when delivery depends on a decision from you or needs additional permission. A verified PR link completes a request to open a PR. [Continue the confirmed work](../skills/run-paseo-workflow/references/kickoff.md#consume-the-confirmed-intake) · [PR completion](../automation/coffee-bean/skills/intake-task/references/review-to-pr.md)
-- Review allows up to two rounds per PR, counting the first independent review. If your brief allows an extra round, a round-two blocker that stays in scope and doesn't repeat a corrected rule gets one more correction and a third round. Extra evidence for the same frozen version stays in its current round. A repeated failure after a correction or a confirmed blocker in the last round stops that unit. The coordinator prepares the revised plan and reports the child link or local handoff. Starting implementation of the child requires your go-ahead. [Review decisions](../skills/run-paseo-workflow/references/review.md#decide-and-act)
+- All parallel reviews of one checkpoint count as one round. The coordinator investigates blockers in depth from round three and continues within budget unless you set a round cap. Missing required evidence keeps the same round on the same freeze. The coordinator diagnoses recurring failures and implements revised fixes within the original scope and budget. [Review decisions](../skills/run-paseo-workflow/references/review.md#decide-and-act)
 - The coordinator records a token and time budget for each unit. It applies one eligible token extension of 50% automatically and reports where work stopped if the limit is reached. [Budget conditions](../skills/run-paseo-workflow/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
 
+## What gets tested
+
+During development the implementer checks the changed behavior. At a checkpoint the coordinator verifies its acceptance cases and any affected earlier cases. Reviewers share those results on the same frozen version and investigate gaps independently. Before publication the coordinator verifies the complete required suite on the integrated version. A passing result can be reused on that version when its inputs and environment still match. Project-specific check requirements still apply.
+
+For changes that cross components, test the user action through the relevant entry point. The [local checkpoint exercise](../examples/benchmarks/planning/README.md#exercise-checkpoint-delivery-locally) shows which parts of Coffee Bean run locally and which external effects are simulated.
+
 ## Read review priorities
+
+You can say “Require a reviewer to check retries for duplicate orders and make the architecture review advisory.” The coordinator combines your instructions with [project settings](../automation/coffee-bean/skills/intake-task/references/repo-config.md#review-scopes) and the risks in each checkpoint. A missing advisory report can be recorded without waiting. Evidence that suggests a mandatory violation goes to the correctness reviewer for verification.
 
 A review finding has a priority from P0 to P3. Priority describes impact. Your project can define its own levels. The table shows typical impact.
 
@@ -84,7 +93,7 @@ A review finding has a priority from P0 to P3. Priority describes impact. Your p
 1. It cites an acceptance criterion, a supported behavior, or an explicit repository or ownership rule.
 2. It shows expected versus observed behavior with a failing check, a matched capture or direct source proof.
 
-A blocker gives the verdict `NEEDS_CHANGES`. Only blockers can enter a correction. Other findings are advisories. P2 and P3 findings are advisory by default, also on a changed line. [Blockers and advisories](../skills/run-paseo-workflow/references/review.md#dispatch-one-reviewer) · [Correction assignment](../skills/run-paseo-workflow/references/implement.md#correction-assignment)
+A blocker gives the verdict `NEEDS_CHANGES`. Only blockers can enter a correction. Other findings are advisories. P2 and P3 findings are advisory by default, also on a changed line. [Blockers and advisories](../skills/run-paseo-workflow/references/review.md#assign-checkpoint-reviews) · [Correction assignment](../skills/run-paseo-workflow/references/implement.md#correction-assignment)
 
 For example, a review reports two P2 findings on the same CLI error formatter.
 
@@ -93,4 +102,4 @@ For example, a review reports two P2 findings on the same CLI error formatter.
 | `tool --config missing.yaml` prints `Error: file not found` without `missing.yaml`. | The agreed CLI error contract requires the filename. A check expects `missing.yaml` in the message and fails. | Blocker. It enters the correction. |
 | Rename `fmtErr` to `formatCliError`. | No rule requires the rename. Behavior does not change. | Advisory. Record it once. It does not enter the correction. |
 
-**When a candidate passes with only suggestions,** review ends on that candidate. Deliver the same frozen version unchanged. Record a worthwhile suggestion once in the run record or in one authorized follow-up issue. Do not apply it to the reviewed candidate, because any change needs a new freeze and uses a review round. If the reviewer returns `NEEDS_CHANGES` but the report has only suggestions and the required checks pass, ask the same reviewer for one clarification on the same frozen version. If the conflict continues, hold publication and report the unresolved verdict. A suggestion becomes required work only when you adopt it as a scope change with its own acceptance criterion. [Review decisions](../skills/run-paseo-workflow/references/review.md#decide-and-act)
+**When a candidate passes with only suggestions,** review ends on that candidate. Deliver the same frozen version unchanged. Record a worthwhile suggestion once in the run record or in one authorized follow-up issue. Do not apply it to the reviewed candidate, because any change needs a new freeze and uses a review round. If a required reviewer returns `NEEDS_CHANGES` but the report has only suggestions and the required checks pass, ask the same reviewer for one clarification on the same frozen version. If the conflict continues, hold publication and report the unresolved verdict. A suggestion becomes required work only when you adopt it as a scope change with its own acceptance criterion. [Review decisions](../skills/run-paseo-workflow/references/review.md#decide-and-act)

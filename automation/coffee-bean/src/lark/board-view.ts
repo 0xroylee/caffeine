@@ -1,3 +1,11 @@
+import { latestProgress } from "../checkpoints.ts";
+import { runDirName, runsRoot } from "./run-paths.ts";
+import {
+  readReports,
+  reportVerdict,
+  validPlan,
+  type ReviewPlan,
+} from "../intake-task/checkpoint-review.ts";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -29,8 +37,11 @@ type Event = { time: number; text: string; source: string };
 export type BoardView = {
   threads: Thread[];
   selected?: Thread;
+  localRun?: boolean;
+  progress?: ReturnType<typeof latestProgress>;
+  progressNotice?: string;
   events: Event[];
-  workers: { role: string; id: string }[];
+  workers: { role: string; id: string; details?: string }[];
   agents: Agent[];
   herdr?: HerdrView;
   localJobs?: JobView[];
@@ -173,6 +184,70 @@ function workspaceAgents(
   return [];
 }
 
+export function issuePath(deliveryDir: string, url: string) {
+  const ref =
+    /^https:\/\/github\.com\/([a-z\d][a-z\d-]*)\/([a-z\d_.-]+)\/issues\/([1-9]\d*)$/i.exec(url);
+  const [, owner, name, number] = ref ?? [];
+  if (!owner || !name || !number || name === "." || name === "..") return;
+  // GitHub preserves URL casing while delivery uses the configured repository spelling.
+  const matches = (parent: string, part: string) =>
+    readdirSync(parent, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name.toLowerCase() === part.toLowerCase())
+      .map((entry) => join(parent, entry.name));
+  const dirs = (existsSync(deliveryDir) ? matches(deliveryDir, owner) : [])
+    .flatMap((path) => matches(path, name))
+    .map((path) => join(path, number))
+    .filter((path) => existsSync(path));
+  if (dirs.length > 1) throw new Error("Ambiguous delivery directory");
+  // Historical worker records can outlive their checkout.
+  const dir = dirs[0] ?? join(deliveryDir, owner, name, number);
+  return { dir, repo: owner + "/" + name, number };
+}
+
+export function loadProgress(
+  view: BoardView,
+  run?: string,
+  deliveryDir?: string,
+  root = runsRoot(),
+) {
+  try {
+    if (run) {
+      view.progress = latestProgress(run);
+      return;
+    }
+    const t = view.selected;
+    if (!t?.runId || !t.issue) return;
+    if (!deliveryDir) {
+      view.progressNotice = "Set COFFEE_DELIVERY_STATE to locate this run.";
+      return;
+    }
+    const issue = issuePath(deliveryDir, t.issue);
+    if (!issue) return;
+    const handoffs = join(issue.dir, "handoffs");
+    if (!existsSync(handoffs)) return;
+    const attempts = [];
+    for (const file of readdirSync(handoffs)) {
+      if (!file.endsWith(".receipt.json")) continue;
+      const receipt = objectFile(join(handoffs, file));
+      if (receipt.runId !== t.runId) continue;
+      if (typeof receipt.attempt !== "string" || !/^[0-9a-f-]{36}$/.test(receipt.attempt))
+        throw new Error("Invalid handoff attempt");
+      attempts.push(receipt.attempt);
+    }
+    if (!attempts.length) return;
+    if (attempts.length !== 1) throw new Error("Ambiguous handoff");
+    const dir = join(root, runDirName(issue.repo, issue.number, attempts[0]!));
+    if (!existsSync(dir)) return;
+    const latest = latestProgress(dir);
+    if (latest && (latest.data.coordinatorId !== t.runId || latest.data.issue !== t.issue))
+      throw new Error("Unmatched run");
+    view.progress = latest;
+  } catch {
+    view.progressNotice =
+      "Progress unavailable. Check the run directory and latest saved revision.";
+  }
+}
+
 function workerEvidence(
   view: BoardView,
   deliveryDir: string,
@@ -181,16 +256,36 @@ function workerEvidence(
 ) {
   const t = view.selected;
   if (!t?.runId || !t.issue) return;
-  const ref =
-    /^https:\/\/github\.com\/([a-z\d][a-z\d-]*)\/([a-z\d_.-]+)\/issues\/([1-9]\d*)$/i.exec(t.issue);
-  const [, owner, name, number] = ref ?? [];
-  if (!owner || !name || !number || name === "." || name === "..") return;
-  const dir = join(deliveryDir, owner, name, number);
+  const issue = issuePath(deliveryDir, t.issue);
+  if (!issue) return;
+  const { dir } = issue;
   const release = join(dir, "release.json");
   if (t.state === "review-ready" && t.pr && existsSync(release)) {
     try {
       const r = objectFile(release);
-      if (
+      const planFile = join(dir, "review-plan.json");
+      if (existsSync(planFile)) {
+        const plan: ReviewPlan = JSON.parse(readFileSync(planFile, "utf8"));
+        const reports = readReports(readFileSync(join(dir, "review.txt"), "utf8"));
+        if (
+          r.prUrl !== t.pr ||
+          !validPlan(plan, []) ||
+          plan.tree !== r.tree ||
+          plan.implementerRunId !== r.implementerRunId ||
+          plan.assignments.some((a) => a.reviewerRunId === t.runId)
+        )
+          throw new Error("Invalid review assignments");
+        view.workers.push({ role: "Implementer", id: plan.implementerRunId });
+        for (const a of plan.assignments) {
+          const verdict = reportVerdict(plan.tree, reports?.[a.attempt], a, plan) ?? "missing";
+          const scopes = a.scopes.map((s) => s.id).join(", ");
+          view.workers.push({
+            role: "Reviewer",
+            id: a.reviewerRunId,
+            details: [plan.checkpoint, a.mode, scopes, verdict].join(" · "),
+          });
+        }
+      } else if (
         r.prUrl === t.pr &&
         typeof r.implementerRunId === "string" &&
         r.implementerRunId &&

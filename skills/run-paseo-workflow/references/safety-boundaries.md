@@ -80,7 +80,7 @@ This file is the single source for every boundary statement in this workflow. Gi
 ## 5. The candidate
 
 1. A candidate has one writer at a time.
-2. CAUTION: A candidate that changes after its freeze loses its verdict. Apply the round limit in §6 before another review.
+2. CAUTION: A candidate that changes after its freeze loses its verdict. Apply the budget rules in §6 before another review.
 3. Before a commit, recompute the identity and compare the commit with the frozen copy byte for byte.
 4. Keep edits that the user made and that do not belong to the unit. Do not revert them. Do not commit them.
 5. Do not delete or overwrite a file that the unit does not own.
@@ -88,14 +88,14 @@ This file is the single source for every boundary statement in this workflow. Gi
 ## 6. Budgets
 
 1. Every unit has a budget line in the run record before its first implementer starts.
-2. Count uncached input and output against the token budget. Exclude cache reads. Each unit permits at most two review rounds. Count the first independent review as round 1. The unit permits a third round only for a correction that meets the [extra round conditions](review.md#decide-and-act).
+2. Count uncached input and output against the token budget. Exclude cache reads. Use the [checkpoint review rules](review.md#continue-the-checkpoint). Count usage across all reviewers and checkpoints against the original unit.
 3. CAUTION: At resource exhaustion, check the [one-extension rule](kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts) before dispatch. Apply the required token increase once per eligible unit. Do not ask the user for more tokens. If the unit cannot continue, apply the recorded exhaustion action or the applicable sub-issue handoff.
-4. Stop the unit if a check or review confirms the same rule fails again after a correction. Stop the unit for any confirmed blocker in round 3. Stop the unit for a confirmed blocker in round 2 if the [extra round conditions](review.md#decide-and-act) are not true. Follow the sub-issue and replan procedure in `review.md`. Do not implement the new plan without the user's words.
+4. A recurring failure triggers [diagnosis and automatic in-scope replanning](review.md#continue-the-checkpoint). Preserve all limits. Never waive a blocker or start dependent work without a pass.
 
 ## 7. Publication
 
 1. A commit message and a pull request body are in English. They end with the attribution lines that the user's instructions require.
-2. A pull request body states the review verdict as it is. Hold publication if evidence is missing. For an authorized draft under the exhaustion action, list the open findings.
+2. A pull request body states the review verdict as it is. Every publication, including a draft under exhaustion action A, requires passing checks and an integrated pass for every mandatory review scope.
 3. A pull request body says which checks ran, who ran them, and what nobody verified.
 4. WARNING: Do not push to a shared branch. Push only to the unit's own branch.
 5. Do not rerun a CI job more than once for the same cause.
