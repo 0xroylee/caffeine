@@ -81,6 +81,54 @@ for (const runtime of runtimes) {
     return { dir, repo, git, commit, folder, config, task, out, json, args, run, factory };
   }
 
+  test("review scopes merge by ID, preserve disabled selections and protect correctness", {
+    timeout: 30000,
+  }, (t) => {
+    const f = fixture(t);
+    const scope = { id: "compat", when: "API", focus: "callers", mode: "advisory" };
+    const overrides = [{id:"correctness",focus:"Check saved runs"},{id:"architecture",mode:"required"}];
+    f.json(f.task,{requiredChecks:[],reviewScopes:overrides});
+    const auto = f.run(...f.args(f.commit()).slice(0,-2));
+    assert.equal(auto.status,0,auto.stderr);
+    assert.deepEqual(JSON.parse(auto.stdout).review_scopes,[{...overrides[0],mode:"required"},overrides[1]]);
+    f.json(f.task,{requiredChecks:[]});
+    f.factory();
+    const file = join(f.folder, "factory.yaml");
+    const factory = readFileSync(file, "utf8").split("x-coffee-bean:")[0]!;
+    for (const bad of [[scope,scope], [{...scope,mode:"disabled"}], [{...scope,id:"correctness"}], [{...scope,when:""}], [{...scope,bogus:1}]]) {
+      writeFileSync(file, factory + "x-coffee-bean: " + JSON.stringify({reviewScopes:bad}));
+      assert.equal(f.run(...f.args(f.commit())).status,1);
+    }
+    writeFileSync(file, factory + "x-coffee-bean: " + JSON.stringify({reviewScopes:[scope]}));
+    const base = f.commit();
+    const preview = f.args(base).slice(0, -2);
+    f.json(f.task, {
+      requiredChecks: [],
+      reviewScopes: [
+        { id: "compat", mode: "required" },
+        { id: "style", mode: "disabled" },
+        { ...scope, id: "ui" },
+      ],
+    });
+    const saved = f.run(...preview);
+    assert.equal(saved.status, 0, saved.stderr);
+    assert.deepEqual(JSON.parse(saved.stdout).review_scopes, [
+      { ...scope, mode: "required" },
+      { id: "style", mode: "disabled" },
+      { ...scope, id: "ui" },
+    ]);
+    for (const reviewScopes of [
+      [{ id: "correctness", mode: "disabled" }],
+      [{ ...scope, id: "correctness" }],
+      [scope, scope],
+      [{ id: "new" }],
+      [{ ...scope, mode: "optional" }],
+    ]) {
+      f.json(f.task, { requiredChecks: [], reviewScopes });
+      assert.equal(f.run(...preview).status, 1);
+    }
+  });
+
   const yamlCases: Record<string, string> = {
     "int/string collapse": '1: a\n"1": b',
     "bool/string collapse": 'true: a\n"true": b',
@@ -546,48 +594,69 @@ for (const runtime of runtimes) {
     assert.match(result.stderr, /^\.coffee-bean\/factory\.yaml:/);
   });
 
-  test(
-    "publication gates on repo and task checks from the same frozen candidate",
-    { timeout: 30000 },
-    (t) => {
-      const f = fixture(t);
-      f.factory(["unit"]);
-      const base = f.commit();
-      f.json(f.task, { requiredChecks: ["docs"] });
-      assert.equal(f.run(...f.args(base)).status, 0);
-      const tree = f.git("write-tree");
-      const review = join(f.dir, "review.txt");
-      const receipts = join(f.dir, "receipts.json");
-      writeFileSync(review, "Reviewed-tree: " + tree + "\nVERDICT: PASS\n");
-      const receipt = (id: string, status: string) => ({
-        required_check: id,
-        baseline_commit: base,
-        candidate_tree: tree,
-        status,
-      });
-      const docs = receipt("docs", "PASS");
-      for (const [results, status, verdict] of [
-        [[docs], 2, "INSUFFICIENT_EVIDENCE"],
-        [[docs, { ...receipt("unit", "PASS"), candidate_tree: base }], 2, "INSUFFICIENT_EVIDENCE"],
-        [[docs, receipt("unit", "FAIL")], 1, "NEEDS_CHANGES"],
-        [[docs, receipt("unit", "PASS")], 0, "PASS"],
-      ]) {
-        f.json(receipts, results);
-        const result = f.run(
-          gate,
-          "--check-only",
-          "--tree",
-          tree,
-          "--review",
-          review,
-          "--required-checks",
-          f.out,
-          "--receipts",
-          receipts,
-        );
-        assert.equal(result.status, status, result.stderr);
-        assert.equal(JSON.parse(result.stdout).verdict, verdict);
-      }
-    },
-  );
+  test("publication gates on repo and task checks from the same frozen candidate", {
+    timeout: 30000,
+  }, (t) => {
+    const f = fixture(t);
+    f.factory(["unit"]);
+    const base = f.commit();
+    f.json(f.task, { requiredChecks: ["docs"], reviewScopes: [] });
+    assert.equal(f.run(...f.args(base)).status, 0);
+    const tree = f.git("write-tree");
+    const review = join(f.dir, "review.txt");
+    const receipts = join(f.dir, "receipts.json");
+    const plan = join(f.dir, "review-plan.json");
+    f.json(plan, {
+      checkpoint: "final",
+      round: 1,
+      baseline_commit: base,
+      tree,
+      implementerRunId: "builder",
+      assignments: [
+        {
+          reviewerRunId: "r1",
+          attempt: "first",
+          mode: "required",
+          scopes: [{ id: "correctness", focus: "integration" }],
+        },
+      ],
+    });
+    f.json(review, {
+      first:
+        "Review-assignment: final 1 r1 required\nReview-attempt: first\nReview-scopes: correctness\nReviewed-tree: " +
+        tree +
+        "\nVERDICT: PASS\n",
+    });
+    const receipt = (id: string, status: string) => ({
+      required_check: id,
+      baseline_commit: base,
+      candidate_tree: tree,
+      status,
+    });
+    const docs = receipt("docs", "PASS");
+    for (const [results, status, verdict] of [
+      [[docs], 2, "INSUFFICIENT_EVIDENCE"],
+      [[docs, { ...receipt("unit", "PASS"), candidate_tree: base }], 2, "INSUFFICIENT_EVIDENCE"],
+      [[docs, receipt("unit", "FAIL")], 1, "NEEDS_CHANGES"],
+      [[docs, receipt("unit", "PASS")], 0, "PASS"],
+    ]) {
+      f.json(receipts, results);
+      const result = f.run(
+        gate,
+        "--check-only",
+        "--tree",
+        tree,
+        "--review",
+        review,
+        "--review-plan",
+        plan,
+        "--required-checks",
+        f.out,
+        "--receipts",
+        receipts,
+      );
+      assert.equal(result.status, status, result.stderr);
+      assert.equal(JSON.parse(result.stdout).verdict, verdict);
+    }
+  });
 }

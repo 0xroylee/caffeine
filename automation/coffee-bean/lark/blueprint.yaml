@@ -5,7 +5,7 @@ roles:
   intake: Intake
   coordinator: Coordinator
   builder: Implementer
-  reviewer: Independent reviewer
+  reviewer: Independent reviewers
   fixer: Fixer
 
 stages:
@@ -38,17 +38,18 @@ stages:
     roles: [reviewer]
     tone: review
     next:
-      publish: Pass with required evidence
+      build: Next eligible checkpoint after a pass
+      publish: Integrated pass with all required reviews and checks
       review: Missing evidence, resume the same round
-      fix: First blocker with a correction available
-      stop: Repeated failure or a second-round blocker
+      fix: Correct or revise the approach within budget
+      stop: No review or resource budget remains
   fix:
     label: Fix
     roles: [coordinator, fixer]
     tone: waiting
     next:
       review: Correct and recheck
-      stop: The corrected candidate fails the same rule
+      stop: Budget exhausted with unresolved work
   stop:
     label: Stop
     roles: [coordinator]

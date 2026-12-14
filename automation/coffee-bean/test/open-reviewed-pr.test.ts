@@ -60,6 +60,35 @@ test('publishes the passed tree once and resumes at the same URL after a lost re
   assert.deepEqual(creates, [{base: task.base, head: task.head, title: task.title, body: task.body}]);
 });
 
+test('publishes only after both required reviewers attest to the integrated tree', () => {
+  const {api, creates, stateDir} = fixture();
+  const assignments = ['correctness', 'compat'].map(id => ({
+    reviewerRunId: 'agent-' + id, attempt: id, mode: 'required' as const, scopes: [{id, focus: id}],
+  }));
+  const reviewPlan = {checkpoint: 'last', round: 2, implementerRunId: 'builder',
+    tree, baseline_commit: baseline, assignments};
+  const reports: Record<string, string> = {};
+  const publish = () => openReviewedPr({...task, reviewPlan, required: {...required, review_scopes: []},
+    review: JSON.stringify(reports)}, api, {stateDir, reviewStateDir: join(stateDir, "reviews")});
+  for (const a of assignments) {
+    assert.throws(publish, /missing or stale/i);
+    assert.equal(creates.length, 0);
+    reports[a.attempt] = [
+      'Review-assignment: last 2 ' + a.reviewerRunId + ' required',
+      'Review-attempt: ' + a.attempt, 'Review-scopes: ' + a.attempt,
+      'Reviewed-tree: ' + tree, 'VERDICT: PASS',
+    ].join('\n');
+  }
+  const failed = {...reports, correctness: reports.correctness!.replace('VERDICT: PASS', 'VERDICT: NEEDS_CHANGES')};
+  assert.throws(() => openReviewedPr({...task, reviewPlan, draft: true, review: JSON.stringify(failed)},
+    api, {stateDir}), /Required review found a blocker/);
+  assert.equal(creates.length, 0);
+  assert.equal(publish(), url);
+  assert.equal(publish(), url);
+  assert.equal(creates.length, 1);
+  assert.equal(readFileSync(join(stateDir, "reviews/demo/product/pr-17/review.md"), "utf8"), JSON.stringify(reports));
+});
+
 test('reads a reviewer’s Markdown hard line break after the tree ID', () => {
   const review = ['Independent review finished.', 'Reviewed-tree: ' + tree + '  ', 'VERDICT: PASS'].join('\r\n');
   assert.equal(fixture().open({...task, review}), url);

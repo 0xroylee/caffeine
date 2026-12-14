@@ -63,7 +63,7 @@ The task record is a GitHub issue in the product repo. It outlives every agent s
 
 ### The graph
 
-The delivery path is a graph you can open in a text editor. The [board blueprint](../automation/coffee-bean/lark/blueprint.yaml) lists its stages: intake, kickoff, plan, build, review, fix, stop and publish. Review has four exits. A pass goes to publish. Missing evidence stays in the same round. A first blocker goes to fix. A repeated failure or a second-round blocker goes to stop.
+The delivery path is a graph you can open in a text editor. The [board blueprint](../automation/coffee-bean/lark/blueprint.yaml) lists its stages: intake, kickoff, plan, build, review, fix, stop and publish. A checkpoint pass starts the next eligible behavior, and the final integrated pass allows publication. Missing required evidence stays in the same round. A blocker triggers a correction within budget. On recurrence the coordinator tests the cause and revises the approach.
 
 Bean fixes structure only at gates and at places where state must survive. The gates are your confirmation, the frozen candidate, the independent verdict, and your authorization to publish or merge. Between gates the coordinator decides. It does the work itself or delegates, chooses a planner, splits units and picks the checks that prove the result. akari reaches the same rule for their example agent: "put structure where it carries state or a gate, and leave the rest to the model."
 
@@ -75,12 +75,12 @@ The harness owns the inner loops. Bean adds the outer ones and gives each one a 
 
 | Loop | What Bean adds | Stop rule |
 | --- | --- | --- |
-| Evaluator | A reviewer who didn't write the candidate judges one frozen version, identified by a hash of the full diff | Two review rounds per PR, or three if your brief allows an extra round. If a corrected candidate breaks the same rule again, the unit stops at once |
+| Evaluator | Independent reviewers share one frozen candidate and its check results. Required scopes must pass. | Investigate remaining blockers from round three and continue within budget. Advisory findings stay visible without holding delivery. |
 | Session | Resume from the run record after a crash, a lost reply or a host restart | A repeated confirmation resumes the existing run and never starts a second one |
 | Triggered | A Lark mention, a GitHub issue, and scheduled daily and weekly Lark reports | Every delivery needs a confirmed brief |
 | Improvement | The [bug FAQ](bug-faq.md) records causes and prevention checks. The [comparison procedure](../skills/run-paseo-workflow/references/compare-runs.md) scores two versions of a skill on the same cases | Results are reports for the skill author |
 
-When a unit stops, the coordinator files a linked sub-issue with a revised plan, and building it needs your go-ahead. Each unit also has a fresh-token and wall-clock budget, with one automatic 50% extension. [Verdict rules](../skills/run-paseo-workflow/references/review.md#decide-and-act) · [Budgets](../skills/run-paseo-workflow/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
+When blockers exhaust the unit budget or an explicit review cap, the coordinator saves a revised plan and links a sub-issue where authorized. Independent work continues. Each unit also has a fresh-token and wall-clock budget, with one automatic 50% extension. [Verdict rules](../skills/run-paseo-workflow/references/review.md#decide-and-act) · [Budgets](../skills/run-paseo-workflow/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
 
 ### Side effects that happen once
 
@@ -120,7 +120,7 @@ Take the README example: `/intake-task Add a "Cancel order" button that refunds 
 | Freeze and review | The candidate hash, a reviewer who didn't write it, and the verdict rules | A Pi agent on Paseo |
 | Publish | Commit the reviewed bytes, push, open the PR and verify it | GitHub, through `open-reviewed-pr` |
 
-If round 1 finds a blocker, the builder gets one correction and the reviewer sees a new frozen version. If round 2 finds another blocker, the unit stops and you get a sub-issue with a revised plan.
+A corrected candidate needs a new freeze. Concurrent reviewers share a round. An interrupted reviewer can resume on the same freeze without spending another round.
 
 ## What Bean doesn't build
 

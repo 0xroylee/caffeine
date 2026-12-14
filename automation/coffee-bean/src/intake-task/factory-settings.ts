@@ -1,3 +1,4 @@
+import type { ReviewScope } from "./repo-config.ts";
 import { CST, Lexer, Parser, isAlias, isMap, isPair, isScalar, isSeq, parseDocument, visit } from "yaml";
 import { Effect } from "effect";
 import { resolveRoutes, validateOverride } from "../routes/resolve.ts";
@@ -177,7 +178,7 @@ export function yaml(text: string, path: string): Obj {
   jsonTree(value, path);
   return object(value, path);
 }
-function factory(text: string, p: string): string[] {
+function factory(text: string, p: string): {requiredChecks: string[]; reviewScopes?: ReviewScope[]} {
   const f = yaml(canonicalYamlFile(text, p), p);
   for (const [k, value] of Object.entries(f)) if (k !== "x-coffee-bean") noNestedNamespace(value, p);
   fields(f, ["schemaVersion", "name", "description", "repositories", "codeForges", "workerDefaults", "x-coffee-bean"], ["secrets", "mcpServers", "networkPolicy", "cloudProviders", "integrations", "blueprint", "scorerDefaults"], p);
@@ -200,10 +201,29 @@ function factory(text: string, p: string): string[] {
   const d = object(f.workerDefaults, p);
   if (d.model !== "auto" || Object.keys(d).some(k => k === "x-coffee-bean" || (k !== "model" && !k.startsWith("x-")))) fail(p, "workerDefaults must be {model: auto}; a literal default would move every unlisted role onto one model.");
   const ext = f["x-coffee-bean"] === undefined ? {} : object(f["x-coffee-bean"], p);
-  if (Object.keys(ext).some(k => k !== "requiredChecks")) fail(p, "unknown field x-coffee-bean.");
+  if (Object.keys(ext).some(k => k !== "requiredChecks" && k !== "reviewScopes")) fail(p, "unknown field x-coffee-bean.");
   const checks = ext.requiredChecks ?? [];
   if (!Array.isArray(checks) || new Set(checks).size !== checks.length || checks.some(x => typeof x !== "string" || !/^\S(?:[\s\S]*\S)?(?![\s\S])/u.test(x))) fail(p, "invalid x-coffee-bean.requiredChecks.");
-  return checks as string[];
+  const settings = { requiredChecks: checks as string[] };
+  if (ext.reviewScopes === undefined) return settings;
+  const path = p + " x-coffee-bean.reviewScopes";
+  if (!Array.isArray(ext.reviewScopes)) return fail(path, "expected a list.");
+  const ids = new Set<string>();
+  const reviewScopes = ext.reviewScopes.map((item, index): ReviewScope => {
+    const at = path + "[" + index + "]";
+    const scope = object(item, at);
+    if (Object.keys(scope).some(k => !["id", "when", "focus", "mode"].includes(k)))
+      fail(at, "unknown review scope field.");
+    if (typeof scope.id !== "string" || !/^[a-z][a-z0-9-]*$/.test(scope.id) || ids.has(scope.id))
+      return fail(at, "expected a unique lowercase scope ID.");
+    ids.add(scope.id);
+    string(scope.when, at);
+    string(scope.focus, at);
+    if (scope.mode !== "required" && scope.mode !== "advisory") return fail(at, "invalid review mode.");
+    if (scope.id === "correctness" && scope.mode !== "required") fail(at, "correctness must remain required.");
+    return { id: scope.id, when: scope.when as string, focus: scope.focus as string, mode: scope.mode };
+  });
+  return { ...settings, reviewScopes };
 }
 export function splitFrontmatter(text: string, p: string): { settings: string; body: string } {
   const normalized = canonicalYamlFile(text, p);
@@ -297,12 +317,12 @@ export const readFactorySettings = <E>(listTree: Effect.Effect<string, E>, readB
   }, catch: e => e as Error });
   if (!checked) return null;
   const factoryText = yield* readBlob(checked.f.id, `${root}/factory.yaml`);
-  const requiredChecks = yield* Effect.try({ try: () => factory(factoryText, `${root}/factory.yaml`), catch: e => contextual(`${root}/factory.yaml`, e) });
+  const settings = yield* Effect.try({ try: () => factory(factoryText, `${root}/factory.yaml`), catch: e => contextual(`${root}/factory.yaml`, e) });
   const routes: RouteLayer = {};
   for (const f of checked.files) {
     const text = yield* readBlob(f.id, f.path);
     const route = yield* Effect.try({ try: () => worker(text, f.path, f.role), catch: e => contextual(f.path, e) });
     if (route) routes[f.role] = route;
   }
-  return { settingsTree: checked.parent.id, requiredChecks, routes };
+  return { settingsTree: checked.parent.id, ...settings, routes };
 });

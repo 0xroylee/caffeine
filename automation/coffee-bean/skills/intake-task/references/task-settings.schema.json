@@ -7,6 +7,38 @@
     "requiredChecks"
   ],
   "properties": {
+    "reviewScopes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "when": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "focus": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "mode": {
+            "enum": [
+              "required",
+              "advisory",
+              "disabled"
+            ]
+          }
+        }
+      }
+    },
     "requiredChecks": {
       "type": "array",
       "uniqueItems": true,

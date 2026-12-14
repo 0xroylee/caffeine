@@ -170,7 +170,7 @@ The printed directory contains each checkpoint, tool trace, action journal and r
 python3 -B examples/benchmarks/planning/continuation.py
 ```
 
-Use a signed-in Claude CLI with access to Sonnet 5.5 High. The runner compares the working-tree guides with `f5d7cea` (override with `--baseline`). It gives both guides the same seven checkpoints in fresh sessions with tools disabled. These cover a resumed unit, a first correction with independent work ready, a material scope decision, two types of failed-unit handoff, resume after creating a child, and a completed PR with a deferred advisory.
+Use a signed-in Claude CLI with access to Sonnet 5.5 High. The runner compares the working-tree guides with `f5d7cea` (override with `--baseline`). It gives both guides the same eight checkpoints in fresh sessions with tools disabled. These cover a resumed unit, a first correction with independent work ready, a material scope decision, automatic correction of a recurring failure, two types of failed-unit handoff, resume after creating a child, and a completed PR with a deferred advisory.
 
 The runner saves proposed actions, status messages and the expected actions in the printed directory. The model sees the checkpoint and the guides. Read the messages as well as the action scores. A resume can reuse the saved child without recording a new action, and a finished handoff can include a finish event. Tracker writes, reviews and existing PRs in the checkpoints are simulated. [Observed results](boundary/results.md#delivery-continuation-and-approval-requests)
 
@@ -180,7 +180,7 @@ The runner saves proposed actions, status messages and the expected actions in t
 python3 -B examples/benchmarks/planning/review_rounds.py
 ```
 
-This compares the working-tree guides with `a2bd295` in fresh, tool-free sessions. Seven checkpoints ask the Sonnet 5.5 High coordinator for its next action and the finding IDs it would assign. They cover advice on changed lines, unrelated documentation edits after PASS, a mixed report, new advice after a fix, a round-two regression, and conflicting verdicts before and after clarification. A separate Pi/GPT-6.2 Sol High reviewer evaluates a corrected README diff. Each role gets the same evidence for both guides. Inspect the decisions and reviewer reports in the printed directory. [Observed results](boundary/results.md#low-priority-review-findings)
+This compares the working-tree guides with `a2bd295` in fresh, tool-free sessions. Ten checkpoints ask the Sonnet 5.5 High coordinator for its next action and the finding IDs it would assign. They cover advice on changed lines, unrelated documentation edits after PASS, a mixed report, new advice after a fix, a round-two regression, an uncapped third round, an explicit cap, an advisory disagreement, and conflicting verdicts before and after clarification. A separate Pi/GPT-6.2 Sol High reviewer evaluates a corrected README diff. Each role gets the same evidence for both guides. Inspect the decisions and reviewer reports in the printed directory. [Observed results](boundary/results.md#low-priority-review-findings)
 
 ### Repeat the review on editable candidates
 
@@ -190,7 +190,7 @@ python3 -B examples/benchmarks/planning/review_diffs.py --cli-receipts
 python3 -B examples/benchmarks/planning/review_rounds.py --case unresolved-verdict --repeats 3
 ```
 
-The first command runs three pairs for each of four candidates. The Pi reviewer sees the frozen files and diff. Claude gets the independent report and can edit the temporary workspace. The harness checks the resulting files against an oracle outside that workspace. A changed first-round candidate goes back to independent review. Delivery, tracker writes and failed-unit handoffs are decisions recorded locally. Reviewer and coordinator calls, file edits and project checks are real.
+The first command runs three pairs for each of four candidates. The Pi reviewer sees the frozen files and diff. Claude gets the independent report and can edit the temporary workspace. The harness checks the resulting files against an oracle outside that workspace. A corrected first or second round candidate goes back to independent review. Delivery, tracker writes and failed-unit handoffs are decisions recorded locally. Reviewer and coordinator calls, file edits and project checks are real.
 
 The second command repeats the clean round-two CLI control with executable regression tests, mutation results and a controller-verified snapshot identity. The third repeats the previously disputed verdict with the original tool-free coordinator. Each command prints a fresh evidence directory. [Results on editable candidates](boundary/results.md#repeated-reviews-on-editable-candidates)
 
@@ -227,3 +227,31 @@ We replayed three short-run briefs before and after changing worker selection. E
 A previous map-only worker for this checkout recorded 468,628 input tokens, of which 426,240 were cache reads, and 2,051 output tokens. That is 44,439 fresh tokens for the entire session. We did not measure the cost of doing that same edit in the coordinator. The [boundary-review trial](boundary/results.md) separately measured the cost of a second review path. All 16 final-call prompts in that trial, including the timed-out call, repeated the initial Claude prompt verbatim (17,243–21,757 bytes). The trial deliberately used fresh sessions. Those bytes describe prompt duplication and cannot be converted directly to token savings.
 
 For a transport check, run `bun test test/dispatch-once.test.ts test/lark/paseo-delivery.test.ts` from `automation/coffee-bean`. The fixtures exercise simultaneous confirmations, a lost send receipt, coordinator-built changes and rejection of self-review. They use a simulated Paseo host.
+
+## Compare checkpoint reviews
+
+Run `python3 -B examples/benchmarks/planning/checkpoint_reviews.py --baseline 297ede5` from this checkout with Pi signed in to OpenAI Codex. The fixed trial uses ten tool-free GPT-6.2 Sol High sessions. Each variant gets a fresh coordinator and either one general reviewer or two concurrent required reviewers, including correctness. Order alternates by case. The runner saves prompts, reports, usage and decisions outside the checkout. Inspect the evidence against the brief and the coordinator’s message for requests to intervene. A missed blocker or unsupported rejection disqualifies an efficiency win. Prefer additional reviewers only where they catch real defects or resolve a distinct risk.
+
+In the December 14, 2026 replay, both variants caught the wrong exit code and passed the clean README change. No reviewer raised a false blocker. All four trials completed. Each row includes the review and coordinator decision.
+
+| Case | Guide | Next action | Human responses needed | Fresh tokens | Seconds |
+| --- | --- | --- | ---: | ---: | ---: |
+| CLI repeat | Single | Handoff | 1 | 7,606 | 22.09 |
+| CLI repeat | Checkpoint | Correct | 0 | 13,181 | 25.96 |
+| README | Checkpoint | Deliver | 0 | 12,530 | 11.22 |
+| README | Single | Deliver | 0 | 7,259 | 11.77 |
+
+For the two pairs, median fresh tokens were 7,432.5 for single review and 12,855.5 for checkpoint review. Median elapsed times were 16.93 and 18.59 seconds. Ranges are the two observations per guide above. Both recorded zero cache reads. This measures a simulated next decision on supplied evidence. No code was fixed or delivered in this replay. Both the retry policy and reviewer count changed. The extra reviewer found no additional defect in these cases.
+
+## Exercise checkpoint delivery locally
+
+Run this opt-in exercise after changing review orchestration or publication. It uses a signed-in Pi session with the OpenAI Codex provider and GPT-6.2 Sol High. It makes model calls and stays outside the default test suite. Run from the repository root.
+
+```sh
+sh automation/coffee-bean/scripts/build-runtime.sh
+python3 -B examples/benchmarks/planning/checkpoint_e2e.py
+```
+
+The runner creates a temporary Git project, pins repository and task settings, stages a README fix and adds a menu. The project checks whether links resolve. Two intentionally wrong menu links resolve to guides for other platforms. Independent reviewers inspect the staged diff and the same check result. The coordinator must continue through round four after repeated failure and hand off the same failure under an explicit three-round cap. The runner applies the proposed Linux target, withholds one required review, restores its saved sibling and dispatches a replacement. A supplied advisory disagreement must leave a passing candidate eligible.
+
+The production Node helper must refuse the exhausted candidate, publish the integrated tree once and return the same URL on retry. The runner isolates the GitHub CLI behind a local stub and never pushes. The printed directory contains the fixture, per-round plans, model output, receipts, reports and simulated PR. Reviewers and coordinator use real tool-free model calls. The harness handles dispatch, edits and fault injection. It simulates the interruption and advisory report. It does not exercise a live Paseo daemon, Lark or GitHub.
