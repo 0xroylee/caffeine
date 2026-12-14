@@ -24,7 +24,19 @@ type Rule = {
 };
 type Schema = Rule & { $defs: Record<string, Rule>; properties: Record<string, Rule> };
 type Settings = RouteSettings & { schemaVersion?: number; requiredChecks?: string[] };
-export type Task = RouteSettings & { requiredChecks: string[] };
+export type ReviewScope = {
+  id: string;
+  when: string;
+  focus: string;
+  mode: "required" | "advisory";
+};
+type ScopeOverride = {
+  id: string;
+  when?: string;
+  focus?: string;
+  mode?: ReviewScope["mode"] | "disabled";
+};
+export type Task = RouteSettings & { requiredChecks: string[]; reviewScopes?: ScopeOverride[] };
 
 
 function validate(value: unknown, rule: Rule, where: string, schema: Schema): void {
@@ -72,6 +84,27 @@ export class PinConflict extends Data.TaggedError("PinConflict")<{
 }> {}
 const invalid = (cause: unknown) => new ConfigInvalid({ message: (cause as Error).message, cause });
 const io = (cause: unknown) => new ConfigIO({ message: (cause as Error).message, cause });
+
+// Preserve disabled IDs so automatic selection cannot silently restore them.
+function mergeScopes(repo: ReviewScope[] = [], task: ScopeOverride[] = []) {
+  const scopes = new Map<string, ScopeOverride>();
+  for (const layer of [repo, task]) {
+    const seen = new Set<string>();
+    for (const scope of layer) {
+      if (seen.has(scope.id)) throw new Error("Duplicate review scope: " + scope.id);
+      seen.add(scope.id);
+      const merged = { ...scopes.get(scope.id), ...scope };
+      if (!scope.focus && !scope.when && !scope.mode)
+        throw new Error("Empty review scope override: " + scope.id);
+      // Automatic scopes are chosen after intake. Pin only explicit overrides.
+      if (scope.id === "correctness") merged.mode ??= "required";
+      if (scope.id === "correctness" && merged.mode !== "required")
+        throw new Error("Correctness must remain required.");
+      scopes.set(scope.id, merged);
+    }
+  }
+  return [...scopes.values()];
+}
 
 function gitEnv() {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" };
@@ -127,11 +160,16 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       },
       catch: invalid,
     });
+    const scopes = yield* Effect.try({
+      try: () => mergeScopes(factorySettings?.reviewScopes, task.reviewScopes),
+      catch: invalid,
+    });
     const models = { ...config.models };
     for (const [role, settings] of Object.entries(task.models ?? {}))
       models[role] = { ...models[role], ...settings };
     return { pin: {
       ...(factorySettings ? { schemaVersion: 2, baseline_commit: base, settings_tree: factorySettings.settingsTree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
+      ...(factorySettings?.reviewScopes || task.reviewScopes ? { review_scopes: scopes } : {}),
       required_checks: [...new Set([...(config.requiredChecks ?? []), ...task.requiredChecks])],
       models,
     }, config };

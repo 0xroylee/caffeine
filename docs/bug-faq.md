@@ -42,6 +42,16 @@ Run the [acceptance check](../automation/coffee-bean/skills/intake-task/referenc
 
 On Bun 1.4.4 at revision `9031dde`, the first case in `bun test ./tests/review-context.test.mjs` fails with `entry.isDirectory is not a function`. Reading raw filename bytes together with `withFileTypes` returned entries without directory methods. The [archive reader](../skills/run-paseo-workflow/scripts/review-context.mjs) now reads the raw names, checks UTF-8, and uses `lstatSync` to identify each file type. Run the [snapshot regression suite](../tests/review-context.test.mjs) under both Bun and Node.
 
+## Why did a completed review fail when another reviewer switched models?
+
+In the initial checkpoint implementation, let reviewer A pass on the project model, switch reviewer B to an approved fallback and submit both matching reports. Lark rejected A because it compared both reviewers with the last route selected for the role.
+
+[Route verification](../automation/coffee-bean/skills/intake-task/references/routes.md#verify-a-launched-route) uses the launch token to find the original pick and records the agent ID. The [route tests](../automation/coffee-bean/test/route-pick-correction.test.ts) cover a late READY, mismatch and provider failure after a sibling switches. Attribute failures to the original pick with `--failed-attempt`. A recovered Pi session needs [fresh proof](../automation/coffee-bean/test/route-verify.test.ts) because its model or effort can change after launch. The [mocked delivery check](../automation/coffee-bean/test/lark/paseo-delivery.test.ts) accepts the original and replacement reports together and rejects an actual mismatch. Existing jobs keep their original review format.
+
+## Why did an older Lark job demand a missing review plan on resume?
+
+Resume a claimed coordinator without either a route pin or an assignment file. The first checkpoint implementation asked for multiple pinned reviews even though the legacy claim forbids repinning. The [delivery worker](../automation/coffee-bean/src/lark/paseo-delivery.ts) keeps the original single-reviewer packet. The [state comparison](../automation/coffee-bean/test/lark/paseo-state-comparison.ts) verifies delivery without creating a route pin.
+
 ## Why did Lark reject a reviewed PR when the coordinator wrote the change?
 
 At `6f6d518`, set `implementerRunId` to the recorded coordinator ID in a valid Lark release fixture. With a separate reviewer, a passing report on the exact tree and passing receipts, delivery still returned `blocked`. The verifier rejected the coordinator as a writer before checking the independent review.
@@ -58,7 +68,13 @@ The coordinator now checks whether the full increase fits. If it does not, the r
 
 With the guide at `f5d7cea`, give the coordinator a verified PR URL, passing checks and one deferred advisory. The replay returned the PR and invited merge approval even though the confirmed request ended at opening the PR. The review guide asked for merge when only advisories remained. Another fixture finished a failed-unit handoff and then asked to start the child.
 
-The review guide now ends PR delivery with the verified URL and verdict. A failed-unit handoff ends with the saved replan and verified child link or local tracker note. Starting the child still needs an explicit implementation request. The replay checks both the proposed actions and the message so a correct stop with an extra approval question is visible. [Review decisions](../skills/run-paseo-workflow/references/review.md#decide-and-act) · [Replay and results](../examples/benchmarks/planning/README.md#replay-delivery-continuation)
+The review guide now ends PR delivery with the verified URL and verdict. A failed-unit handoff ends with the saved replan and verified child link or local tracker note. This handoff applies to exhausted work. In-budget corrections continue under the original authorization. The replay checks both the proposed actions and the message so a correct stop with an extra approval question is visible. [Review decisions](../skills/run-paseo-workflow/references/review.md#decide-and-act) · [Replay and results](../examples/benchmarks/planning/README.md#replay-delivery-continuation)
+
+## Why did the coordinator stop after the same check failed twice?
+
+With the guide at `297ede5`, give round two a CLI handler that now prints an unreadable file’s path but still exits successfully. The existing test checks only stderr. The [paired checkpoint replay](../examples/benchmarks/planning/README.md#compare-checkpoint-reviews) reproduced a handoff requiring a new instruction even with time and tokens available.
+
+The old rule treated recurrence as exhaustion. The [checkpoint rule](../skills/run-paseo-workflow/references/review.md#continue-the-checkpoint) instead calls for testing the failed assumption and correcting the exit status within the same budget. The replay observed that decision without a user interruption. Its simulated coordinator did not execute the fix. The [delivery replay](../examples/benchmarks/planning/README.md#replay-delivery-continuation) also distinguishes a ready correction from an explicit review cap.
 
 ## Why did a P2 or P3 suggestion cost another review round?
 

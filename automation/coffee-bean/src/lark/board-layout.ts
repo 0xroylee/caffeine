@@ -308,7 +308,7 @@ function body(page: Page, view: BoardView, width: number, policy: PolicyView, bl
     );
     const roles = view.workers.map(
       (w): TableRow => ({
-        cells: [w.role, w.id],
+        cells: [w.role, w.details ? w.id + " · " + w.details : w.id],
         tones: [w.role === "Reviewer" ? "review" : w.role === "Implementer" ? "running" : "accent"],
       }),
     );

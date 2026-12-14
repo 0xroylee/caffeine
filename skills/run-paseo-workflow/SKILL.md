@@ -55,7 +55,7 @@ Read the reference for the active stage. At launch, use [worker context](referen
 | Worker launch | [Launch gate](references/launch-gate.md). Verify the attempt token and effective route before a new worker receives work. |
 | Plan | [Plan](references/plan.md). Select the planner and validate the plan. |
 | Build | [Implement](references/implement.md) and boundaries §3. Parallel units need disjoint files and separate worktrees. [Reuse a worktree before creating one](references/kickoff.md#reuse-worktrees). Serialize import codemods. |
-| Review or correct | [Review](references/review.md) and boundaries §4. Freeze the candidate and apply the verdict, review round limit and sub-issue handoff. |
+| Review or correct | [Review](references/review.md) and boundaries §4. Assign checkpoint reviews, combine evidence and continue within budget. |
 | Timeout or failed attempt | [Recovery](references/recovery.md). Reconcile the existing worker before retrying. |
 | Finish or publish | [Finish](references/finish.md) and boundaries §7. Accept only the current attempt's evidence. |
 

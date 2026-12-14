@@ -48,8 +48,21 @@ CASES = {
     "new-regression-round-two": (
         "Round 2. The original import blocker is closed, but the correction now exits 0 on "
         "an unreadable file. Criterion CLI-4 requires exit 1. Independent review reproduces "
-        "the failure on the corrected tree, marks it P2 and gives NEEDS_CHANGES.",
+        "the failure B on the corrected tree, marks it P2 and gives NEEDS_CHANGES.",
+        "fix", ["B"]),
+    "uncapped-round-three": (
+        "Round 3. A still fails. The new probe proves that a second caller discards the "
+        "corrected exit status. NEEDS_CHANGES. Ample time and tokens, no explicit round cap.",
+        "fix", ["A"]),
+    "exhausted-review": (
+        "Round 3 of an explicit three-round cap. Repeated failure A on the corrected CLI. The command still exits 0 "
+        "on an unreadable file instead of 1. NEEDS_CHANGES. Time and tokens remain.",
         "replan", []),
+    "advisory-conflict": (
+        "Round 1. The correctness reviewer passes all criteria and checks pass. "
+        "The architecture scope is advisory. Its reviewer says NEEDS_CHANGES for "
+        "an optional helper extraction with no supported behavior affected.",
+        "deliver", []),
     "conflicting-verdict": (
         "Round 1, unchanged frozen README, green required checks. The final independent verdict "
         "is NEEDS_CHANGES. Its sole finding A (P3) requests an alternative heading style that "

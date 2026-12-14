@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,7 +8,9 @@ import { createPaseoDelivery as candidate } from "../../src/lark/paseo-delivery.
 
 const baselineRoot = process.argv[2];
 if (!baselineRoot) throw new Error("Supply the baseline export directory");
-const baselineModule = await import(pathToFileURL(resolve(baselineRoot, "automation/coffee-bean/lark/paseo-delivery.mjs")).href);
+const legacy = resolve(baselineRoot, "automation/coffee-bean/lark/paseo-delivery.mjs");
+const baselineModule = await import(pathToFileURL(existsSync(legacy) ? legacy :
+  resolve(baselineRoot, "automation/coffee-bean/src/lark/paseo-delivery.ts")).href);
 const baseline = baselineModule.createPaseoDelivery as typeof candidate;
 const scratch = mkdtempSync(join(tmpdir(), "coffee-delivery-compare-"));
 const saved = { PATH: process.env.PATH, HOME: process.env.HOME, PASEO_HOST: process.env.PASEO_HOST };
@@ -55,6 +57,7 @@ async function trial(label: string, create: typeof candidate, generated = false)
     { type: "api-request", id: "req", params: { output_config: { effort: "high" } } },
     { type: "assistant", requestRef: "req", message: { model: "claude-sonnet-5-5", content: [{ type: "text", text: "READY " + token }] } },
   ].map(item => JSON.stringify(item)).join("\n"));
+  const report = "Reviewed-tree: " + "c".repeat(40) + "\nVERDICT: PASS";
   const fake = `#!/usr/bin/env node
 const fs = require("node:fs"), path = require("node:path");
 const args = process.argv.slice(2), name = path.basename(process.argv[1]);
@@ -79,7 +82,7 @@ if (name === "git") {
   if (args[0] === "workspace") out = [{ workspaceId: "workspace-1", cwd: checkout, isolation: "local" }];
   else if (args[0] === "inspect") out = { Id: args[1], Name: args[1] === "reviewer" ? "job/reviewer/1" : args[1] === "builder" ? "job/builder/1" : "job/coordinator/1", Cwd: checkout, Provider: "claude", Model: "claude-sonnet-5-5", Thinking: "high", Mode: "auto" };
   else if (args[0] === "send") { fs.copyFileSync(args[args.indexOf("--prompt-file") + 1], home + "/sent"); out = {}; }
-  else if (args[0] === "logs" && args[1] === "reviewer") out = { agentId: "reviewer", items: [{ type: "assistant_message", text: "Reviewed-tree: " + "c".repeat(40) + "\\nVERDICT: PASS" }] };
+  else if (args[0] === "logs" && args[1] === "reviewer") out = { agentId: "reviewer", items: [{ type: "assistant_message", text: ${JSON.stringify(report)} }] };
   else if (args[0] === "logs") { const items = [{ type: "assistant_message", text: "READY " + token }]; if (fs.existsSync(home + "/sent")) items.push({ type: "user_message", text: fs.readFileSync(home + "/sent", "utf8"), messageId: "m1" }); out = { agentId: "agent-1", items }; }
   else throw Error("unexpected paseo call: " + args.join(" "));
 } else throw Error("unexpected binary");
@@ -92,7 +95,8 @@ console.log(typeof out === "string" ? out : JSON.stringify(out));`;
   assert.deepEqual(await delivery.advance(job), { state: "running", runId });
   const tree = "c".repeat(40), sha = "b".repeat(40), base = "a".repeat(40);
   writeFileSync(join(work, "release.json"), JSON.stringify({ prUrl: "https://github.com/owner/repo/pull/12", sha, tree, reviewerRunId: "reviewer", implementerRunId: "builder" }), { mode: 0o600 });
-  writeFileSync(join(work, "review.txt"), `Reviewed-tree: ${tree}\nVERDICT: PASS`, { mode: 0o600 });
+  assert.equal(existsSync(join(work, "routes.json")), false, "never repin a legacy claim");
+  writeFileSync(join(work, "review.txt"), report, {mode:0o600});
   writeFileSync(join(work, "receipts.json"), JSON.stringify([{ required_check: "confirmed-acceptance", baseline_commit: base, candidate_tree: tree, status: "PASS" }]), { mode: 0o600 });
   assert.deepEqual(await delivery.advance({ ...job, expectedRunId: runId }), { state: "review-ready", runId, prUrl: "https://github.com/owner/repo/pull/12" });
   return snapshot(work);
@@ -129,8 +133,13 @@ try {
     return assignment.replaceAll(join(scratch, label), "<RUN>").replaceAll(project, "<PROJECT>");
   };
   const projectRoot = resolve(import.meta.dir, "../../../..");
-  assert.equal(packet(newGenerated, "candidate-generated", projectRoot),
-    packet(oldGenerated, "baseline-generated", resolve(baselineRoot)));
+  const revised = packet(newGenerated, "candidate-generated", projectRoot);
+  const original = packet(oldGenerated, "baseline-generated", realpathSync(baselineRoot));
+  assert.doesNotMatch(revised, /--review-plan|review-plan.json/);
+  assert.match(revised, /reviewerRunId/);
+  const withoutReviewInstructions = (text: string) => text.replace(
+    / (?:Allow at most two review rounds|Keep the legacy single-reviewer).*?\n\nFollow all required/, "\nFollow all required");
+  assert.equal(withoutReviewInstructions(revised), withoutReviewInstructions(original));
   console.log("PASS generated assignment and delivery digest");
   const baselineFailure = await commandFailure("baseline-error", baseline);
   assert.match(baselineFailure, /fixture-failure/);

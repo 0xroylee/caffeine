@@ -9,7 +9,17 @@ schemaVersion: "0.1"
 name: storefront
 repositories: [{owner: acme, name: storefront}]
 workerDefaults: {model: auto}
-x-coffee-bean: {requiredChecks: [unit-tests]}
+x-coffee-bean:
+  requiredChecks: [unit-tests]
+  reviewScopes:
+    - id: data-integrity
+      when: Changes saved orders
+      focus: Retry and partial writes
+      mode: required
+    - id: architecture
+      when: Changes module interfaces
+      focus: Compatibility of callers
+      mode: advisory
 ```
 
 `.coffee-bean/workers/coordinator-long/worker.md`:
@@ -37,7 +47,7 @@ Double-quoted `\u` and `\U` escapes must decode to well-formed Unicode: a lone s
 
 | Spec fields | Coffee Bean behavior |
 | --- | --- |
-| `harness`, worker `x-coffee-bean`, factory `x-coffee-bean.requiredChecks` | Applied to routes or checks. |
+| `harness`, worker `x-coffee-bean`, factory `x-coffee-bean.requiredChecks` and `x-coffee-bean.reviewScopes` | Applied to routes, checks or [review scopes](#review-scopes). |
 | `schemaVersion`, `name`, `description`, `repositories`, `codeForges`, `workerRole` | Validated, but repository and forge descriptions are not checked against the product. |
 | `workerDefaults: {model: auto}` | Keeps role defaults. |
 | Worker body, `skills`, stages, automations, runners, webhooks, and other execution fields such as secrets and network policy | Stop intake because Coffee Bean does not act on them. |
@@ -91,3 +101,26 @@ prompt: The install link in README.md returns 404. Point it at docs/install.md.
 successCriteria: The link resolves from the README and its label is unchanged.
 startingRepoRefs: [github.com:acme/storefront@4b825dc642cb6eb9a060e54bf8d69288fbee4904]
 ```
+
+## Review scopes
+
+At intake translate explicit reviewer requests into task settings. For new reviewed deliveries include `reviewScopes` in the task file, using `[]` when there are no overrides. This pins `review_scopes` with the checks so publication requires a checkpoint plan even for one reviewer. The review route still selects the model. Keep historical pins unchanged on resume.
+
+Use the optional `x-coffee-bean.reviewScopes` list in the factory example above for project defaults.
+
+Use unique lowercase IDs starting with a letter and containing letters, digits or hyphens. Give each new scope a condition, focus and mode. The coordinator evaluates the condition against the change and records the evidence. These fields describe questions for review and grant no permissions.
+
+For “Require architecture review, skip visual polish and check keyboard navigation when forms change”, the task file could contain
+
+```json
+{
+  "requiredChecks": [],
+  "reviewScopes": [
+    {"id":"architecture","mode":"required"},
+    {"id":"visual-polish","mode":"disabled"},
+    {"id":"keyboard","when":"Changes forms","focus":"Complete the form using the keyboard","mode":"required"}
+  ]
+}
+```
+
+Task fields override matching repository fields by ID. If a scope comes from the coordinator instead, retain the partial override until planning. For example, a focus-only override for `correctness` keeps its required mode. Supply missing conditions and focus from the proposed scope or the confirmed task at planning. Disabled IDs stay in the pin so automatic selection cannot bring them back. Other repository scopes remain in effect. The coordinator fills uncovered risks at [planning and freeze](../../../../../skills/run-paseo-workflow/references/review.md#assign-checkpoint-reviews). Correctness always covers the complete checkpoint. It cannot be disabled or downgraded, and no mode changes the required checks.

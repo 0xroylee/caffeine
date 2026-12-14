@@ -1,3 +1,9 @@
+import {
+  readReports,
+  reportVerdict,
+  validPlan,
+  type ReviewPlan,
+} from "../intake-task/checkpoint-review.ts";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -30,7 +36,7 @@ export type BoardView = {
   threads: Thread[];
   selected?: Thread;
   events: Event[];
-  workers: { role: string; id: string }[];
+  workers: { role: string; id: string; details?: string }[];
   agents: Agent[];
   herdr?: HerdrView;
   localJobs?: JobView[];
@@ -190,7 +196,29 @@ function workerEvidence(
   if (t.state === "review-ready" && t.pr && existsSync(release)) {
     try {
       const r = objectFile(release);
-      if (
+      const planFile = join(dir, "review-plan.json");
+      if (existsSync(planFile)) {
+        const plan: ReviewPlan = JSON.parse(readFileSync(planFile, "utf8"));
+        const reports = readReports(readFileSync(join(dir, "review.txt"), "utf8"));
+        if (
+          r.prUrl !== t.pr ||
+          !validPlan(plan, []) ||
+          plan.tree !== r.tree ||
+          plan.implementerRunId !== r.implementerRunId ||
+          plan.assignments.some((a) => a.reviewerRunId === t.runId)
+        )
+          throw new Error("Invalid review assignments");
+        view.workers.push({ role: "Implementer", id: plan.implementerRunId });
+        for (const a of plan.assignments) {
+          const verdict = reportVerdict(plan.tree, reports?.[a.attempt], a, plan) ?? "missing";
+          const scopes = a.scopes.map((s) => s.id).join(", ");
+          view.workers.push({
+            role: "Reviewer",
+            id: a.reviewerRunId,
+            details: [plan.checkpoint, a.mode, scopes, verdict].join(" · "),
+          });
+        }
+      } else if (
         r.prUrl === t.pr &&
         typeof r.implementerRunId === "string" &&
         r.implementerRunId &&

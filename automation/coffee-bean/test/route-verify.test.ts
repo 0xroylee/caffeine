@@ -180,6 +180,25 @@ test("Pi ignores a torn last session line and rejects a bad middle line", () => 
     f.close();
   }
 });
+test("Pi recovery cannot reuse stale READY proof after a settings change", () => {
+  const f = fixture("pi");
+  try {
+    const path = ".pi/agent/sessions/cwd/file_session-1.jsonl";
+    const expected = route("pi", "openai-codex/model");
+    const model = (modelId:string) => ({type:"model_change",provider:"openai-codex",modelId});
+    const effort = (thinkingLevel:string) => ({type:"thinking_level_change",thinkingLevel});
+    const ready = (token:string) => ({type:"message",message:{role:"assistant",provider:"openai-codex",
+      model:"model",thinkingLevel:"high",content:[{type:"text",text:"READY "+token}]}});
+    const launch = [model("model"),effort("high"),ready("abc")];
+    for (const drift of [model("other"),effort("low")]) {
+      f.jsonl(path,[...launch,drift]);
+      assert.equal(f.check(expected).status,"mismatch");
+      assert.equal(f.check(expected,"fresh").status,"unavailable");
+      f.jsonl(path,[...launch,drift,model("model"),effort("high"),ready("fresh")]);
+      assert.equal(f.check(expected,"fresh").status,"match");
+    }
+  } finally { f.close(); }
+});
 test("Pi checks message and preceding changes", () => {
   const f = fixture("pi");
   try {

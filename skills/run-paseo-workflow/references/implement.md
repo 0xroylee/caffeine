@@ -22,7 +22,7 @@ In a disposable copy of the corrected code, deliberately break the rule, for exa
 
 ## Accepting implementation
 
-Read the report and actual diff. If a build or acceptance check on the corrected candidate confirms that the same rule still fails, go directly to the [failed-unit handoff](review.md#failed-unit-sub-issue-and-replan). For document-heavy candidates, verify changed path and line references, reproduce reported measurements with the stated command when authorized, and compare consequential claims with the source before the first freeze.
+Read the report and actual diff. On a recurring failure, [diagnose, replan and continue](review.md#continue-the-checkpoint) within the existing authorization and budget. For document-heavy candidates, verify changed path and line references, reproduce reported measurements with the stated command when authorized, and compare consequential claims with the source before the first freeze.
 
 ## Sync an existing product map
 
@@ -33,5 +33,11 @@ The map must describe the reviewed candidate's affected outcomes, entry points, 
 Give each unit its own worktree at the same recorded baseline, chosen under [Reuse worktrees](kickoff.md#reuse-worktrees), including relevant uncommitted inputs. Give shared files and integration one owner. Parallel work is useful when independent units can finish without competing for files or evidence. Do not start from a remote default branch merely because it is the tool's default.
 
 ## Checkpoints
+
+Build the next eligible behavior in the accepted plan. During development run the smallest check that observes the change. At a checkpoint run its acceptance cases and any earlier cases affected by the change. On correction add the targeted regression evidence above. Include an end-to-end check through the real entry point when correctness depends on how components interact. Report simulated boundaries. Run project-mandated checks at their required stages.
+
+The coordinator owns one set of results for each candidate. Record the check, command, inputs, environment, result and evidence location with the freeze. Run the full required suite once on the final integrated candidate. Reuse matching results already collected on that freeze. Rerun a check when its evidence is missing, stale or disputed, or the project requires a repeat.
+
+For reviewed work, freeze and [review the checkpoint](review.md#assign-checkpoint-reviews) before starting dependents. A progress snapshot alone never establishes a pass.
 
 After each coherent work batch and before handoff or compaction, have the worker report the attempt token, role, workspace/baseline, evidence, diff identity, remaining tasks, decisions, checks and owned running commands. A direct owner records progress in the same run record. For a Codex worker confined to the worktree, collect its checkpoint from the session and save it outside tracked source. Workers with permission to write the checkpoint path can replace it atomically.

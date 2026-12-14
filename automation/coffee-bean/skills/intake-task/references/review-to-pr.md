@@ -7,9 +7,38 @@ Use this route for confirmed GitHub implementation-to-PR work. The active Paseo 
 At intake, confirm implementation, the checks, commit, push to the unit branch, and opening the PR in the target repo. Reuse explicit authorization for this scope. Record the base repo and branch, head repo and a fresh branch owned by this run. Keep one coordinator and reuse the existing run record after interruption.
 
 1. Plan, build, and run the project's checks. Stage the complete candidate in the isolated worktree before freezing it. Verify all intended changes are staged and each staged path belongs to the unit. Record the baseline, freeze identity and full Git tree ID from `git write-tree`.
-2. Obtain an independent review of the frozen tree. Reuse a verified review that covers this tree and scope, or assign a reviewer. The review must check that the index matches the recorded tree (`git diff --cached --quiet "$tree" --` must exit 0), inspect the staged diff and baseline, verify the frozen identity at both ends, and include `Reviewed-tree: <full tree ID>` before its final `VERDICT: …` line. Only a verified report for the current attempt can settle this candidate. For Lark release evidence, `implementerRunId` identifies the actual writer, including the recorded coordinator when it built directly. The reviewer is a separate verified reviewer run.
-3. Apply the “Decide and act” in the installed `run-paseo-workflow/references/review.md` to each PR. Round 1 is the first independent review. A corrected candidate gets the next round. Replan on a repeated rule violation after a correction or any confirmed blocker in the last permitted round. The extra review round and its conditions are in that section. For missing evidence, hold publication and complete the current round on the same tree within its budgets.
-4. On reviewer `PASS`, run the acceptance check below before recording publication as pending, committing or pushing. Route its verdict through step 3. On resume, reconcile the review round, verified tree, commit, remote head and PR. A changed tree needs a remaining review round. A material scope change or missing permission blocks only the affected work.
+2. Use the installed [checkpoint review rules](../../../../../skills/run-paseo-workflow/references/review.md#assign-checkpoint-reviews) for selection, concurrent dispatch, corrections, replanning and exhaustion. Each reviewer checks the staged diff and baseline, confirms the index matches the tree (`git diff --cached --quiet "$tree" --` exits 0) and verifies the frozen identity before and after review.
+3. The last checkpoint covers the combined change. On its integrated pass, run the acceptance check below before recording publication as pending, committing or pushing. Route failures back through the same review decision. On resume reconcile the saved assignments, reports, verified tree, commit, remote head and PR. A changed tree needs a remaining round. Hold only work affected by a missing permission or product decision.
+
+### Checkpoint evidence
+
+Before sending assignments, save a separate `review-plan.json` per checkpoint and round outside the checkout. Keep the prior file when changing attempts. Resume with the same assignments unless replacing an interrupted reviewer. Record any replacement with a fresh run ID and attempt token before dispatch. Point `review_plan` at the current file. Here is a final checkpoint example with abbreviated Git IDs.
+
+```json
+{
+  "checkpoint":"checkout","round":2,"baseline_commit":"<base SHA>","tree":"<tree SHA>",
+  "implementerRunId":"builder-1",
+  "assignments":[
+    {"reviewerRunId":"review-1","attempt":"checkout-2-a","mode":"required",
+     "scopes":[{"id":"correctness","focus":"Verify all accepted cases and earlier checkpoints"}]},
+    {"reviewerRunId":"review-2","attempt":"checkout-2-b","mode":"advisory",
+     "scopes":[{"id":"architecture","focus":"Compatibility of callers"}]}
+  ],
+  "skipped":{"data-integrity":"This change only updates form labels"}
+}
+```
+
+Use full SHA values, unique reviewer run IDs distinct from the writer, and unique attempt tokens. Use letters, numbers, dots, underscores, colons or hyphens for these identifiers, starting with a letter or number. Keep each active configured scope’s pinned mode and focus. Give the condition and the relevant evidence in the brief. For an inactive condition put its ID and reason in `skipped`. Never skip correctness. One reviewer may cover several scopes of the same mode.
+
+Collect each exact report under its attempt key in one JSON object at `review_report`. Include findings before the lines below. The assignment line gives the checkpoint ID, round, reviewer run ID and mode separated by spaces. List assigned scope IDs in order, comma-separated without spaces. End with exactly one verdict. A missing advisory report needs no placeholder.
+
+```json
+{"checkout-2-a":"Review-assignment: checkout 2 review-1 required\nReview-attempt: checkout-2-a\nReview-scopes: correctness\nReviewed-tree: <tree SHA>\nVERDICT: PASS"}
+```
+
+For Lark use the assignment's final plan path and `review.txt` for this JSON object. Preserve earlier versions in the run record and atomically replace the current files. After publication save `prUrl`, `sha`, `tree` and the actual `implementerRunId` in `release.json`. The coordinator can be the implementer. Reviewers must be separate runs. Lark requires a matching [route verification](routes.md#verify-a-launched-route) for each required reviewer and checks its workspace, role and latest report.
+
+For an existing single-reviewer run with no scope pin or review plan, keep the original plain report with `Reviewed-tree` and final verdict, omit `--review-plan` and retain Lark’s `reviewerRunId`. Never downgrade a scoped run to the legacy format.
 
 ### Verify required checks
 
@@ -18,7 +47,7 @@ When intake pins a settings file, use that exact file as `--required-checks` for
 At kickoff, save the confirmed check IDs and recorded baseline outside the candidate in `required-checks.json`. Keep that list independent of the results. Use an empty list only when the confirmed brief explicitly has no required checks.
 
 ```json
-{"baseline_commit":"<base commit SHA>","required_checks":["cli.first-row"]}
+{"baseline_commit":"<base commit SHA>","required_checks":["cli.first-row"],"review_scopes":[]}
 ```
 
 Run each check against the frozen candidate. Save the project's assertion results in `receipts.json` outside the checkout. Each receipt identifies the baseline and tree actually tested. For example, a CLI compatibility check compares both stdout and exit code. Keep the underlying evidence with the run.
@@ -31,7 +60,7 @@ Run this from the target worktree. Exit 0 accepts the reviewed tree, exit 1 rout
 
 ```sh
 node "$intake_skill/scripts/open-reviewed-pr.mjs" --check-only \
-  --tree "$(git write-tree)" --review "$review_report" \
+  --tree "$(git write-tree)" --review-plan "$review_plan" --review "$review_report" \
   --required-checks "$required_checks" --receipts "$receipts"
 ```
 
@@ -46,7 +75,7 @@ From the coordinator host, use the installed intake skill and an authenticated G
 ```sh
 node "$intake_skill/scripts/open-reviewed-pr.mjs" \
   --repo "$repo" --base "$base" --head "$branch" --sha "$reviewed_commit" \
-  --tree "$tree" --review "$review_report" --required-checks "$required_checks" --receipts "$receipts" \
+  --tree "$tree" --review-plan "$review_plan" --review "$review_report" --required-checks "$required_checks" --receipts "$receipts" \
   --title "$title" --body-file "$pr_body"
 ```
 
@@ -55,7 +84,7 @@ For `osu-xyz/interface`, use the draft flag:
 ```sh
 node "$intake_skill/scripts/open-reviewed-pr.mjs" \
   --repo "$repo" --base "$base" --head "$branch" --sha "$reviewed_commit" \
-  --tree "$tree" --review "$review_report" --required-checks "$required_checks" --receipts "$receipts" \
+  --tree "$tree" --review-plan "$review_plan" --review "$review_report" --required-checks "$required_checks" --receipts "$receipts" \
   --title "$title" --body-file "$pr_body" --draft
 ```
 

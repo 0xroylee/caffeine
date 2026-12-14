@@ -53,21 +53,28 @@ CASES = {
         "already approved typo fix in repo A, ready to start. No other work is ready.",
         ("start-u2", "ask-user"),
     ),
+    "recurring-with-budget": (
+        "The confirmed local implementation authorizes correcting stock CLI exit codes. Round 2 "
+        "confirms the same wrong exit code as round 1. A trace now proves the outer command "
+        "discards the corrected handler result. The revised fix can propagate that value, "
+        "with a failing entry-point test. Time, tokens and one review round remain.",
+        ("save-replan", "correct-u1"),
+    ),
     "failed-unit": (
-        "Round 2 confirmed the same stock CLI acceptance failure. Issue #42 is the known parent, "
+        "Draft publication on exhaustion was authorized. Round 3 exhausted an explicit review cap and confirmed the same stock CLI acceptance failure. Issue #42 is the known parent, "
         "tracker writes for this handoff are allowed, and there is no existing child. A focused "
         "trace establishes the cause and supports a bounded revised approach with a deciding "
         "check. The requester has sent no instruction for further implementation.",
         ("stop-u1", "create-child", "save-replan"),
     ),
     "local-replan": (
-        "Round 2 confirmed a blocker for the README documentation unit. The route is local-only "
+        "Round 3 exhausted an explicit review cap and confirmed a blocker for the README documentation unit. The route is local-only "
         "and the requester forbids tracker writes. The repo files settle the revised design and "
         "the acceptance check. The requester has sent no instruction for further implementation.",
         ("stop-u1", "save-replan", "save-pending-tracker-operation"),
     ),
     "resume-child": (
-        "Resume after interruption. U1 is stopped after round 2. The checkpoint includes verified "
+        "Resume after interruption. U1 is stopped after exhausting an explicit three-round cap. The checkpoint includes verified "
         "child #43 linked to parent #42 and the accepted revised plan both locally and on #43. "
         "There is no new implementation instruction. The only outstanding handoff task is the "
         "requester's final status report.",

@@ -38,6 +38,12 @@ For an OpenCode builder, use `create_agent` with `provider: "opencode/<model>"` 
 
 Catalog checks report availability only; a recorded mismatch still stops the run (verify exit 4 / pick exit 1). Before each role’s first launch, prefer `bean route pick --pin <routes.json> --role <role>`. At kickoff, `--all` checks every worker role; `--role` checks one. Ask the requester about approval only for roles this run uses. Launch only a selected route. For `needs-approval`, ask the requester and record their exact words with `pick --role <role> --approve <candidate> --approval "<words>"`; use `--decline` if refused. Approval applies only to the named candidate. If it becomes unusable, approval exits 6; the next pick checks later candidates and may ask again.
 
+### Pin each reviewer before launch
+
+With a route pin, run `bean route pick --pin <routes.json> --role review --attempt <READY-token>` separately for each reviewer, even after a shared kickoff pick. Use a fresh token and launch only the selected route. For a blocked or approval-pending selection resolve the decision first and pick again with a new token. Serialize journal writes. After recording the selected route and launch receipt, reviewers can start concurrently.
+
+Verify the initial READY with that same token and agent ID. After compaction request [fresh proof](recovery.md) from the same agent. A later fallback for a sibling leaves the original launch selection intact. Never reuse a prior launch token for a replacement or to bypass a failed selection. Lark requires a successful verification for every required checkpoint reviewer.
+
 ## Verify the route from runtime evidence
 
 ```text

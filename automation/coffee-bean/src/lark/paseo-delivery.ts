@@ -1,3 +1,4 @@
+import { readReports, type ReviewPlan } from "../intake-task/checkpoint-review.ts";
 import { claudeEvidence } from "../routes/verify/claude.ts";
 import { matchesGitHubRepo } from "../shared/github-repo.ts";
 import { Data, Effect } from "effect";
@@ -332,6 +333,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           : yield* command("git", ["rev-parse", "refs/remotes/origin/" + base], checkout);
         const config = { repo, number, revision, base, baseline, branch };
         yield* once(join(dir, "job.json"), JSON.stringify(config) + "\n");
+        const routesFile = join(dir, "routes.json");
         const settingsFile = join(dir, "settings.json");
         const requiredFile = join(dir, "required-checks.json");
         let settings;
@@ -341,7 +343,16 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           const { resolveConfigAsyncEffect } = yield* Effect.promise(
             () => import("../intake-task/repo-config.ts"),
           );
+          // A previously dispatched plain-report assignment cannot produce a checkpoint bundle.
+          const legacyAssignment = existsSync(join(dir, "assignment.md")) ||
+            (existsSync(claimFile) && !existsSync(routesFile));
+          const taskScopes = /^Review scopes:[ \t]*(.*)$/m.exec(job.accepted);
+          const reviewScopes = yield* Effect.try({
+            try: () => (!legacyAssignment && taskScopes ? JSON.parse(taskScopes[1]!) : []),
+            catch: failure,
+          });
           settings = yield* resolveConfigAsyncEffect(checkout, baseline, {
+            ...(legacyAssignment ? {} : { reviewScopes }),
             requiredChecks: ["confirmed-acceptance"],
           }).pipe(Effect.mapError((error) => failure(error.cause)));
         }
@@ -351,6 +362,8 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           const required = parse(requiredFile);
           if (
             required.baseline_commit !== baseline ||
+            JSON.stringify(required.review_scopes) !== JSON.stringify(settings.review_scopes) ||
+            required.settings_tree !== settings.settings_tree ||
             JSON.stringify(required.required_checks) !== JSON.stringify(settings.required_checks) ||
             (required.config_blob !== undefined && required.config_blob !== settings.config_blob)
           ) {
@@ -369,7 +382,6 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
         const confirmedLength = /(?:^|\n)Run length: (short|long)\s*$/.exec(job.accepted)?.[1];
         const runLength = pinned && pinned.runLength === undefined ? undefined : confirmedLength;
         const { resolveRoutes } = yield* Effect.promise(() => import("../routes/resolve.ts"));
-        const routesFile = join(dir, "routes.json");
         let routes;
         if (existsSync(routesFile)) routes = parse(routesFile).routes;
         else if (pinned) routes = resolveRoutes({ repo: { models: settings.models ?? {} } });
@@ -544,6 +556,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             ? "Confirmed run length: " + runLength + "."
             : "Classify the confirmed brief at kickoff. If long, apply the in-session model " +
               "change before detailed planning.";
+          const scoped = settings.review_scopes !== undefined;
           const packet = [
             "Read ",
             skill,
@@ -578,20 +591,22 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             ". Keep the run record and run-end.json in ",
             join(runsRoot(), runDirName(repo, number, parse(claimFile).attempt)),
             ".",
-            " Allow at most two review rounds per PR, including the first independent review, or three if the confirmed brief authorizes an extra review round.",
-            " Apply the replan rule in the review guide.",
-            " Record an independent reviewer and the frozen tree. Keep required checks independent of results: ",
+            scoped
+              ? " Follow checkpoint review and automatic in-scope replanning in the review guide." +
+                " Pick each reviewer with --attempt set to its READY token and verify that agent against the same pin before dispatch." +
+                " Save the final checkpoint assignments before review in " + join(dir, "review-plan.json") +
+                ". Use --review-plan for acceptance and publication. Pinned checks and scopes: "
+              : " Keep the legacy single-reviewer format. Verify the independent reviewer and frozen tree. Pinned checks: ",
             join(dir, "required-checks.json"),
-            " contains the confirmed acceptance check ID; save receipts",
-            " in ",
+            ". Save receipts in ",
             join(dir, "receipts.json"),
-            " and exact independent review in ",
+            scoped ? " and the JSON object of exact reports keyed by attempt in " : " and the exact plain review in ",
             join(dir, "review.txt"),
             ". Save ",
             join(dir, "release.json"),
-            " as JSON with prUrl, sha, tree, reviewerRunId, implementer",
-            "RunId once published. Do not report ready without all evid",
-            "ence.\n",
+            scoped ? " as JSON with prUrl, sha, tree and implementerRunId once published."
+              : " as JSON with prUrl, sha, tree, reviewerRunId and implementerRunId once published.",
+            " Do not report ready without all required evidence.\n",
           ].join("");
           const packetFile = join(dir, "assignment.md");
           if (!existsSync(packetFile)) {
@@ -694,12 +709,22 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             runId,
           };
         }
+        const planPath = join(dir, "review-plan.json");
+        let reviewPlan: ReviewPlan | undefined;
+        if (existsSync(planPath)) {
+          try {
+            reviewPlan = parse(planPath);
+          } catch {
+            return { state: "blocked", reason: "Unreadable review plan.", runId };
+          }
+        }
         const release = parse(releaseFile),
           review = readFileSync(join(dir, "review.txt"), "utf8"),
           receipts = parse(join(dir, "receipts.json"));
         if (
           checkAcceptance({
             tree: release.tree,
+            reviewPlan,
             review,
             required: parse(join(dir, "required-checks.json")),
             receipts,
@@ -711,13 +736,24 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             runId,
           };
         }
+        const reports = readReports(review);
+        const reviewers = reviewPlan
+          ? reviewPlan.assignments
+              .filter((a) => a.mode === "required")
+              .map((a) => ({ id: a.reviewerRunId, report: reports![a.attempt]! }))
+          : [{ id: release.reviewerRunId as string, report: review }];
         if (
           !/^[0-9a-f]{40}$/.test(release.sha) ||
-          typeof release.reviewerRunId !== "string" ||
           typeof release.implementerRunId !== "string" ||
           !release.implementerRunId ||
-          release.reviewerRunId === release.implementerRunId ||
-          release.reviewerRunId === runId
+          (reviewPlan &&
+            (reviewPlan.implementerRunId !== release.implementerRunId ||
+              reviewPlan.assignments.some((a) => a.reviewerRunId === runId) ||
+              release.reviewerRunId !== undefined)) ||
+          reviewers.some(
+            ({ id }) =>
+              typeof id !== "string" || !id || id === runId || id === release.implementerRunId,
+          )
         ) {
           return {
             state: "blocked",
@@ -729,9 +765,13 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
         const routeEvents = savedRoutes
           ? (yield* Effect.promise(() => import("../routes/pick.ts"))).readEvents(routesFile, savedRoutes)
           : undefined;
+        if (reviewPlan && routeEvents?.some(e => e.role === "review" && e.kind === "verified" && e.result === "mismatch"))
+          return { state: "blocked", reason: "Reviewer route mismatch recorded.", runId };
         const { selection } = yield* Effect.promise(() => import("../routes/pick.ts"));
         for (const [id, role, namePattern] of [
-          [release.reviewerRunId, "review", /(?:^|[\s/_-])review(?:er)?(?:[\s/_-]|$)/i],
+          ...reviewers.map(
+            ({ id }) => [id, "review", /(?:^|[\s/_-])review(?:er)?(?:[\s/_-]|$)/i] as const,
+          ),
           [
             release.implementerRunId,
             "build",
@@ -744,11 +784,21 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           const actualId = actor.Id ?? actor.id ?? actor.agentId;
           const roleSettings = settings.models?.[role] ?? {};
           const pinnedRole = savedRoutes?.[role];
-          const applicable = pinnedRole && routeEvents
-            ? selection(pinnedRole, role as "build" | "review", routeEvents)?.route
-            : pinnedRole?.route;
+          // A replacement can switch routes without invalidating a completed sibling.
+          const verification = reviewPlan && role === "review"
+            ? routeEvents?.findLast(e => e.kind === "verified" && e.role === "review" && e.agentId === id)
+            : undefined;
+          const applicable = verification ? verification.route
+            : pinnedRole && routeEvents
+              ? selection(pinnedRole, role as "build" | "review", routeEvents)?.route
+              : pinnedRole?.route;
           if (
             actualId !== id ||
+            (reviewPlan && role === "review" && !verification) ||
+            (verification && (verification.result !== "match" ||
+              (actor.Provider ?? actor.provider) !== verification.route?.provider ||
+              (actor.Model ?? actor.model) !== verification.route?.model ||
+              (actor.Thinking ?? actor.thinking ?? actor.thinkingOptionId) !== verification.route?.effort)) ||
             resolve(actor.Cwd ?? actor.cwd ?? "") !== checkout ||
             (id !== runId && !namePattern.test(title)) ||
             (roleSettings.model && (actor.Model ?? actor.model) !== roleSettings.model) ||
@@ -764,42 +814,39 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             };
           }
         }
-        const reviewLog = yield* json("paseo", [
-          "logs",
-          release.reviewerRunId,
-          "--tail",
-          "100",
-          "--json",
-        ]);
-        const relevant = Array.isArray(reviewLog.items)
-          ? reviewLog.items.filter((item: any) => {
-              if (item.type !== "assistant_message" || typeof item.text !== "string") return false;
-              return /^VERDICT:/m.test(item.text);
-            })
-          : [];
-        const latest = relevant.at(-1)?.text;
-        const verdicts =
-          typeof latest === "string"
-            ? [...latest.matchAll(/^VERDICT:\s*(\S+)\s*$/gm)].map((match) => match[1])
+        for (const { id, report } of reviewers) {
+          const reviewLog = yield* json("paseo", ["logs", id, "--tail", "100", "--json"]);
+          const relevant = Array.isArray(reviewLog.items)
+            ? reviewLog.items.filter((item: any) => {
+                if (item.type !== "assistant_message" || typeof item.text !== "string")
+                  return false;
+                return /^VERDICT:/m.test(item.text);
+              })
             : [];
-        const trees =
-          typeof latest === "string"
-            ? [...latest.matchAll(/^Reviewed-tree:\s*(\S+)\s*$/gm)].map((match) => match[1])
-            : [];
-        if (
-          (reviewLog.agentId && reviewLog.agentId !== release.reviewerRunId) ||
-          typeof latest !== "string" ||
-          trees.length !== 1 ||
-          trees[0] !== release.tree ||
-          verdicts.length !== 1 ||
-          verdicts[0] !== "PASS" ||
-          !("\n" + latest.trim() + "\n").includes("\n" + review.trim() + "\n")
-        ) {
-          return {
-            state: "blocked",
-            reason: "Independent reviewer report could not be verified.",
-            runId,
-          };
+          const latest = relevant.at(-1)?.text;
+          const verdicts =
+            typeof latest === "string"
+              ? [...latest.matchAll(/^VERDICT:\s*(\S+)\s*$/gm)].map((match) => match[1])
+              : [];
+          const trees =
+            typeof latest === "string"
+              ? [...latest.matchAll(/^Reviewed-tree:\s*(\S+)\s*$/gm)].map((match) => match[1])
+              : [];
+          if (
+            (reviewLog.agentId && reviewLog.agentId !== id) ||
+            typeof latest !== "string" ||
+            trees.length !== 1 ||
+            trees[0] !== release.tree ||
+            verdicts.length !== 1 ||
+            verdicts[0] !== "PASS" ||
+            !("\n" + latest.trim() + "\n").includes("\n" + report.trim() + "\n")
+          ) {
+            return {
+              state: "blocked",
+              reason: "Independent reviewer report could not be verified.",
+              runId,
+            };
+          }
         }
         let url;
         try {

@@ -63,7 +63,7 @@ test("mismatched checkout cannot reach Paseo", async () => {
   }
 });
 
-test("a new assignment counts the first independent review in the two-round limit", async () => {
+test("checkpoint delivery verifies each required reviewer and ignores missing advisory evidence", {timeout:30000}, async () => {
   await exerciseHandoff({ resumeLegacy: false });
 });
 
@@ -91,8 +91,9 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
   const attempt = "11111111-1111-4111-8111-111111111111",
     runId = "agent-1",
     token = "COORD1-" + attempt,
+    accepted = resumeLegacy ? "accept" : 'accept\nReview scopes: [{"id":"style","when":"always","mode":"advisory","focus":"style"}]',
     revision = createHash("sha256").update(
-      JSON.stringify(["root", "request", "accept"]),
+      JSON.stringify(["root", "request", accepted]),
     ).digest("hex");
   const hash = createHash("sha256").update(
     JSON.stringify(["owner/repo", "9", revision, "paseo-review-ready-pr-v1"]),
@@ -139,7 +140,7 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
       JSON.stringify(checkout)
     }, h=${JSON.stringify(home)}, token=${
       JSON.stringify(token)
-    }; let out;\nif(process.env.LARK_SECRET) throw Error('secret leaked');\nif(name==='git') { if(a[0]==='-C' && a[2]==='cat-file') out='commit'; else if(a[0]==='-C' && a[2]==='ls-tree') out=''; else if(a[0]==='remote') out='https://github.com/owner/repo.git'; else if(a[0]==='branch') out='codex/coffee-bean-issue-9'; else if(a[1]==='--show-toplevel') out=c; else out='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; }\nelse if(name==='gh') { const route=a[1]; if(route==='repos/owner/repo') out=JSON.stringify({default_branch:'main'}); else if(route.includes('/compare/')) out=JSON.stringify({status:'ahead'}); else if(route.includes('/pulls/')) out=JSON.stringify({state:'open',draft:false,html_url:'https://github.com/owner/repo/pull/12',base:{ref:'main',repo:{full_name:'owner/repo'}},head:{ref:'codex/coffee-bean-issue-9',repo:{full_name:'owner/repo'},sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}}); else out=JSON.stringify({commit:{sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',commit:{tree:{sha:'cccccccccccccccccccccccccccccccccccccccc'}}}}); }\nelse if(name==='paseo') { if(a[0]==='workspace') { let entries=[{workspaceId:'workspace-1',cwd:c,isolation:'local'}]; if(fs.existsSync(h+'/alias')) entries.push({workspaceId:'alias',cwd:c,isolation:'local'}); if(fs.existsSync(h+'/missing')) entries=entries.filter(x=>x.workspaceId!=='workspace-1'); if(fs.existsSync(h+'/foreign')) entries[0]={workspaceId:'workspace-1',cwd:c+'/foreign',isolation:'local'}; out=JSON.stringify(entries); } else if(a[0]==='inspect') out=JSON.stringify({Id:a[1],Status:'idle',Name:a[1]==='reviewer'?(fs.existsSync(h+'/wrong-role')?'job/builder/1':'job/reviewer/1'):a[1]==='builder'?'job/builder/1':'job/coordinator/1',Cwd:c,Provider:'claude',Model:'claude-sonnet-5-5',Thinking:'high',Mode:'auto'}); else if(a[0]==='send') { fs.copyFileSync(a[a.indexOf('--prompt-file')+1],h+'/sent'); fs.appendFileSync(h+'/count','x'); out='{}'; } else if(a[0]==='logs' && a[1]==='reviewer') { const items=[{type:'assistant_message',text:'Review complete:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: PASS\\nEnd report'}]; if(fs.existsSync(h+'/later-rejection')) items.push({type:'assistant_message',text:'Updated review:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: NEEDS_CHANGES'}); if(fs.existsSync(h+'/later-uncertain')) items.push({type:'assistant_message',text:'VERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree-pass')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: PASS'}); if(fs.existsSync(h+'/later-comment')) items.push({type:'assistant_message',text:'Review finished.'}); out=JSON.stringify({agentId:'reviewer',items}); } else if(a[0]==='logs') { const items=[{type:'assistant_message',text:'READY '+token}]; if(fs.existsSync(h+'/sent')) {
+    }; let out;\nif(process.env.LARK_SECRET) throw Error('secret leaked');\nif(name==='git') { if(a[0]==='-C' && a[2]==='cat-file') out='commit'; else if(a[0]==='-C' && a[2]==='ls-tree') out=''; else if(a[0]==='remote') out='https://github.com/owner/repo.git'; else if(a[0]==='branch') out='codex/coffee-bean-issue-9'; else if(a[1]==='--show-toplevel') out=c; else out='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; }\nelse if(name==='gh') { const route=a[1]; if(route==='repos/owner/repo') out=JSON.stringify({default_branch:'main'}); else if(route.includes('/compare/')) out=JSON.stringify({status:'ahead'}); else if(route.includes('/pulls/')) out=JSON.stringify({state:'open',draft:false,html_url:'https://github.com/owner/repo/pull/12',base:{ref:'main',repo:{full_name:'owner/repo'}},head:{ref:'codex/coffee-bean-issue-9',repo:{full_name:'owner/repo'},sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}}); else out=JSON.stringify({commit:{sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',commit:{tree:{sha:'cccccccccccccccccccccccccccccccccccccccc'}}}}); }\nelse if(name==='paseo') { if(a[0]==='workspace') { let entries=[{workspaceId:'workspace-1',cwd:c,isolation:'local'}]; if(fs.existsSync(h+'/alias')) entries.push({workspaceId:'alias',cwd:c,isolation:'local'}); if(fs.existsSync(h+'/missing')) entries=entries.filter(x=>x.workspaceId!=='workspace-1'); if(fs.existsSync(h+'/foreign')) entries[0]={workspaceId:'workspace-1',cwd:c+'/foreign',isolation:'local'}; out=JSON.stringify(entries); } else if(a[0]==='inspect') out=JSON.stringify({Id:a[1],Status:'idle',Name:a[1].startsWith('reviewer')?(fs.existsSync(h+'/wrong-role')?'job/builder/1':'job/reviewer/1'):a[1]==='builder'?'job/builder/1':'job/coordinator/1',Cwd:c,Provider:'claude',Model:a[1]==='reviewer1'?'claude-opus-5-5':'claude-sonnet-5-5',Thinking:'high',Mode:'auto'}); else if(a[0]==='send') { fs.copyFileSync(a[a.indexOf('--prompt-file')+1],h+'/sent'); fs.appendFileSync(h+'/count','x'); out='{}'; } else if(a[0]==='logs' && fs.existsSync(h+'/'+a[1]+'.report')) out=JSON.stringify({agentId:a[1],items:[{type:'assistant_message',text:fs.readFileSync(h+'/'+a[1]+'.report','utf8')}]}); else if(a[0]==='logs' && a[1]==='reviewer') { const items=[{type:'assistant_message',text:'Review complete:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: PASS\\nEnd report'}]; if(fs.existsSync(h+'/later-rejection')) items.push({type:'assistant_message',text:'Updated review:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: NEEDS_CHANGES'}); if(fs.existsSync(h+'/later-uncertain')) items.push({type:'assistant_message',text:'VERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree-pass')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: PASS'}); if(fs.existsSync(h+'/later-comment')) items.push({type:'assistant_message',text:'Review finished.'}); out=JSON.stringify({agentId:'reviewer',items}); } else if(a[0]==='logs') { const items=[{type:'assistant_message',text:'READY '+token}]; if(fs.existsSync(h+'/sent')) {
     const text = fs.readFileSync(h+'/sent','utf8');
     if (${resumeLegacy}) items.push({type:'user_message',text,messageId:'m1'});
     else items.push(
@@ -170,12 +171,19 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
         root: "root",
         issueUrl: "https://github.com/owner/repo/issues/9",
         request: "request",
-        accepted: "accept",
+        accepted,
       };
     if (!resumeLegacy) {
+      const routes = resolveRoutes();
+      const primary = {provider:"claude", model:"claude-sonnet-5-5", effort:"high" as const};
+      const backup = {...primary, model:"claude-opus-5-5"};
+      routes.review.route = primary;
+      routes.review.sources.model = "repo";
+      routes.review.candidates = [primary,backup].map(route=>({route,billing:"subscription"}));
+      const pin = join(checkout, "..", "routes.json");
+      writeFileSync(pin, JSON.stringify({routes}));
       assert.deepEqual(await d.advance(job), { state: "running", runId });
       const assignment = readFileSync(join(home, "sent"), "utf8");
-      assert.match(assignment, /at most two review rounds per PR, including the first independent review, or three if the confirmed brief authorizes an extra review round/i);
       const idle = join(dir, "state", "owner", "repo", "9", "idle-since");
       assert.ok(Number(readFileSync(idle, "utf8")) > 0);
       writeFileSync(idle, String(Date.now() - 61_000));
@@ -183,6 +191,65 @@ async function exerciseHandoff({ resumeLegacy }: { resumeLegacy: boolean }) {
       assert.equal(stopped.state, "blocked");
       assert.match(stopped.reason, /finished without review-ready evidence/);
       assert.equal(readFileSync(join(home, "count"), "utf8"), "x");
+      assert.match(assignment, /--review-plan/);
+      const jobDir = join(checkout, "..");
+      assert.equal(
+        JSON.parse(readFileSync(join(jobDir, "settings.json"), "utf8")).review_scopes[0].mode,
+        "advisory",
+      );
+      const tree = "c".repeat(40),
+        baseline_commit = "a".repeat(40);
+      const save = (file: string, value: unknown) =>
+        writeFileSync(join(jobDir, file), JSON.stringify(value));
+      save("release.json", {
+        tree,
+        sha: "b".repeat(40),
+        prUrl: "https://github.com/owner/repo/pull/12",
+        implementerRunId: "builder",
+      });
+      save("receipts.json", [
+        { required_check: "confirmed-acceptance", baseline_commit, candidate_tree: tree, status: "PASS" },
+      ]);
+      const assignments = ["correctness", "data", "style"].map((id, i) => ({
+        reviewerRunId: "reviewer" + i,
+        attempt: id,
+        mode: i === 2 ? "advisory" : "required",
+        scopes: [{ id, focus: id }],
+      }));
+      const reports: Record<string, string> = {};
+      for (const a of assignments.slice(0, 2)) {
+        const report = `Review-assignment: last 3 ${a.reviewerRunId} ${a.mode}\nReview-attempt: ${a.attempt}\nReview-scopes: ${a.attempt}\nReviewed-tree: ${tree}\nVERDICT: PASS`;
+        reports[a.attempt] = report;
+        writeFileSync(join(home, a.reviewerRunId + ".report"), report);
+      }
+      save("review.txt", reports);
+      assert.equal((await d.advance(job)).state, "blocked");
+      save("review-plan.json", {
+        tree,
+        baseline_commit,
+        round: 3,
+        checkpoint: "last",
+        implementerRunId: "builder",
+        assignments,
+      });
+      assert.equal((await d.advance(job)).state, "blocked", "no reviewer verification");
+      // A sibling replacement can select a fallback after the first reviewer passed.
+      const verify = (agentId:string, route:typeof primary, result:string) =>
+        appendEvents(pin, routes, "verify", [{role:"review", kind:"verified", agentId, result, route}]);
+      verify("reviewer0", primary, "match");
+      appendEvents(pin, routes, "pick", [{role:"review",kind:"selected",candidate:1,route:backup}]);
+      assert.equal((await d.advance(job)).state, "blocked", "missing replacement verification");
+      verify("reviewer1", backup, "match");
+      assert.equal((await d.advance(job)).state, "review-ready", "retain completed sibling on primary");
+      writeFileSync(join(home, "reviewer1.report"), reports.data!.replace("PASS", "NEEDS_CHANGES"));
+      assert.equal((await d.advance(job)).state, "blocked");
+      writeFileSync(join(home, "reviewer1.report"), reports.data!);
+      verify("reviewer0", backup, "mismatch");
+      assert.equal((await d.advance(job)).state, "blocked", "a mismatched verification never passes");
+      verify("reviewer0", primary, "match");
+      assert.equal((await d.advance(job)).state, "blocked", "a new verification cannot erase route drift");
+      save("review.txt", { correctness: reports.correctness });
+      assert.equal((await d.advance(job)).state, "blocked");
       return;
     }
     const legacyDir = join(dir, "state", "owner", "repo", "9");

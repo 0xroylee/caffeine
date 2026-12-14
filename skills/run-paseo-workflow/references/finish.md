@@ -8,7 +8,7 @@ For every unit opening an `osu-xyz/interface` PR through the helper, after indep
 
 Accept a direct unit from its recorded diff or artifact and current checks. For a delegated unit, match the worker's report and evidence to the current attempt. Record the candidate identity and any required verdict before archiving owned, idle workers (`PASEO archive <id>`). Stop only agents or servers this run started; keep workers when asked; preserve reports and screenshots. Do not delete workspaces, unrelated agents or the daemon. Leave each unit's worktree clean, with its commits pushed or saved in the run record, so that a later unit can [reuse it](kickoff.md#reuse-worktrees).
 
-Publication follows the authorization recorded at kickoff. Commit messages and PR bodies are English; the PR body states the review outcome as it is (`PASS`, or the exhaustion action's wording with the open findings), the checks run and by whom, what nobody verified, merge order for stacked branches, and any manual checks owed after landing. Never present a draft published under exhaustion action A as reviewed-and-passed.
+Publication follows the authorization recorded at kickoff. Commit messages and PR bodies are English; the PR body states the verified review outcome, the checks run and by whom, what nobody verified, merge order for stacked branches, and any manual checks owed after landing. Drafts require the same integrated pass and current check evidence as ready PRs.
 
 ## Mark the run's end
 
@@ -29,7 +29,7 @@ For CI failures, inspect the affected job's steps, logs, annotations and documen
 
 ### Delivery PR body
 
-The delivery PR body must include the acceptance case table: condition and action → outcome → check, with each result. It must describe supported failures and what each leaves behind. It must include a `## Accepted limits` section. Copy the verified accepted limits from the review brief. Write `None.` if no limit is accepted.
+The delivery PR body must include the acceptance case table: condition and action → outcome → check, with each result. It must describe supported failures and what each leaves behind. It must include a `## Accepted limits` section. Report the checkpoint outcomes, reviewer scopes and modes, and outstanding advisories separately from accepted limits. Copy the verified accepted limits from the review brief. Write `None.` if no limit is accepted.
 
 Each accepted limit must name the finding, who accepted it, when, and the reason. The owner or the repo maintainer accepts a limit. A P0 or P1 limit requires the repo maintainer. The coordinator does not accept limits.
 
@@ -45,7 +45,7 @@ Report usage by role and by unit from the provider session files; subscription r
 
 For an explicit comparison of workflow variants, follow [Compare runs](compare-runs.md).
 
-For each unit give the verdict, blockers or evidence gaps, review rounds used, the rule behind each correction, checks and CI, any published PR, and next decision. For failed units include the child URL, parent link, replan and any pending tracker operation. Group related units when their outcomes match.
+For each unit give the integrated verdict, each checkpoint’s rounds, required and advisory scopes, reviewer results, missing reports, deduplicated findings, blockers or evidence gaps, the rule behind each correction, checks and CI, any published PR, and next decision. For failed units include the child URL, parent link, replan and any pending tracker operation. Group related units when their outcomes match.
 
 For an implementation run, compare the original delivery window with the actual finish and elapsed time from build start. Explain a miss using the recorded stages. If delivery stopped early, report the stopping point and time instead of a completed duration.
 

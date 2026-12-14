@@ -32,6 +32,12 @@ export function observe(ctx: Context, token: string): Observation {
         message = data[i].message;
         result.observed.provider = "pi";
         result.evidence.provider = "strong";
+        // A matching historical turn cannot certify a session that changed since READY.
+        const later = data.slice(i + 1);
+        const model = later.findLast(x => x.type === "model_change");
+        const effort = later.findLast(x => x.type === "thinking_level_change");
+        if (model) claim(result, "model", `${model.provider}/${model.modelId}`, "Pi current model_change");
+        if (effort) claim(result, "effort", effort.thinkingLevel, "Pi current thinking_level_change");
         mc = data
           .slice(0, i)
           .filter((x) => x.type === "model_change")
