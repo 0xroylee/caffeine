@@ -171,6 +171,8 @@ Run the repository checks from the project you want to change.
 | `bean blueprint preview --repo .` | Inspect the [executable workflow](docs/executable-blueprints.md) and check its configuration before starting a worker |
 | `bean workflow paseo` | Initialize, inspect or advance a managed Paseo workflow using verified evidence |
 | `bean delivery` | Start, inspect, resume or correct a [local Herdr delivery](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr) |
+| `bean board --view performance` | Compare delivery and coding trial outcomes by model. [Metrics and opt-in adaptive routing](docs/model-performance.md) |
+| `bean performance import FILE` / `bean performance report` | Import a matched trial or read the saved results without changing model defaults |
 | `bean board` | Terminal view of the workflow, active workers, and local jobs |
 | `bean board --run <run-directory> --snapshot` | Plain text progress, blockers, and decisions for one run |
 | `bean runtime check --repo .` | Whether the committed runtime supports managed delivery. This reads settings without contacting a daemon. |

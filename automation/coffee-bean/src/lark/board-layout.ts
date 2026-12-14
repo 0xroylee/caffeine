@@ -7,6 +7,7 @@ import stringWidth from "string-width";
 import { intakeSkillDir } from "../intake-task/resources.ts";
 import { defaultBlueprint, type Blueprint } from "./board-blueprint.ts";
 import { stage, type BoardView } from "./board-view.ts";
+import { recommend, summarize } from "../performance/report.ts";
 
 export const pages = [
   "Blueprint",
@@ -15,6 +16,7 @@ export const pages = [
   "Workers",
   "Skills",
   "Checkpoints",
+  "Performance",
 ] as const;
 export type Page = (typeof pages)[number];
 export const clean = (s: string) =>
@@ -216,6 +218,32 @@ function body(
     ...note("Blueprint " + flow.blueprint.digest.slice(0,12) + " · " + flow.history.length + " transitions" +
       (flow.tree ? " · Tree " + flow.tree.slice(0,12) : "")),
   ] : [];
+  if (page === "Performance") {
+    const data = view.performance;
+    if (!data) return note("Performance records not loaded. Refresh to view them.");
+    const lines = [...note("Filters: " + data.filters)];
+    if (data.notice) lines.push(...note(data.notice));
+    if (!data.samples.length) return [...lines, ...note("No performance samples match these filters.")];
+    const groups = summarize(data.samples);
+    const format = (m: { mean: number; count: number } | undefined, suffix = "") =>
+      m ? `${Number(m.mean.toFixed(1))}${suffix} (${m.count})` : "—";
+    for (const group of groups) {
+      lines.push(line(""), ...note(`${group.source}${group.suite ? " · suite " + group.suite : ""} · ${group.runtime} · ${group.role} · ${group.category} · ${group.complexity} · ${group.provider}${group.effort ? " · " + group.effort : ""}`));
+      const values = [group.model, String(group.count), format(group.firstPass && { mean: group.firstPass.mean * 100, count: group.firstPass.count }, "%"), format(group.defects), format(group.retries), format(group.freshTokens), format(group.durationMs && { mean: group.durationMs.mean / 1000, count: group.durationMs.count }, "s")];
+      if (width < 75) {
+        lines.push(...note(`Model ${values[0]} · Count ${values[1]} · First pass ${values[2]} · Defects ${values[3]} · Retries ${values[4]} · Fresh ${values[5]} · Time ${values[6]}`));
+      } else {
+        lines.push(...table(width, ["MODEL", "COUNT", "FIRST PASS", "DEFECTS", "RETRIES", "FRESH", "TIME"], [0, 5, 13, 10, 10, 12, 10], [row(...values)], true));
+      }
+      const more = [group.score && "Score "+format(group.score), group.cacheRead && "Cache reads "+format(group.cacheRead), group.interruptions && "Interruptions "+format(group.interruptions), group.regressions && "Regressions "+format(group.regressions)].filter(Boolean);
+      if(more.length)lines.push(...note(more.join(" · ")));
+    }
+    lines.push(line(""), line("Recommendations", "title"));
+    const suggestions = recommend(data.recommendationSamples ?? data.samples);
+    lines.push(...(suggestions.length ? suggestions.flatMap(note) : note("No recommendation: insufficient complete matched evidence or no qualifying efficiency advantage.")));
+    lines.push(...note("Averages include only reported values. Parentheses show sample counts. Recommendations include all dates and statuses for visible trial suites. Trial and delivery samples are separate."));
+    return lines;
+  }
   if (page === "Checkpoints") {
     if (flow && !view.progress)
       return [...workflowHeader, ...flow.checkpoints.map((id,index) =>
@@ -498,7 +526,7 @@ export function snapshot(
   selectedPage?: Page,
 ) {
   const t = view.selected;
-  const out = ["Coffee Bean  /  " + (view.localRun ? "Local run" : "Lark delivery")];
+  const out = ["Coffee Bean  /  " + (selectedPage==="Performance" ? "Performance" : view.localRun ? "Local run" : "Lark delivery")];
   if (t)
     out.push("Thread  " + t.root + (t.title ? "   " + t.title : ""), "Saved state  " + stage(t));
   for (const [key, value] of [
@@ -587,10 +615,10 @@ export function boardFrame(
   while (visible.length < available) visible.push(line(""));
   const keys =
     width < 40
-      ? "1–6 view  ↔  ↕  q quit"
+      ? "1–7 view  ↔  ↕  q quit"
       : width < 55
-        ? "1–6 views · ↔ thread · ↕ scroll · q quit"
-        : "1–6 views    ← → thread    ↑ ↓ browse    r refresh    q quit";
+        ? "1–7 views · ↔ thread · ↕ scroll · q quit"
+        : "1–7 views    ← → thread    ↑ ↓ browse    r refresh    q quit";
   const status =
     rows.length > available && width >= 75 ? "    " + (offset + 1) + "/" + rows.length : "";
   const lines = [...top, ...visible, line(error || keys + status, error ? "blocked" : "dim")].slice(

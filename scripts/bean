@@ -46,6 +46,10 @@ case ${1:-} in
         fi
         exec node "$repo/automation/coffee-bean/workers/$command_name.mjs" "$@"
         ;;
+    performance)
+        shift
+        exec node "$repo/automation/coffee-bean/performance/cli.mjs" "$@"
+        ;;
     score)
         shift
         if ! command -v node >/dev/null 2>&1; then
@@ -74,6 +78,7 @@ case ${1:-} in
         echo "       bean delivery start|resume|status|correct (see bean delivery --help)"
         echo "       bean job [command] (see bean job --help)"
         echo "       bean bench check|init|harvest [--repo DIR] (harvest: --pr N [options])"
+        echo "       bean performance import FILE | report [--suite NAME] [--json]"
         echo "       bean score --pr N [--pr N ...] [options] | report [--repo DIR] [--json]"
         echo "       bean where    print the Coffee Bean checkout path"
         ;;

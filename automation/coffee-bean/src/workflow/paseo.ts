@@ -29,6 +29,7 @@ import {
   type Workflow,
 } from "./engine.ts";
 import { parseWorkflowPolicy, type WorkflowPolicy } from "./policy.ts";
+import { recordDelivery } from "../performance/collect.ts";
 
 export const managedMarker = "paseo-workflow.json";
 type Settings = {
@@ -38,12 +39,14 @@ type Settings = {
   review_scopes?: ScopeSetting[];
   blueprint?: Workflow["blueprint"];
   workflow_policy?: WorkflowPolicy;
+  adaptive?: { complexity: string; recoveryPolicy?: { ineffectiveCorrection?: "escalate" } };
 };
 type State = {
   version: 1;
   settings: Settings;
   flow: Workflow;
   decisions: Decision[];
+  startedAt?: number;
   tree?: string;
 };
 export type Decision = {
@@ -55,6 +58,13 @@ export type Decision = {
   receipts?: unknown;
   reviewPlan?: unknown;
   review?: string;
+  measurement?: {
+    model: string;
+    provider: string;
+    durationMs?: number;
+    freshTokens?: number;
+    cacheRead?: number;
+  };
 };
 const oid = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
@@ -190,6 +200,28 @@ function apply(state: State, decision: Decision): State {
   if (decision.outcome === "missing" && state.decisions.some((d) => isDeepStrictEqual(d, decision)))
     throw new Error("This missing-evidence decision was already recorded.");
   const action = stage.action;
+  if (decision.measurement !== undefined) {
+    const m = decision.measurement;
+    const validLabel = (v: unknown) =>
+      typeof v === "string" &&
+      v.length <= 128 &&
+      /^[a-zA-Z0-9][a-zA-Z0-9_.:/+-]*$/.test(v) &&
+      !v.includes("..");
+    if (
+      !m ||
+      typeof m !== "object" ||
+      !["build", "fix"].includes(action) ||
+      !validLabel(m.model) ||
+      !validLabel(m.provider) ||
+      Object.keys(m).some(
+        (k) => !["model", "provider", "durationMs", "freshTokens", "cacheRead"].includes(k),
+      ) ||
+      [m.durationMs, m.freshTokens, m.cacheRead].some(
+        (v) => v !== undefined && (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0),
+      )
+    )
+      throw new Error("Invalid measured build metadata.");
+  }
   if (["build", "fix", "checks", "qa", "review", "deliver"].includes(action) && !oid(decision.tree))
     throw new Error("A full candidate tree is required.");
   if (["checks", "qa", "review", "deliver"].includes(action) && decision.tree !== state.tree)
@@ -270,6 +302,7 @@ function apply(state: State, decision: Decision): State {
     ...state,
     flow: next,
     decisions: [...state.decisions, jsonCopy(decision)],
+    ...(state.startedAt !== undefined ? { startedAt: state.startedAt } : {}),
     ...(action === "build" || action === "fix" ? { tree: decision.tree! } : {}),
   };
 }
@@ -290,6 +323,7 @@ function load(run: string, settings: Settings): State {
     settings: jsonCopy(settings),
     flow: create(settings, state.flow.checkpoints),
     decisions: [],
+    ...(state.startedAt !== undefined ? { startedAt: state.startedAt } : {}),
   };
   for (const decision of state.decisions) replay = apply(replay, decision);
   if (!isDeepStrictEqual(replay, state))
@@ -313,14 +347,102 @@ export function initPaseo(
       saveWorkflow(run, old.flow);
       return old.flow;
     }
-    save(run, { version: 1, settings: jsonCopy(settings), flow, decisions: [] });
+    save(run, {
+      version: 1,
+      settings: jsonCopy(settings),
+      flow,
+      decisions: [],
+      startedAt: Date.now(),
+    });
     return flow;
   });
 }
 export function advancePaseo(run: string, settings: Settings, decision: Decision) {
   return locked(run, () => {
-    const updated = apply(load(run, settings), decision);
+    const previous = load(run, settings);
+    const action = current(previous.flow).action;
+    const updated = apply(previous, decision);
     save(run, updated);
+    const history = updated.flow.history.filter(
+      (event) => event.checkpoint === decision.checkpoint,
+    );
+    const builds = history.filter((event) =>
+      ["build", "fix"].includes(updated.flow.blueprint.stages[event.stage]!.action),
+    );
+    const failures = history.filter((event) => event.outcome === "fail").length;
+    const measurements = updated.decisions
+      .filter((d) => d.checkpoint === decision.checkpoint && d.measurement)
+      .map((d) => d.measurement!);
+    const measured =
+      measurements.length === builds.length &&
+      measurements.every(
+        (m) => m.model === measurements[0]?.model && m.provider === measurements[0]?.provider,
+      )
+        ? measurements[0]
+        : undefined;
+    const totals = (items: typeof measurements, count: number) => {
+      if (!count || items.length !== count) return {};
+      const sum = (key: "freshTokens" | "cacheRead" | "durationMs") =>
+        items.every((m) => m[key] !== undefined)
+          ? items.reduce((n, m) => n + m[key]!, 0)
+          : undefined;
+      const freshTokens = sum("freshTokens"),
+        cacheRead = sum("cacheRead");
+      return {
+        ...(freshTokens === undefined ? {} : { freshTokens }),
+        ...(cacheRead === undefined ? {} : { cacheRead }),
+        ...(items === measurements && sum("durationMs") !== undefined
+          ? { durationMs: sum("durationMs")! }
+          : {}),
+      };
+    };
+    if (
+      (action === "review" && decision.outcome !== "missing") ||
+      (["checks", "qa"].includes(action) && decision.outcome === "fail")
+    )
+      recordDelivery({
+        identity: JSON.stringify([resolve(run), decision.checkpoint]),
+        revision: updated.flow.history.length,
+        complexity: settings.adaptive?.complexity ?? "unknown",
+        runtime: "paseo",
+        category: "checkpoint",
+        status: decision.outcome === "pass" ? "passed" : "failed",
+        retries: Math.max(0, builds.length - 1),
+        defects: failures,
+        ...totals(measurements, builds.length),
+        ...(measured ? { model: measured.model, provider: measured.provider } : {}),
+      });
+    if (decision.outcome === "fail" || updated.flow.stage === "end") {
+      const allBuilds = updated.flow.history.filter((event) =>
+        ["build", "fix"].includes(updated.flow.blueprint.stages[event.stage]!.action),
+      );
+      const allMeasurements = updated.decisions
+        .filter((d) => d.measurement)
+        .map((d) => d.measurement!);
+      const runModel =
+        allMeasurements.length === allBuilds.length &&
+        allMeasurements.every(
+          (m) =>
+            m.model === allMeasurements[0]?.model && m.provider === allMeasurements[0]?.provider,
+        )
+          ? allMeasurements[0]
+          : undefined;
+      recordDelivery({
+        identity: resolve(run),
+        revision: updated.flow.history.length,
+        complexity: settings.adaptive?.complexity ?? "unknown",
+        runtime: "paseo",
+        category: "run",
+        status: decision.outcome === "fail" ? "failed" : "passed",
+        retries: allBuilds.filter((event) => updated.flow.blueprint.stages[event.stage]!.action === "fix").length,
+        defects: updated.flow.history.filter((event) => event.outcome === "fail").length,
+        ...(updated.startedAt !== undefined
+          ? { durationMs: Math.max(0, Date.now() - updated.startedAt) }
+          : {}),
+        ...totals(allMeasurements, allBuilds.length),
+        ...(runModel ? { model: runModel.model, provider: runModel.provider } : {}),
+      });
+    }
     return updated.flow;
   });
 }
@@ -335,6 +457,18 @@ export function showPaseo(run: string, settings: Settings) {
       maxReviewers: settings.workflow_policy?.review?.maxReviewers,
       parallel: settings.workflow_policy?.review?.parallel ?? true,
       recovery: recovery(state.flow),
+      ...(state.flow.stage !== "end" && current(state.flow).action === "fix" && settings.adaptive
+        ? {
+            nextAction:
+              recovery(state.flow).remaining === 0
+                ? "stop"
+                : recovery(state.flow).investigate
+                  ? settings.adaptive.recoveryPolicy?.ineffectiveCorrection === "escalate"
+                    ? "replan-and-escalate"
+                    : "replan"
+                  : "same-worker",
+          }
+        : {}),
       checks: state.flow.stage === "end" ? [] : stageChecks(state.flow),
     };
   });

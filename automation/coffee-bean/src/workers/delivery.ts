@@ -27,6 +27,9 @@ type Settings = ReturnType<typeof resolveLocalConfig>;
 export type Delivery = Candidate &
   WorkerPlan & {
     settings: Settings;
+    performanceStartedAt?: number;
+    buildUsage?: { checkpoint: string; freshTokens?: number; cacheRead?: number }[];
+    performanceModel?: { model: string; provider: string };
     brief: string;
     checks: Checks;
     implementer?: Actor;
@@ -387,6 +390,8 @@ export async function advance(s: Delivery, worker = turn) {
     ].join("\n");
     const built = await worker(s, "implementer", s.implementer, key, prompt);
     if (!built) return;
+    (s.buildUsage ??= []).push({ checkpoint: checkpoint(s), ...built.usage });
+    if (built.verifiedModel) s.performanceModel = built.verifiedModel;
     save(s, "implementation.json", built);
     if (built.reply.trimEnd().split(/\r?\n/).at(-1) !== "STATUS: SUCCESS " + key)
       return finish(s, {

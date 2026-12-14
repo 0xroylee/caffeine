@@ -32,7 +32,16 @@ export async function turn(
   owner: Actor | undefined,
   key: string,
   prompt: string,
-) {
+): Promise<
+  | {
+      actor: Actor;
+      reply: string;
+      missingRead?: boolean;
+      usage?: { freshTokens: number; cacheRead: number };
+      verifiedModel?: { model: string; provider: string };
+    }
+  | undefined
+> {
   const managed = profile(plan, role);
   const store = openJobs(jobStatePath());
   try {
@@ -90,7 +99,11 @@ export async function turn(
     const op = store.operation(view.id, view.operation.seq);
     if (op.prompt !== prompt) throw new Refused("Unexpected delivery operation.");
     const evidence = await deliveryReply(current, op);
-    return { actor: { job: view.id, session: current.binding.session }, ...evidence };
+    return {
+      actor: { job: view.id, session: current.binding.session },
+      ...evidence,
+      verifiedModel: { model: managed.model, provider: managed.provider },
+    };
   } finally {
     store.close();
   }

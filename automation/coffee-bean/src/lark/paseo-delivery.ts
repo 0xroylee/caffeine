@@ -383,6 +383,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             JSON.stringify(required.required_checks) !== JSON.stringify(settings.required_checks) ||
             (required.config_blob !== undefined && required.config_blob !== settings.config_blob) ||
             (existsSync(markerFile) && (JSON.stringify(required.blueprint) !== JSON.stringify(settings.blueprint) ||
+              JSON.stringify(required.adaptive) !== JSON.stringify(settings.adaptive) ||
               JSON.stringify(required.workflow_policy) !== JSON.stringify(settings.workflow_policy)))
           ) {
             return { state: "blocked", reason: "Pinned project checks differ from the baseline configuration." };
@@ -647,7 +648,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
               ? "This is a managed workflow: use bean workflow paseo init --run " + parse(markerFile).run +
                 " --settings " + requiredFile + " --checkpoints FILE with a JSON array of actual checkpoint IDs after planning. " +
                 "Before each action use bean workflow paseo current --run " + parse(markerFile).run + " --settings " + requiredFile +
-                "; dispatch the displayed stage worker and follow its prompt. Honor maxReviewers and parallel. Stop before a fix when recovery.remaining is zero. Investigate and replan when recovery.investigate is true. After each action use bean workflow paseo advance with the same --run and --settings plus --decision FILE. " +
+                "; dispatch the displayed stage worker and follow its prompt. Honor maxReviewers and parallel. Stop before a fix when recovery.remaining is zero. Investigate and replan when recovery.investigate is true. Follow nextAction on corrections, preserve the pinned routes and escalate only to an already authorized alternative. Include measured model, provider, freshTokens and cacheRead under measurement on build and fix decisions when verified. After each action use bean workflow paseo advance with the same --run and --settings plus --decision FILE. " +
                 "The decision JSON contains stage, checkpoint, round, outcome and, from build onward, tree. " +
                 "For checks and qa include receipts; for review include receipts, reviewPlan and the exact review string. " +
                 "Use actual pinned-baseline check receipts and the saved checkpoint review plan and reports. " +

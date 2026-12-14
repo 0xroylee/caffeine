@@ -18,6 +18,7 @@ import { assertFrozen, baselineTree, validateChecks } from "./delivery-git.ts";
 import { jobStatePath, localProfile, Refused } from "./runtime.ts";
 import { openJobs } from "./store.ts";
 import { createWorkflow, saveWorkflow, validateWorkflow } from "../workflow/engine.ts";
+import { recordDelivery } from "../performance/collect.ts";
 
 const usage = `Usage: bean delivery start --run NEW_DIR --repo DIR --brief FILE --task FILE --checks FILE
          --implementer-pane w1:p1 --reviewer-pane w2:p1 [--reviewer-pane w3:p1]
@@ -108,6 +109,7 @@ function start(run: string, options: Record<string, string>, reviewerPanes: stri
   });
   return {
     id: randomUUID(),
+    performanceStartedAt: Date.now(),
     repo,
     baseline: base,
     inputTree: baselineTree(repo, base),
@@ -215,6 +217,77 @@ async function main() {
           recordProgress(s);
         }
         db.exec("COMMIT");
+        const previous: Delivery = JSON.parse(raw);
+        const usage = (checkpoint?: string) => {
+          const rows = s.buildUsage?.filter((x) => !checkpoint || x.checkpoint === checkpoint);
+          if (
+            !rows?.length ||
+            rows.some((x) => x.freshTokens === undefined || x.cacheRead === undefined)
+          )
+            return {};
+          return {
+            freshTokens: rows.reduce((n, x) => n + x.freshTokens!, 0),
+            cacheRead: rows.reduce((n, x) => n + x.cacheRead!, 0),
+          };
+        };
+        const added = s.workflow?.history.slice(previous.workflow?.history.length ?? 0) ?? [];
+        for (const event of added) {
+          const action = s.workflow!.blueprint.stages[event.stage]!.action;
+          if (
+            (action === "review" && event.outcome !== "missing") ||
+            ((action === "checks" || action === "qa") && event.outcome === "fail")
+          ) {
+            const history = s.workflow!.history.filter((e) => e.checkpoint === event.checkpoint);
+            const failures = history.filter((e) => e.outcome === "fail").length;
+            recordDelivery({
+              identity: s.id + ":" + event.checkpoint,
+              revision: s.workflow!.history.length,
+              ...usage(event.checkpoint),
+              effort: "off",
+              runtime: "herdr",
+              category: "checkpoint",
+              status: event.outcome === "pass" ? "passed" : "failed",
+              retries: Math.max(
+                0,
+                history.filter((e) =>
+                  ["build", "fix"].includes(s.workflow!.blueprint.stages[e.stage]!.action),
+                ).length - 1,
+              ),
+              defects: failures,
+              ...s.performanceModel,
+            });
+          }
+        }
+        if (s.result && JSON.stringify(s.result) !== JSON.stringify(previous.result)) {
+          const status =
+            s.result.verdict === "PASS"
+              ? "passed"
+              : s.result.verdict === "NEEDS_CHANGES"
+                ? "failed"
+                : "pending";
+          const history = s.workflow?.history ?? [];
+          const builds = history.filter((e) =>
+            ["build", "fix"].includes(s.workflow!.blueprint.stages[e.stage]!.action),
+          );
+          const checkpointsBuilt = new Set(builds.map((e) => e.checkpoint)).size;
+          recordDelivery({
+            identity: s.id,
+            revision: s.workflow?.history.length ?? s.round,
+            ...usage(),
+            effort: "off",
+            runtime: "herdr",
+            category: "run",
+            status,
+            retries: s.workflow
+              ? Math.max(0, builds.length - checkpointsBuilt)
+              : Math.max(0, (s.attempts ?? s.round) - 1),
+            ...(s.workflow ? { defects: history.filter((e) => e.outcome === "fail").length } : {}),
+            ...(s.performanceStartedAt
+              ? { durationMs: Math.max(0, Date.now() - s.performanceStartedAt) }
+              : {}),
+            ...s.performanceModel,
+          });
+        }
         if (s.workflow) saveWorkflow(run, s.workflow);
         if (!s.result && Date.now() < deadline) {
           if (next === raw) await delay(400);

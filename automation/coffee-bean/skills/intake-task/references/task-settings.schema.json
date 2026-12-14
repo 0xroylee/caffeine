@@ -8,6 +8,8 @@
   ],
   "properties": {
     "runtime": { "enum": ["paseo", "herdr", "orca"] },
+    "routing": {"type": "object", "additionalProperties": false, "properties": {"strategy": {"enum": ["fixed", "adaptive"]}, "planning": {"type": "object", "additionalProperties": false, "properties": {"default": {"enum": ["astra", "opus", "sonnet", "fable"]}, "exploration": {"enum": ["astra", "opus", "sonnet", "fable"]}}}, "implementation": {"type": "object", "additionalProperties": false, "properties": {"routine": {"enum": ["luna", "terra", "sonnet", "opus"]}, "complex": {"enum": ["luna", "terra", "sonnet", "opus"]}, "mechanical": {"enum": ["luna", "terra", "sonnet", "opus"]}}}, "review": {"type": "object", "additionalProperties": false, "properties": {"correctness": {"enum": ["sol", "astra", "opus", "sonnet"]}, "architecture": {"enum": ["sol", "astra", "opus", "sonnet"]}}}, "recovery": {"type": "object", "additionalProperties": false, "properties": {"firstFailure": {"enum": ["same-worker"]}, "repeatedFailure": {"enum": ["replan"]}, "ineffectiveCorrection": {"enum": ["escalate"]}}}}, "required": ["strategy"]},
+    "workload": {"type": "object", "additionalProperties": false, "properties": {"complexity": {"enum": ["mechanical", "routine", "complex"]}, "risks": {"type": "array", "uniqueItems": true, "items": {"enum": ["architecture", "data-integrity", "compatibility", "concurrency", "publication"]}}, "previousFailures": {"type": "integer", "minimum": 0, "maximum": 1000}, "budget": {"enum": ["constrained", "normal"]}, "exploration": {"type": "boolean"}}},
     "workflowPolicy": {
       "type": "object",
       "additionalProperties": false,
