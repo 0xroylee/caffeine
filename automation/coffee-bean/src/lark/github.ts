@@ -1,3 +1,4 @@
+import type { IntakeCard } from "./intake-cards.ts";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -30,7 +31,7 @@ export type Receipt = {
   messageId?: string | null;
   [key: string]: unknown;
 };
-export type Send = (root: string, event: string, text: string) => Receipt | Promise<Receipt>;
+export type Send = (root: string, event: string, text: string, card?: IntakeCard) => Receipt | Promise<Receipt>;
 export type Message = {
   id: string;
   author: { userId: string };
@@ -668,6 +669,7 @@ export function createIssueFlow(
                 "\n驗收條件：" +
                 text +
                 "\n如果正確，請在這裡 @我 回「確認，只建 Issue」。要修改就直接回覆新的驗收條件。",
+          { kind: linked ? "linked" : "github", turn: msg.id, brief: linked ? task.url + "\n" + text : text },
         ),
       );
       if (receipt.state === "sent") {

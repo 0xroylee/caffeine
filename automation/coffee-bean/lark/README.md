@@ -111,6 +111,16 @@ A clear local request can receive a brief before the repository is known. When t
 
 Each model call receives the task, this interview's earlier replies and decisions, and the selected instructions. Tools and MCP are off. Team members can reply with option numbers or their own words, then send **確認需求** to save their own brief on the Board. Only the configured GitHub requester can file an issue from their own thread. If the model is unavailable, reply **重試** in the thread after service returns.
 
+### Enable interactive intake cards
+
+Enable the interview first. In the Lark Developer Console for the **same app ID**, open Events & callbacks → Callback subscription, choose the existing long connection and add `card.action.trigger`. Keep the message subscriptions. Publish the app version and wait for approval. A connected listener alone cannot verify the callback subscription.
+
+Set `COFFEE_LARK_INTAKE_CARDS=1` in the listener environment and restart it. Card mode asks one decision per turn even when `maxQuestions` is higher. The original requester can tap an option or @mention the bot with a letter or their own answer in the thread. Intent questions are neutral. Reversible design preferences can offer **交給你決定**. A missing fact gets a direct question. **我要修改** requests a new message. **確認需求** saves the summary only. The configured requester must still type **確認，只建 Issue** to file or **開始實作** to launch delivery.
+
+Verify with one marked test request. Tap a choice, check the selection appears and the next reply stays in the same thread, then @mention the bot to change a detail. An old card or another group member must not advance the interview. Do not issue a filing command during this check.
+
+If clicks do not arrive, set the flag back to `0`, restart the listener and continue with text in the same thread. With cards enabled, SQLite resumes pending clicks after a restart. The listener falls back to text once on an explicit Lark rejection. For a missing receipt, inspect the thread and reconcile the existing delivery before retrying. Keep the original group state directory.
+
 ### Measure a live intake pilot
 
 Set `COFFEE_LARK_INTAKE_PILOT=1` in the listener environment before starting it. Once the listener is connected, start the cohort from the Coffee Bean package directory. Use the same group settings as the listener.

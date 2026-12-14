@@ -1,3 +1,4 @@
+import { optionLine, type Question } from "./intake-cards.ts";
 import { pilotAttempts, type StartAttempt } from "./intake-pilot.ts";
 import type { createAttachments } from "./attachments.ts";
 import type { DatabaseSync } from "node:sqlite";
@@ -7,7 +8,6 @@ import { isIssueConfirmation } from "./github.ts";
 import type { Message, Send, createIssueFlow } from "./github.ts";
 
 const retry = "暫時無法整理需求。你的補充已保留。請在這個討論串 @我 回「重試」，或直接補充細節。";
-type Question = { question: string; options: string[] };
 type Decision = { questions?: Question[]; brief?: string; runLength?: string; reply?: string };
 type Turn = {
   id: string;
@@ -34,10 +34,10 @@ const failure = (cause: unknown) => new FlowError({ message: (cause as Error).me
 
 function questionsText(questions: Question[]) {
   return [
-    ...questions.map(({ question, options }, i) =>
+    ...questions.map((q, i) =>
       [
-        i + 1 + ". " + question,
-        ...options.map((option, j) => String.fromCharCode(65 + j) + ". " + option),
+        i + 1 + ". " + q.question,
+        ...q.options.map((_, j) => optionLine(q, j)),
       ].join("\n"),
     ),
     "請在本討論串 @我 回覆題號和選項，或用自己的話回答。",
@@ -150,7 +150,11 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
       // A plain reply answers a message that is not a request; it leaves no summary to confirm.
       if (decision.reply) return yield* operation(() => send(root, event, decision!.reply!));
       if (decision.questions)
-        return yield* operation(() => send(root, event, questionsText(decision!.questions!)));
+        return yield* operation(() => {
+          const questions = decision!.questions!;
+          return send(root, event, questionsText(questions), questions.length === 1
+            ? { kind: "question", turn: id, question: questions[0]! } : undefined);
+        });
       if (kind === "github") {
         const brief = decision.runLength
           ? decision.brief + "\n\nRun length: " + decision.runLength
@@ -166,6 +170,7 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
             decision!.brief,
             "請在這個討論串 @我 回「確認需求」把摘要記在 Board，或回覆要修改的地方。此需求僅在 Board 收件。",
           ].join("\n"),
+          { kind: "board", turn: id, brief: decision!.brief! },
         ),
       );
       if (receipt.state === "sent") {

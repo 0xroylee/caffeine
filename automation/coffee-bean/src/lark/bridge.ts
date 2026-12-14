@@ -1,3 +1,4 @@
+import { createCards, type Click, type IntakeCard } from "./intake-cards.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -33,6 +34,7 @@ type BridgeOptions = {
   tracker?: Tracker | undefined;
   githubRequester?: string | undefined;
   grill?: Grill | undefined;
+  cards?: boolean;
   download?: Parameters<typeof createAttachments>[0]["download"] | undefined;
   deliveryStateDir?: string | undefined;
   deliveryBase?: string | undefined;
@@ -80,6 +82,7 @@ export function openBridge({
   tracker,
   githubRequester,
   grill,
+  cards: enableCards,
   download,
   deliveryStateDir,
   deliveryBase,
@@ -120,14 +123,40 @@ export function openBridge({
     }
     const backend = local({ dir: join(dir, "board") });
     const team = board({ backend });
+    const cards = enableCards && grill ? createCards(db, chatId!, now) : undefined;
     const adapter = createLarkAdapter({
       appId: appId!,
       appSecret: appSecret!,
       domain: "lark",
       userName: "CoffeeBean",
-      channelFactory: (opts) => (channelFactory ?? createLarkChannel)({
-        ...opts, policy: { ...opts.policy, requireMention: false, groupAllowlist: [chatId!] },
-      }),
+      channelFactory: (opts) => {
+        const channel = (channelFactory ?? createLarkChannel)({
+          ...opts, policy: { ...opts.policy, requireMention: false, groupAllowlist: [chatId!] },
+        });
+        if (cards) {
+          // The adapter normally fetches the parent over HTTP before dispatching
+          // actions. Bind the native handler before the socket connects instead:
+          // our receipt already identifies the root and we can respond immediately.
+          const connect = channel.connect.bind(channel);
+          channel.connect = async () => {
+            channel.on("cardAction", evt => {
+              // Keep a contended database from exhausting Lark's three-second deadline.
+              db.exec("PRAGMA busy_timeout=200");
+              try {
+                return cards.accept(evt, scheduleClick);
+              } catch {
+                console.error("Could not record Lark card action:", evt.messageId);
+                return { toast: { type: "error", content: "暫時無法處理，請在討論串 @我 回答。" } };
+              } finally {
+                db.exec("PRAGMA busy_timeout=5000");
+              }
+            });
+            for (const click of cards.pending()) scheduleClick(click);
+            await connect();
+          };
+        }
+        return channel;
+      },
     });
     const chat = new Chat({
       userName: "CoffeeBean",
@@ -270,12 +299,46 @@ export function openBridge({
       }
       const root = source.rootId;
       // Keep a reply behind its root or preceding revision, including their Lark receipts.
+      return enqueue(root, () => saveMessage(root, msg));
+    }
+    function enqueue(root: string, run: () => Promise<void>) {
       const previous = pending.get(root) ?? Promise.resolve();
-      const next = previous.catch(() => {}).then(() => saveMessage(root, msg));
+      const next = previous.catch(() => {}).then(run);
       pending.set(root, next);
       return next.finally(() => {
         if (pending.get(root) === next) pending.delete(root);
       });
+    }
+    function scheduleClick(click: Click) {
+      void enqueue(click.root, async () => {
+        const { root, id, requester, receipt, stamp, card, answer } = click;
+        if (!cards!.canResume(click)) {
+          cards!.finish(click);
+          return;
+        }
+        const msg: Incoming = {
+          id, text: answer, author: { userId: requester, isMe: false },
+          raw: { chatType: "group", rawContentType: "text", createTime: stamp, replyToMessageId: receipt },
+        };
+        await team.reply(lookup(root)!, {
+          id: digest("message",appId,chatId,id), text: answer, noSync: true,
+        });
+        if (click.edit) {
+          issues.invalidateSummary(root);
+          db.prepare("UPDATE grill_turns SET receipt=NULL,sent_at=NULL WHERE root=? AND id=?").run(root,card.turn);
+          await status(root, "edit-" + id, "請在這個討論串 @我，告訴我想修改的地方。");
+        } else if (card.kind === "github") {
+          // Save the brief on the Board only. Never turn a click into an issue command.
+          db.prepare("INSERT OR IGNORE INTO grill_board_confirmations(root,event,turn_id) VALUES(?,?,?)")
+            .run(root,id,card.turn);
+          await status(root,"saved-" + id,"已儲存需求摘要。若要建立 GitHub Issue，請 @我 回「確認，只建 Issue」。");
+        } else if (card.kind === "linked") {
+          await handleExistingReply(root,msg,answer);
+        } else {
+          await intake.answer(root,msg);
+        }
+        cards!.finish(click);
+      }).catch(() => console.error("Lark card processing failed, pending recovery:",click.id));
     }
     const commandReply = (root: string, msg: Incoming, text: string) =>
       deliver(root, digest("command", appId, chatId, root, msg.id), text, false, true);
@@ -536,11 +599,11 @@ export function openBridge({
           : "已收到，已把補充加進原本的需求。";
       return deliver(root, digest("received", appId, chatId, root, boardMessageId), text, false);
     }
-    async function status(root: string, event: string, text: string) {
+    async function status(root: string, event: string, text: string, card?: IntakeCard) {
       if (!lookup(root) || !event?.trim() || !text?.trim()) {
         throw new Error("Supply a known root, event key and status text.");
       }
-      return deliver(root, digest("status", appId, chatId, root, event), text, true);
+      return deliver(root, digest("status", appId, chatId, root, event), text, true, false, card);
     }
     // Tokens are fetched before claiming the external write. An auth failure is safe to retry.
     async function deliver(
@@ -549,6 +612,7 @@ export function openBridge({
       text: string,
       recordOnBoard: boolean,
       freezeText = false,
+      card?: IntakeCard,
     ) {
       if (root) outbound.set(root, (outbound.get(root) ?? 0) + 1);
       const program = Effect.gen(function* () {
@@ -593,9 +657,10 @@ export function openBridge({
             catch: (error) => error,
           });
         }
+        const interactive = root && card && cards ? cards.prepare(id,root,card) : undefined;
         if (!db.prepare("UPDATE deliveries SET claimed=1 WHERE id=? AND claimed=0").run(id).changes)
           return result(read());
-        yield* larkRequest(
+        const post = (payload?: object) => larkRequest(
           request,
           "https://open.larksuite.com/open-apis/im/v1/messages" +
             (root ? "/" + encodeURIComponent(root) + "/reply" : "?receive_id_type=chat_id"),
@@ -606,8 +671,8 @@ export function openBridge({
               Authorization: "Bearer " + data.tenant_access_token,
             },
             body: JSON.stringify({
-              msg_type: "text",
-              content: JSON.stringify({ text: existing.body ?? text }),
+              msg_type: payload ? "interactive" : "text",
+              content: JSON.stringify(payload ?? { text: existing.body ?? text }),
               ...(root ? { reply_in_thread: true } : { receive_id: chatId }),
             }),
           },
@@ -629,6 +694,18 @@ export function openBridge({
               catch: (error) => error,
             }),
           ),
+        );
+        const send = Effect.gen(function* () {
+          let delivered = yield* post(interactive);
+          if (interactive && delivered.response.status < 500 &&
+              Number.isInteger(delivered.ack?.code) && delivered.ack.code > 0) {
+            console.warn("Lark rejected card, using text:", delivered.ack.code);
+            cards!.fallback(id);
+            delivered = yield* post();
+          }
+          return delivered;
+        });
+        yield* send.pipe(
           Effect.flatMap((delivered) =>
             Effect.sync(() => {
               if (
