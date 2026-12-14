@@ -1,6 +1,6 @@
-# Bean 3D prompt pack
+# Legacy Bean 3D prompt pack
 
-The SVG kit sets what Bean looks like. This pack turns it into soft 3D plush renders in the style of the reference, using an image model (Midjourney v7, GPT Image, Ideogram, Flux or similar). Every prompt starts from the same style lock so renders match each other and the vector kit.
+The original plush SVG kit sets what Bean looks like. This pack turns it into soft 3D plush renders in the style of the reference, using an image model (Midjourney v7, GPT Image, Ideogram, Flux or similar). Every prompt starts from the same style lock so renders match each other and the vector kit.
 
 ## Before you start
 
@@ -43,7 +43,7 @@ Midjourney parameters: `--ar 1:1 --style raw --stylize 150 --v 7`, plus your ref
 
 ## Expressions
 
-Use a head-and-shoulders crop, `--ar 1:1`. Each maps to a product state, listed in the [brand kit](index.html#expressions).
+Use a head-and-shoulders crop, `--ar 1:1`. The table pairs each expression with its product state.
 
 | Name | State | Prompt after the style lock |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ Use a head-and-shoulders crop, `--ar 1:1`. Each maps to a product state, listed 
 
 ## Poses
 
-Full body, `--ar 4:5`. Each pose stands for a Coffee Bean capability.
+Full body, `--ar 4:5`. Each pose stands for a Coffee Bean Factory capability.
 
 | Name | Prompt after the style lock |
 | --- | --- |
@@ -87,4 +87,4 @@ Reject a render if any of these fail.
 - Bean wears only the headphones: no clothing, other accessories or text.
 - The lighting is soft and the fur is matte.
 
-Save accepted renders as `brand/renders/<shot>.png` at 2048px or larger and add a row to the files table in [the kit](index.html#files).
+Save accepted renders as `brand/renders/<shot>.png` at 2048px or larger and link them under [legacy artwork](README.md#legacy-artwork).
