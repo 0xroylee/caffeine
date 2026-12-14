@@ -90,7 +90,7 @@ export function recovery(flow: Workflow) {
   const max = flow.policy?.recovery?.maxAttempts;
   const investigate =
     reviews.length >= (flow.policy?.recovery?.reviewRoundsBeforeInvestigation ?? 3) ||
-    (failures.length >= 2 && failures.at(-1)!.stage === failures.at(-2)!.stage);
+    failures.length >= 2;
   return {
     failures: failures.length,
     remaining: max === undefined ? null : Math.max(0, max - failures.length),

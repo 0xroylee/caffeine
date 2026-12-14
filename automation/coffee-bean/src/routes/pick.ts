@@ -5,14 +5,15 @@ import type { Candidate, Effort, ResolvedRoute, RoleId, Route } from "./resolve.
 import { supportsEffort, thinkingOptions } from "./catalog.ts";
 import type { Paseo } from "./catalog.ts";
 
-type Event = { role: RoleId; kind: string; agentId?: string; candidate?: number; route?: Route | undefined; reason?: string | undefined; result?: unknown; approval?: string | undefined };
-type PickRequest = { role?: RoleId; all?: true; failed?: true; failedKind?: string; failedAttempt?: string; reason?: string; approve?: number; approval?: string; decline?: true };
+type Event = { recoveryToken?: string; role: RoleId; kind: string; agentId?: string; candidate?: number; route?: Route | undefined; reason?: string | undefined; result?: unknown; approval?: string | undefined };
+type PickRequest = { escalation?: true; role?: RoleId; all?: true; failed?: true; failedKind?: string; failedAttempt?: string; reason?: string; approve?: number; approval?: string; decline?: true };
 type PickOptions = { role?: RoleId | undefined; all?: boolean | undefined; failed?: boolean | undefined; failedKind?: string | undefined; failedAttempt?: string | undefined; reason?: string | undefined; approve?: number | undefined; approval?: string | undefined; decline?: boolean | undefined; attempt?: string | undefined };
 type JournalLine = { seq: number; at: string; op: "pick" | "verify"; attempt?: string; request?: PickRequest; output?: PickResult; events: Event[] };
-const requestFields = ["role", "all", "failed", "failedKind", "failedAttempt", "reason", "approve", "approval", "decline"] as const;
+const requestFields = ["role", "all", "failed", "failedKind", "failedAttempt", "reason", "approve", "approval", "decline", "escalation"] as const;
 function validRequest(value: unknown): value is PickRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
+  if (v.escalation !== undefined) return v.escalation === true && Object.keys(v).every(key => ["escalation", "role", "reason"].includes(key)) && (v.role === "build" || v.role === "build-mechanical") && typeof v.reason === "string" && !!v.reason.trim();
   if (Object.keys(v).some((key) => !requestFields.includes(key as typeof requestFields[number]))) return false;
   if ((v.all === true) === (typeof v.role === "string" && workerRoles.includes(v.role as RoleId))) return false;
   if (v.all !== undefined && v.all !== true || v.role !== undefined && (typeof v.role !== "string" || !workerRoles.includes(v.role as RoleId))) return false;
@@ -33,7 +34,7 @@ function sameRequest(a: PickRequest, b: PickRequest): boolean {
 export type PickResult = { status: "selected" | "needs-approval" | "blocked"; roles: Record<string, { status: string; candidate?: number; route?: Route; reason?: string }> };
 const order: Effort[] = ["none", "low", "medium", "high", "xhigh", "max"];
 const pathFor = (pin: string) => join(dirname(pin), "route-events.jsonl");
-const kinds = ["selected", "skipped", "downgrade", "needs-approval", "approved", "declined", "failed", "blocked", "verified", "approval-lapsed"];
+const kinds = ["selected", "skipped", "downgrade", "needs-approval", "approved", "declined", "failed", "blocked", "verified", "approval-lapsed", "ineffective"];
 function readJournal(pin: string, routes: Record<RoleId, ResolvedRoute>): JournalLine[] {
   const path = pathFor(pin);
   if (!existsSync(path)) return [];
@@ -73,7 +74,7 @@ function readJournal(pin: string, routes: Record<RoleId, ResolvedRoute>): Journa
         if (event.agentId !== undefined && (event.kind !== "verified" || typeof event.agentId !== "string" || !event.agentId.trim())) throw new Error();
         if (event.kind === "verified" && !["match", "mismatch", "unavailable"].includes(event.result as string)) throw new Error();
         if (event.kind === "approved" && (typeof event.approval !== "string" || !event.approval.trim())) throw new Error();
-        if (["skipped", "downgrade", "failed", "blocked", "approval-lapsed"].includes(event.kind) && (typeof event.reason !== "string" || !event.reason.trim())) throw new Error();
+        if (["skipped", "downgrade", "failed", "blocked", "approval-lapsed", "ineffective"].includes(event.kind) && (typeof event.reason !== "string" || !event.reason.trim())) throw new Error();
       }
       if (row.op === "verify" && row.events.length !== 1) throw new Error();
       return row;
@@ -156,14 +157,7 @@ function evaluate(route: Route, downgrade: boolean, paseo: Paseo): { route?: Rou
   const lower = order.slice(0, order.indexOf(route.effort)).reverse().find((effort) => supportsEffort(effort, thinking));
   return downgrade && lower ? { route: { ...route, effort: lower } } : { reason: "effort-unsupported" };
 }
-export class CatalogFailure extends Error {}
-export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: PickOptions, paseo: Paseo): PickResult {
-  const ids = opts.all ? workerRoles : opts.role && workerRoles.includes(opts.role) ? [opts.role] : [];
-  if (!ids.length || (opts.all && opts.role) || (opts.all && (opts.failed || opts.approve !== undefined || opts.decline)) || (opts.failed && (opts.approve !== undefined || opts.decline)) || (opts.approve !== undefined && opts.decline) || (opts.failed && (!opts.reason?.trim() || !["unavailable", "provider-error"].includes(opts.failedKind ?? ""))) || (!opts.failed && (opts.failedKind !== undefined || opts.reason !== undefined)) || (opts.approve !== undefined && (!Number.isInteger(opts.approve) || opts.approve < 0 || !opts.approval?.trim())) || (opts.approve === undefined && opts.approval !== undefined) || (opts.attempt !== undefined && !opts.attempt.trim())) throw new Error("Invalid pick options.");
-  const request = normalizeRequest(opts);
-  if (opts.failedAttempt !== undefined && (!opts.failed || !validRequest(request))) throw new Error("Invalid failed reviewer attempt.");
-  const journal = readJournal(pin, routes);
-  const events = journal.flatMap((row) => row.events);
+function checkMismatch(ids: readonly RoleId[], routes: Record<RoleId, ResolvedRoute>, events: Event[]): void {
   // A mismatch must win over retries too, so a stopped run cannot resume by replaying an attempt.
   for (const role of ids) {
     const item = routes[role]; if (!item?.route) throw new Error(`Missing route ${role}.`);
@@ -176,6 +170,16 @@ export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: P
     const mismatch = events.slice(selectionIndex + 1).some((e) => e.role === role && e.kind === "verified" && e.result === "mismatch" && sameRoute(e.route, checkedRoute));
     if (mismatch) throw new Error("route mismatch recorded; stop and report");
   }
+}
+export class CatalogFailure extends Error {}
+export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: PickOptions, paseo: Paseo): PickResult {
+  const ids = opts.all ? workerRoles : opts.role && workerRoles.includes(opts.role) ? [opts.role] : [];
+  if (!ids.length || (opts.all && opts.role) || (opts.all && (opts.failed || opts.approve !== undefined || opts.decline)) || (opts.failed && (opts.approve !== undefined || opts.decline)) || (opts.approve !== undefined && opts.decline) || (opts.failed && (!opts.reason?.trim() || !["unavailable", "provider-error"].includes(opts.failedKind ?? ""))) || (!opts.failed && (opts.failedKind !== undefined || opts.reason !== undefined)) || (opts.approve !== undefined && (!Number.isInteger(opts.approve) || opts.approve < 0 || !opts.approval?.trim())) || (opts.approve === undefined && opts.approval !== undefined) || (opts.attempt !== undefined && !opts.attempt.trim())) throw new Error("Invalid pick options.");
+  const request = normalizeRequest(opts);
+  if (opts.failedAttempt !== undefined && (!opts.failed || !validRequest(request))) throw new Error("Invalid failed reviewer attempt.");
+  const journal = readJournal(pin, routes);
+  const events = journal.flatMap((row) => row.events);
+  checkMismatch(ids, routes, events);
   const replay = opts.attempt && [...journal].reverse().find((row) => row.attempt === opts.attempt);
   if (replay) {
     if (!sameRequest(replay.request!, request)) throw new Error(`attempt ${opts.attempt} was already used for a different request`);
@@ -233,7 +237,9 @@ export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: P
         pending.push({ role, kind: "skipped", candidate: index, route: candidate.route, reason: evaluated.reason }); continue;
       }
       const route = evaluated.route;
-      if (candidates[0]!.billing !== candidate.billing && opts.approve !== index) {
+      const lastQuality = [...events].reverse().find(e => e.role === role && ["ineffective", "selected", "approved"].includes(e.kind));
+      const providerApproval = lastQuality?.kind === "ineffective" && !!lastQuality.route && (lastQuality.route.provider !== route.provider || billingFor(lastQuality.route) !== candidate.billing);
+      if ((candidates[0]!.billing !== candidate.billing || providerApproval) && opts.approve !== index) {
         pending.push({ role, kind: "needs-approval", candidate: index, route });
         outcome = { status: "needs-approval", candidate: index, route }; break;
       }
@@ -241,6 +247,15 @@ export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: P
       if (opts.approve === index) pending.push({ role, kind: "approved", candidate: index, route, approval: opts.approval });
       pending.push({ role, kind: "selected", candidate: index, route });
       outcome = { status: "selected", candidate: index, route }; break;
+    }
+    if (!outcome && (opts.decline || state.status === "approval-lapsed")) {
+      // A declined or lapsed quality switch leaves a usable worker route. An unavailable
+      // provider, by contrast, must never be silently selected again.
+      const prior = events.findLast(e => e.role === role && ["ineffective", "failed", "selected"].includes(e.kind));
+      if (prior?.kind === "ineffective" && prior.route && prior.candidate !== undefined) {
+        pending.push({ role, kind: "selected", candidate: prior.candidate, route: prior.route });
+        outcome = { status: "selected", candidate: prior.candidate, route: prior.route };
+      }
     }
     if (!outcome) { pending.push({ role, kind: "blocked", reason: "no usable candidate" }); outcome = { status: "blocked" }; }
     results[role] = outcome;
@@ -250,4 +265,60 @@ export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: P
   // An attempt key still needs its line, so a later different request with that key fails.
   if (pending.length || opts.attempt !== undefined) appendEvents(pin, routes, "pick", pending, opts.attempt, result, request);
   return result;
+}
+
+// Escalation records a quality outcome separately from infrastructure failure.
+export function escalate(pin: string, routes: Record<RoleId, ResolvedRoute>, role: "build" | "build-mechanical", attempt: string, reason: string, paseo: Paseo): PickResult {
+  if ((role !== "build" && role !== "build-mechanical") || typeof attempt !== "string" || !attempt.trim() || typeof reason !== "string" || !reason.trim()) throw new Error("Invalid escalation options.");
+  const journal = readJournal(pin, routes), events = journal.flatMap(row => row.events);
+  checkMismatch([role], routes, events);
+  const request: PickRequest = { escalation: true, role, reason };
+  const replay = journal.find(row => row.attempt === attempt);
+  if (replay) {
+    if (!sameRequest(replay.request!, request)) throw new Error(`attempt ${attempt} was already used for a different request`);
+    return replay.output!;
+  }
+  const item = routes[role], current = selection(item, role, events);
+  if (!current) throw new Error("no current selection");
+  const candidates: Candidate[] = item.candidates?.length ? item.candidates.map(c => ({ route: c.route, billing: billingFor(c.route) })) : [{ route: item.route, billing: billingFor(item.route) }];
+  const pending: Event[] = [{ role, kind: "ineffective", candidate: current.candidate, route: current.route, reason }];
+  for (let index = current.candidate + 1; index < candidates.length; index++) {
+    const candidate = candidates[index]!;
+    let evaluated: ReturnType<typeof evaluate>;
+    try { evaluated = evaluate(candidate.route, item.effortDowngrade === true, paseo); } catch (error) { throw new CatalogFailure((error as Error).message); }
+    if (!evaluated.route) { pending.push({ role, kind: "skipped", candidate: index, route: candidate.route, reason: evaluated.reason }); continue; }
+    const route = evaluated.route;
+    const approval = candidate.billing !== candidates[0]!.billing || candidate.billing !== billingFor(current.route) || route.provider !== current.route.provider;
+    if (approval) pending.push({ role, kind: "needs-approval", candidate: index, route });
+    else {
+      if (route.effort !== candidate.route.effort) pending.push({ role, kind: "downgrade", candidate: index, route, reason: `${candidate.route.effort} -> ${route.effort}` });
+      pending.push({ role, kind: "selected", candidate: index, route });
+    }
+    const status = approval ? "needs-approval" : "selected";
+    const result: PickResult = { status, roles: { [role]: { status, candidate: index, route } } };
+    appendEvents(pin, routes, "pick", pending, attempt, result, request);
+    return result;
+  }
+  throw new Error("no usable fallback candidate");
+}
+
+// The current catalog choice alone cannot establish why a correction changed
+// models. Require the exact recovery operation and any subsequent approval.
+export function assertRecoverySelection(
+  pin: string, routes: Record<RoleId, ResolvedRoute>, role: RoleId,
+  attempt: string, previous: Route, chosen: Route,
+) {
+  if (sameRoute(previous, chosen)) return;
+  const journal = readJournal(pin, routes);
+  const index = journal.findIndex(row => row.attempt === attempt &&
+    row.request?.escalation && row.request.role === role &&
+    row.events.some(e => e.role === role && e.kind === "ineffective" && sameRoute(e.route, previous)));
+  const events = journal.slice(index).flatMap(row => row.events).filter(e => e.role === role);
+  const selections = events.filter(e => e.kind === "selected");
+  if (index < 0 || events.some(e => e.kind === "failed") || selections.length !== 1 ||
+      !sameRoute(selections[0]?.route, chosen))
+    throw new Error("A changed correction route requires a tree-bound escalation.");
+  if ((chosen.provider !== previous.provider || billingFor(chosen) !== billingFor(previous)) &&
+      !events.some(e => e.kind === "approved" && sameRoute(e.route, chosen)))
+    throw new Error("The changed correction route requires recorded approval.");
 }

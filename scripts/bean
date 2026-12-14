@@ -29,7 +29,7 @@ case ${1:-} in
         shift
         if [ "$command_name" = workflow ]; then
             if [ "${1:-}" != paseo ]; then
-                echo "Usage: bean workflow paseo init|current|advance [options]" >&2
+                echo "Usage: bean workflow paseo init|current|advance|escalate [options]" >&2
                 exit 2
             fi
             command_name=paseo
@@ -73,7 +73,7 @@ case ${1:-} in
         echo "       bean board [options] (see bean board --help)"
         echo "       bean checkpoint save|show --run DIR (see bean checkpoint --help)"
         echo "       bean blueprint preview --repo DIR [--base REV] [--task FILE] [--json]"
-        echo "       bean workflow paseo init|current|advance [options]"
+        echo "       bean workflow paseo init|current|advance|escalate [options]"
         echo "       bean runtime check [--for delivery|local|job] [--runtime NAME]"
         echo "       bean delivery start|resume|status|correct (see bean delivery --help)"
         echo "       bean job [command] (see bean job --help)"
