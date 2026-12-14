@@ -1,4 +1,4 @@
-// Bean, the Coffee Bean mascot, drawn as SVG.
+// Legacy Bean, the original Coffee Bean mascot, drawn as SVG.
 // A soft cream plush in a hooded suit who always wears coffee-bean headphones.
 // The plush look is built from layers: a soft halo, studio shading, a streaked
 // fur texture and thousands of fine strands along every edge. Every view shares

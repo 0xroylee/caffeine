@@ -1,4 +1,4 @@
-# Coffee Bean updates
+# Coffee Bean Factory updates
 
 ## Adaptive checkpoint reviews
 
@@ -6,7 +6,7 @@
 
 ### What changes for you
 
-You can leave an in-scope fix running when the same bug comes back. Coffee Bean investigates why the fix failed and tries a revised approach within the approved time and token budget. You still decide whether to change the scope, grant new permissions or accept a known limitation.
+You can leave an in-scope fix running when the same bug comes back. Coffee Bean Factory investigates why the fix failed and tries a revised approach within the approved time and token budget. You still decide whether to change the scope, grant new permissions or accept a known limitation.
 
 | When | Before #121 | With checkpoint reviews |
 | --- | --- | --- |
@@ -18,6 +18,6 @@ In the [local delivery exercise](../examples/benchmarks/planning/README.md#exerc
 
 ### What still blocks publication
 
-Correctness, every required review and the project’s required checks must pass on the final version. An advisory suggestion can wait. If a reviewer is interrupted, Coffee Bean can keep completed reviews for unchanged scopes on that same version.
+Correctness, every required review and the project’s required checks must pass on the final version. An advisory suggestion can wait. If a reviewer is interrupted, Coffee Bean Factory can keep completed reviews for unchanged scopes on that same version.
 
 [Configure review scopes](../automation/coffee-bean/skills/intake-task/references/repo-config.md#review-scopes) · [Compare review time and token use](../examples/benchmarks/planning/README.md#compare-checkpoint-reviews)

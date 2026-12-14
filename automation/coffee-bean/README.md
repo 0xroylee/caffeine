@@ -1,19 +1,19 @@
-# Coffee Bean
+# Coffee Bean Factory
 
-Coffee Bean takes a request from Lark or a GitHub issue, makes the change, tests it, and opens a pull request (PR) for you to review.
+Coffee Bean Factory takes a request from Lark or a GitHub issue, makes the change, tests it, and opens a pull request (PR) for you to review.
 
 | I want to… | Start here |
 | --- | --- |
-| Install Coffee Bean | [Set up the Lark bot](lark/README.md#install-the-listener) or [install the skills for Codex and Claude Code](../../README.md#install-on-a-paseo-host) |
+| Install Coffee Bean Factory | [Set up the Lark bot](lark/README.md#install-the-listener) or [install the skills for Codex and Claude Code](../../README.md#install-on-a-paseo-host) |
 | Use it | [Send a task from Lark](#from-lark) or [start from a GitHub issue](#from-codex-or-claude-code) |
 | Run the bot | [Start it in a terminal](lark/README.md#connect-your-group) or [run it at login on macOS](lark/README.md#run-at-login-on-macos) |
-| Develop Coffee Bean | [Run the tests and find the code to change](AGENTS.md) |
+| Develop Coffee Bean Factory | [Run the tests and find the code to change](AGENTS.md) |
 
 ## Start a task
 
 ### From Lark
 
-1. In a new group message, select Coffee Bean from the **@** menu and describe the task. With the [intake interview](lark/README.md#configure-the-intake-interview) enabled, the bot asks about unresolved decisions and gives options. A clear task goes straight to a brief.
+1. In a new group message, select your Coffee Bean Factory bot from the **@** menu and describe the task. With the [intake interview](lark/README.md#configure-the-intake-interview) enabled, the bot asks about unresolved decisions and gives options. A clear task goes straight to a brief.
 2. In its reply thread, mention the bot on each reply. Choose an option or answer in your own words. Team members can send **確認需求** to save their brief on the Board. The configured requester can send **確認，只建 Issue** to receive a GitHub issue link for their own task.
 3. If you want a PR, wait for the bot's invitation. From the same account, mention the bot and send **開始實作** in that thread. The bot posts the reviewed PR link there.
 
@@ -26,9 +26,9 @@ Coffee Bean takes a request from Lark or a GitHub issue, makes the change, tests
    $intake-task Help me with <issue URL>. Tell me what you’ll change and how you’ll test it.
    ```
 
-3. Check the proposed change and tests. If they look right, reply **“Go ahead. Make the change, test it, get it reviewed, and open a PR.”** Coffee Bean sends you the PR link when it’s ready.
+3. Check the proposed change and tests. If they look right, reply **“Go ahead. Make the change, test it, get it reviewed, and open a PR.”** Coffee Bean Factory sends you the PR link when it’s ready.
 
-If the reply gets lost, stay in the same chat and say **“Check the status of the same issue and continue the existing run.”** If you see `pending`, Coffee Bean hasn’t confirmed delivery yet.
+If the reply gets lost, stay in the same chat and say **“Check the status of the same issue and continue the existing run.”** If you see `pending`, Coffee Bean Factory hasn’t confirmed delivery yet.
 
 **Settings are optional.** Use the defaults to start. To set checks or models for your repo, see the [settings example](skills/intake-task/references/repo-config.md).
 
@@ -50,7 +50,7 @@ The [benchmark](bench/initial-delivery.mjs) measures local handoff and retry tim
 <details>
 <summary>Issue forms and workflow steps</summary>
 
-You can also ask Coffee Bean to file an issue from chat. To offer a form, copy [task.yml](issue-template/task.yml) into the product repo’s `.github/ISSUE_TEMPLATE/` directory. When editing this repo’s template, also update [its GitHub copy](../../.github/ISSUE_TEMPLATE/task.yml).
+You can also ask Coffee Bean Factory to file an issue from chat. To offer a form, copy [task.yml](issue-template/task.yml) into the product repo’s `.github/ISSUE_TEMPLATE/` directory. When editing this repo’s template, also update [its GitHub copy](../../.github/ISSUE_TEMPLATE/task.yml).
 
 | Stage | Owner and handoff |
 | --- | --- |
@@ -63,7 +63,7 @@ You can also ask Coffee Bean to file an issue from chat. To offer a form, copy [
 
 ## Optional pstack skills
 
-Browse [pstack on GitHub](https://github.com/cursor/plugins/tree/main/pstack) for the latest skills and playbooks. Coffee Bean’s stage instructions link to the [tested pstack revision](https://github.com/cursor/plugins/tree/eb55343ae3a4756eb49fee9367d1e870992414b4/pstack). Follow the link for the decision at hand. Cursor users with pstack installed can open the corresponding skill or playbook. On a Codex, Claude or Pi host, read the file under the same `pstack/skills/` path in a checkout of that revision, or use the pinned source when network access is available. For `statechart`, the checkout also supplies its scripts. Use the existing project checks when an optional method or toolchain is unavailable.
+Browse [pstack on GitHub](https://github.com/cursor/plugins/tree/main/pstack) for the latest skills and playbooks. Coffee Bean Factory’s stage instructions link to the [tested pstack revision](https://github.com/cursor/plugins/tree/eb55343ae3a4756eb49fee9367d1e870992414b4/pstack). Follow the link for the decision at hand. Cursor users with pstack installed can open the corresponding skill or playbook. On a Codex, Claude or Pi host, read the file under the same `pstack/skills/` path in a checkout of that revision, or use the pinned source when network access is available. For `statechart`, the checkout also supplies its scripts. Use the existing project checks when an optional method or toolchain is unavailable.
 
 ## Configure a product repo
 

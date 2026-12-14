@@ -1,22 +1,24 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/social/readme-hero-dark.svg">
-  <img src="brand/social/readme-hero.svg" alt="coffee bean. Requests in. Reviewed pull requests out." width="100%">
+  <img src="brand/social/readme-hero.svg" alt="Coffee Bean Factory. Requests in. Reviewed pull requests out." width="100%">
 </picture>
 
-Coffee Bean turns your request into a tested, independently reviewed pull request (PR) using AI coding agents you already work with.
+Coffee Bean Factory turns your request into a tested, independently reviewed pull request (PR) using AI coding agents you already work with.
 
 [Quick start](#quick-start) · [Choose your setup](#choose-your-setup) · [Supported runtimes and models](#supported-runtimes-and-models) · [FAQ](#faq) · [Troubleshooting](#troubleshooting)
 
 <a id="what-you-get"></a>
 <a id="features"></a>
 
-## Why Coffee Bean
+<a id="why-coffee-bean"></a>
+
+## Why Coffee Bean Factory
 
 | | |
 | --- | --- |
-| <img src="brand/mascot/poses/blueprint.svg" width="72" alt=""> | **Agree on the result first.** Describe a change in Claude Code, Codex, or Lark. Bean reads your project and asks about open decisions. You confirm a short brief that says what to change and how to test it. |
-| <img src="brand/mascot/poses/automation.svg" width="72" alt=""> | **Get a second opinion.** A separate agent reviews the exact version that passed your project's checks. If the reviewer shows that a requirement is broken, Bean works on a fix and repeats the checks and review. |
-| <img src="brand/mascot/poses/benchmark.svg" width="72" alt=""> | **Pick up where you left off.** Check progress from chat or the terminal. If a reply goes missing, Bean can resume the same run without starting a second one. |
+| <img src="brand/mascot/crew/sketch.svg" width="72" alt=""> | **Agree on the result first.** Describe a change in Claude Code, Codex, or Lark. Bean reads your project and asks about open decisions. You confirm a short brief that says what to change and how to test it. |
+| <img src="brand/mascot/crew/scout.svg" width="72" alt=""> | **Get a second opinion.** A separate agent reviews the exact version that passed your project's checks. If the reviewer shows that a requirement is broken, Bean works on a fix and repeats the checks and review. |
+| <img src="brand/mascot/crew/bean.svg" width="72" alt=""> | **Pick up where you left off.** Check progress from chat or the terminal. If a reply goes missing, Bean can resume the same run without starting a second one. |
 
 In [PR #41](https://github.com/0xroylee/coffee-bean/pull/41), the first review found two problems. One correction fixed both. The second review passed, and Bean returned the PR link to the original Lark thread.
 
@@ -40,9 +42,11 @@ npm --version
 
 Each command should print a version. Check that Node reports `v24` or newer.
 
-### 2. Install and verify Coffee Bean
+<a id="2-install-and-verify-coffee-bean"></a>
 
-The installer downloads Coffee Bean to `~/.coffee-bean`. Keep this folder in place because both assistants link to its skills and worker profiles. The installer adds `bean` to `~/.local/bin`. If Bun is missing, npm downloads a temporary copy to build the commands.
+### 2. Install and verify Coffee Bean Factory
+
+The installer downloads Coffee Bean Factory to `~/.coffee-bean`. Keep this folder in place because both assistants link to its skills and worker profiles. The installer adds `bean` to `~/.local/bin`. If Bun is missing, npm downloads a temporary copy to build the commands.
 
 [Other install options](#install-options) include a single assistant, a clone, and a prebuilt release.
 
@@ -57,7 +61,7 @@ bean where
 bean --help
 ```
 
-Expect the full path to your Coffee Bean folder, then a list of commands starting with `Usage: bean update`. If the shell can't find `bean`, [add it to your PATH](#troubleshooting).
+Expect the full path to your Coffee Bean Factory folder, then a list of commands starting with `Usage: bean update`. If the shell can't find `bean`, [add it to your PATH](#troubleshooting).
 
 For PR delivery, continue to [set up the Paseo host](docs/delivery-handbook.md#set-up-a-paseo-host). To try Bean with one assistant first, use the chat example below.
 
@@ -123,7 +127,7 @@ One agent, the coordinator, plans the work. It can make the change itself or ass
 
 ```mermaid
 flowchart TD
-    Chat["Claude Code or Codex"] --> Bean["Coffee Bean"]
+    Chat["Claude Code or Codex"] --> Bean["Coffee Bean Factory"]
     Lark["Lark listener"] --> Managed["Bean on Paseo"]
     Bean --> Managed
     Bean --> Local["Bean on Herdr"]
@@ -138,7 +142,7 @@ flowchart TD
 
 ## Supported runtimes and models
 
-| Layer | What Coffee Bean works with |
+| Layer | What Coffee Bean Factory works with |
 | --- | --- |
 | **Runtimes** | [Paseo](https://paseo.sh) runs PR delivery, Lark delivery, local reviews, and jobs. [Herdr](https://herdr.dev) runs local Pi reviews and opt-in Pi jobs. |
 | **Coding agents** | Claude Code, Codex, Pi, and OpenCode run tools and work with files. Start a chat request in Claude Code or Codex. |
@@ -166,7 +170,7 @@ Run the repository checks from the project you want to change.
 
 | Command | What to expect |
 | --- | --- |
-| `bean where` | Path to the Coffee Bean installation |
+| `bean where` | Path to the Coffee Bean Factory installation |
 | `bean update` | Updates a Git installation, rebuilds commands, and links new skills |
 | `bean board` | Terminal view of the workflow, active workers, and local jobs |
 | `bean board --run <run-directory> --snapshot` | Plain text progress, blockers, and decisions for one run |

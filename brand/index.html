@@ -1,235 +1,113 @@
 <!doctype html>
 <html lang="en">
-<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#F4E8D6">
-<title>Coffee Bean brand kit</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coffee Bean Factory · Brand kit</title>
 <link rel="icon" href="logo/favicon.svg">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,300..800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="tokens.css">
 <style>
-  * { box-sizing: border-box; }
-  html { color-scheme: light; }
-  body { margin: 0; background: var(--cb-crema); color: var(--cb-espresso); font: 400 17px/1.55 var(--cb-font-text); font-optical-sizing: auto; -webkit-font-smoothing: antialiased; }
-  main { max-width: 1180px; margin: 0 auto; padding: 0 32px 120px; }
-  header.top { display: flex; align-items: center; justify-content: space-between; padding: 28px 0; border-bottom: 1.5px solid var(--cb-espresso); }
-  header.top img { height: 40px; }
-  header.top p { margin: 0; color: var(--cb-roast-deep); }
-  h1, h2, h3 { font-family: var(--cb-font-display); font-variation-settings: "wdth" 88; letter-spacing: -0.02em; text-wrap: balance; margin: 0; }
-  h1 { font-size: clamp(48px, 8vw, 104px); font-weight: 800; line-height: 0.95; }
-  h2 { font-size: 40px; font-weight: 800; line-height: 1.05; }
-  h3 { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
-  p { max-width: 62ch; }
-  section { padding: 96px 0 0; }
-  section > header { display: grid; grid-template-columns: 220px 1fr; gap: 32px; align-items: baseline; margin-bottom: 40px; }
-  section > header span { font-weight: 600; color: var(--cb-roast-deep); font-variant-numeric: tabular-nums; }
-  .hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 48px; align-items: center; padding-top: 56px; }
-  .hero img { width: 100%; max-width: 520px; justify-self: end; }
-  .hero .lede { font-size: 22px; line-height: 1.45; margin-top: 24px; }
-  @media (prefers-reduced-motion: no-preference) {
-    .hero img { animation: hop 620ms var(--cb-ease-settle) both 120ms; transform-origin: 50% 100%; }
-    @keyframes hop { from { opacity: 0; transform: translateY(28px) scale(0.94); } to { opacity: 1; transform: none; } }
-  }
-  dl.traits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 32px; margin: 40px 0 0; }
-  dl.traits div { border-top: 1.5px solid var(--cb-espresso); padding-top: 12px; }
-  dt { font-weight: 700; } dd { margin: 4px 0 0; color: var(--cb-roast-deep); }
-  .row { display: grid; gap: 8px; }
-  .row.four { grid-template-columns: repeat(4, 1fr); }
-  .row.six { grid-template-columns: repeat(3, 1fr); gap: 24px 8px; }
-  figure { margin: 0; }
-  figure img { width: 100%; display: block; }
-  figcaption { font-size: 15px; padding-top: 6px; }
-  figcaption b { display: block; font-weight: 700; }
-  figcaption span { color: var(--cb-roast-deep); }
-  .states { border-top: 1.5px solid var(--cb-espresso); }
-  .states figure { display: grid; grid-template-columns: 112px 160px 1fr; align-items: center; gap: 24px; border-bottom: 1px solid var(--cb-oat); padding: 8px 0; }
-  .states figure img { width: 112px; }
-  .states code { font: 500 14px var(--cb-font-mono); color: var(--cb-roast-deep); }
-  .wide { width: 100%; display: block; background: var(--cb-foam); border-radius: var(--cb-radius-panel); }
-  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; }
-  .logos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .logos > div { padding: 48px 32px; display: grid; place-items: center; min-height: 220px; border-radius: var(--cb-radius-panel); }
-  .logos .light { background: var(--cb-foam); } .logos .dark { background: var(--cb-espresso); } .logos .roast { background: var(--cb-roast); }
-  .logos img { max-width: 100%; max-height: 96px; }
-  .logos .sizes { display: flex; align-items: end; gap: 28px; } .logos .sizes img { max-height: none; }
-  ul.swatches { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px 16px; }
-  .swatch { display: grid; gap: 4px; font-size: 14px; }
-  .swatch .chip { background: var(--c); height: 96px; border-radius: var(--cb-radius-ui); padding: 10px; font-weight: 700; border: 1px solid rgb(42 26 18 / 0.12); }
-  .swatch .chip.dark { color: var(--cb-foam); }
-  .swatch code { font: 500 13px var(--cb-font-mono); }
-  .swatch .role { color: var(--cb-espresso); } .swatch .ratio { color: var(--cb-roast-deep); font-variant-numeric: tabular-nums; font-size: 13px; }
-  .type .display { font-family: var(--cb-font-display); font-weight: 800; font-variation-settings: "wdth" 88; font-size: 88px; line-height: 1; letter-spacing: -0.03em; }
-  .type .text { font-size: 20px; max-width: 52ch; }
-  pre, code.cmd { font: 500 15px/1.6 var(--cb-font-mono); }
-  pre { background: var(--cb-espresso); color: var(--cb-crema); padding: 20px 24px; border-radius: var(--cb-radius-panel); overflow-x: auto; }
-  pre .p { color: var(--cb-latte); }
-  .button { display: inline-flex; align-items: center; height: 44px; padding: 0 20px; border-radius: var(--cb-radius-ui); background: var(--cb-tomato); color: var(--cb-foam); font-weight: 700; text-decoration: none; transition: transform var(--cb-ease-quick); }
-  .button:hover { transform: translateY(-2px); } .button:focus-visible { outline: 3px solid var(--cb-espresso); outline-offset: 3px; }
-  .button.ghost { background: transparent; color: var(--cb-espresso); box-shadow: inset 0 0 0 1.5px var(--cb-espresso); }
-  .emoji { display: flex; flex-wrap: wrap; gap: 12px; } .emoji img { width: 72px; height: 72px; }
-  .rules { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
-  .rules ul { margin: 0; padding-left: 20px; } .rules li { margin: 6px 0; }
-  table { border-collapse: collapse; width: 100%; font-size: 15px; } th, td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--cb-oat); vertical-align: top; } th { border-bottom: 1.5px solid var(--cb-espresso); }
-  td code { font: 500 13px var(--cb-font-mono); }
-  a { color: var(--cb-tomato-deep); text-underline-offset: 3px; }
-  footer { margin-top: 120px; padding-top: 24px; border-top: 1.5px solid var(--cb-espresso); color: var(--cb-roast-deep); font-size: 15px; }
-  @media (max-width: 860px) {
-    .hero, .split, .rules, .logos { grid-template-columns: 1fr; } .hero img { justify-self: center; }
-    section > header { grid-template-columns: 1fr; gap: 8px; }
-    .row.four, ul.swatches { grid-template-columns: repeat(2, 1fr); } .row.six { grid-template-columns: repeat(2, 1fr); }
-    dl.traits { grid-template-columns: 1fr; gap: 16px; } .states figure { grid-template-columns: 72px 1fr; } .states figure p { grid-column: 1 / -1; margin: 0; }
-    .type .display { font-size: 56px; }
+  * { box-sizing: border-box }
+  body { margin: 0 auto; padding: 0 5vw 3rem; max-width: 1300px; font: 1rem/1.45 var(--cb-font-text); color: var(--cb-espresso); background: var(--cb-paper) }
+  header, nav, footer, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem }
+  header, footer { justify-content: space-between; padding: 1.3rem 0; font-size: .92rem }
+  h1 { display: flex; align-items: center; gap: .5rem; font-size: 1.1rem; margin: 0 }
+  h2 { margin: 0 0 1.4rem; font: 800 clamp(1.8rem,4vw,2.6rem)/1.1 var(--cb-font-display); letter-spacing: -.04em }
+  a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 1px }
+  a:hover { text-decoration-color: var(--cb-tomato); text-decoration-thickness: 3px }
+  section, footer, .hero { border-top: 2px solid }
+  section { padding: 2.4rem 0 3.5rem }
+  img { display: block; max-width: 100% }
+  .hero { display: block; padding: 1.5rem 0 }
+  .row { gap: 2rem; margin-bottom: 2rem }
+  .row img { border: 1px solid var(--cb-steel) }
+  .round { border-radius: 50% }
+  .pair, .crew, .swatches { display: grid; gap: 1rem; grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .sheet { background: white; padding: 6%; display: grid; gap: 2rem; align-items: center; justify-items: center }
+  .sheet img { max-height: 175px; margin: auto }
+  .sheet.dark { background: var(--cb-night) }
+  .crew { grid-template-columns: repeat(5,1fr) }
+  .crew a { text-align: center; text-decoration: none }
+  .crew img { width: 100%; height: clamp(130px,17vw,210px); object-fit: contain; object-position: center bottom; margin: 0 auto 1rem }
+  .crew strong { display: block; font-size: 1.3rem }
+  .swatches { grid-template-columns: repeat(6,1fr); font-size: .92rem }
+  .swatches b::before { content: ''; display: block; height: 5rem; border: 1px solid #542d2226; background: var(--color); margin-bottom: .6rem }
+  code { font-family: var(--cb-font-mono) }
+  .previews { align-items: center }
+  .previews a { display: block; margin-bottom: 1rem }
+  .previews img { margin-bottom: .6rem; border: 1px solid #542d2233 }
+  @media(max-width:740px) {
+    .pair { grid-template-columns: 1fr }
+    .crew, .swatches { grid-template-columns: repeat(3,1fr); font-size: .8rem }
+    .row { gap: 1rem }
+    header, nav { gap: .8rem }
+    .hero { padding: .8rem 0 }
+    section { padding: 1.5rem 0 2rem }
   }
 </style>
-</head>
-<body>
+<header>
+  <h1><img src="logo/mark.svg" width="30" alt="">Brand kit</h1>
+  <nav><a href="#logo">Logo</a><a href="#crew">Crew</a><a href="#color">Color</a><a href="#banners">Banners</a></nav>
+</header>
 <main>
-<header class="top"><img src="logo/lockup.svg" alt="Coffee Bean"><p>Brand kit, version 1</p></header>
-
-<div class="hero">
-  <div>
-    <h1>Meet Bean.</h1>
-    <p class="lede">Bean is the calm craftsperson behind Coffee Bean: a cream plush who wears coffee-bean headphones. You hand over a request and Bean plans it, builds it, tests it and comes back with a reviewed pull request.</p>
-    <dl class="traits">
-      <div><dt>Calm</dt><dd>Never rushes and never panics. A failed check gets a shrug and a fix.</dd></div>
-      <div><dt>Capable</dt><dd>Does the boring parts so you don’t have to. The factory runs while you rest.</dd></div>
-      <div><dt>Honest</dt><dd>Says what it checked and what it didn’t. Asks when only you can decide.</dd></div>
-    </dl>
-  </div>
-  <img src="mascot/poses/hello.svg" alt="Bean waving hello" loading="lazy">
-</div>
-
-<section id="turnaround">
-  <header><span>01 Turnaround</span><div><h2>One bean, four angles</h2><p>Every view shares the same crown, headband, eye line and base. Build new art from these, not from memory.</p></div></header>
-  <img src="mascot/turnaround.svg" alt="Bean from the front, three-quarter, side and back" class="wide" loading="lazy">
-  <div class="split" style="margin-top:32px">
-    <img src="mascot/construction.svg" alt="Construction guide with proportions" class="wide" loading="lazy">
-    <div>
-      <h3>Proportions</h3>
-      <table>
-        <tr><th>Part</th><th>Rule</th></tr>
-        <tr><td>Silhouette</td><td>A tall dome hood that runs almost straight down into a softly flared torso. The hood is about 0.85 of the torso width. No neck.</td></tr>
-        <tr><td>Face</td><td>A wide squircle set flush in the hood, with warm skin and a soft shadow from the hood. Small dot eyes set wide apart and low, a small mouth, and soft pink blush.</td></tr>
-        <tr><td>Arms</td><td>Long, thick sausages that hang clear of the body from the shoulders to the hips. No fingers.</td></tr>
-        <tr><td>Legs</td><td>Two short, thick, separate legs with flat soles and a gap between them.</td></tr>
-        <tr><td>Headphones</td><td>A roast headband over the hood, with two roasted coffee beans as ear cups. Each cup shows the latte S-crease facing out. Each cup is the logo mark.</td></tr>
-        <tr><td>Fur</td><td>Dense, short cream plush, lit softly from the upper left. A smooth version with the same shapes is used for icons and emoji.</td></tr>
-        <tr><td>Accessories</td><td>Only the headphones. Bean never takes them off and never adds anything else.</td></tr>
-      </table>
+  <a class="hero" href="social/readme-hero.svg"><img src="social/readme-hero.svg" width="1280" alt="Coffee Bean Factory. Requests in. Reviewed pull requests out."></a>
+  <section id="logo">
+    <h2>Avatar and lettering</h2>
+    <div class="row">
+      <img src="logo/avatar.svg" alt="Bean in a factory cap and headphones" width="168">
+      <img src="logo/avatar.svg" alt="Circular avatar" class="round" width="96">
+      <img src="logo/avatar.svg" alt="Small avatar" class="round" width="32">
+      <img src="logo/favicon.svg" alt="Coffee bean favicon" width="16">
+      <div><a href="logo/avatar.svg" download>Avatar SVG</a> · <a href="png/avatar-1024.png" download>1024px PNG</a><br>
+      <a href="logo/app-icon.svg" download>App icon</a> · <a href="logo/favicon.svg" download>Favicon</a></div>
     </div>
-  </div>
-</section>
-
-<section id="expressions">
-  <header><span>02 Expressions</span><div><h2>Every face is a product state</h2><p>Use the face that matches what Coffee Bean is doing. Don’t pick one because it looks cute.</p></div></header>
-  <div class="states">
-  <figure><img src="mascot/heads/calm.svg" alt="Bean calm" loading="lazy"><figcaption><b>Ready</b><code>calm</code></figcaption><p>Idle, waiting for a request.</p></figure>
-  <figure><img src="mascot/heads/focused.svg" alt="Bean focused" loading="lazy"><figcaption><b>Running</b><code>focused</code></figcaption><p>A worker is building or testing.</p></figure>
-  <figure><img src="mascot/heads/thinking.svg" alt="Bean thinking" loading="lazy"><figcaption><b>Planning</b><code>thinking</code></figcaption><p>Reading the repo, drafting the brief.</p></figure>
-  <figure><img src="mascot/heads/asking.svg" alt="Bean asking" loading="lazy"><figcaption><b>Needs you</b><code>asking</code></figcaption><p>A decision only you can make.</p></figure>
-  <figure><img src="mascot/heads/oops.svg" alt="Bean oops" loading="lazy"><figcaption><b>Check failed</b><code>oops</code></figcaption><p>Something broke. Bean is on it.</p></figure>
-  <figure><img src="mascot/heads/happy.svg" alt="Bean happy" loading="lazy"><figcaption><b>Passed</b><code>happy</code></figcaption><p>Review passed, PR opened.</p></figure>
-  <figure><img src="mascot/heads/sleepy.svg" alt="Bean sleepy" loading="lazy"><figcaption><b>Paused</b><code>sleepy</code></figcaption><p>Off hours or waiting on a schedule.</p></figure>
-  <figure><img src="mascot/heads/wink.svg" alt="Bean wink" loading="lazy"><figcaption><b>Handed off</b><code>wink</code></figcaption><p>Work passed to the next worker.</p></figure>
-  </div>
-</section>
-
-<section id="poses">
-  <header><span>03 Poses</span><div><h2>What Bean does</h2><p>Each pose stands for a Coffee Bean capability. Put it next to the feature it names.</p></div></header>
-  <div class="row six">
-  <figure><img src="mascot/poses/hello.svg" alt="Bean, Hello pose" loading="lazy"><figcaption><b>Hello</b><span>Install, onboarding, empty states</span></figcaption></figure>
-  <figure><img src="mascot/poses/benchmark.svg" alt="Bean, Benchmark pose" loading="lazy"><figcaption><b>Benchmark</b><span>Comparing skill revisions and runs</span></figcaption></figure>
-  <figure><img src="mascot/poses/blueprint.svg" alt="Bean, Blueprint pose" loading="lazy"><figcaption><b>Blueprint</b><span>Delivery blueprint, planning, the board</span></figcaption></figure>
-  <figure><img src="mascot/poses/automation.svg" alt="Bean, Automation pose" loading="lazy"><figcaption><b>Automation</b><span>Lark and GitHub listeners, schedules</span></figcaption></figure>
-  <figure><img src="mascot/poses/review.svg" alt="Bean, Review pose" loading="lazy"><figcaption><b>Review</b><span>Independent review, findings</span></figcaption></figure>
-  <figure><img src="mascot/poses/shipped.svg" alt="Bean, Shipped pose" loading="lazy"><figcaption><b>Shipped</b><span>PR opened, release notes</span></figcaption></figure>
-  </div>
-</section>
-
-<section id="logo">
-  <header><span>04 Logo</span><div><h2>The mark is Bean’s ear cup</h2><p>The logo is one of Bean’s headphone cups: a roasted coffee bean with its S-shaped crease. It works at 16 pixels, where a face could not, and it ties the logo to the character without putting Bean in the logo.</p></div></header>
-  <div class="logos">
-    <div class="light"><img src="logo/lockup.svg" alt="Coffee Bean lockup on light" loading="lazy"></div>
-    <div class="dark"><img src="logo/lockup-dark.svg" alt="Coffee Bean lockup on dark" loading="lazy"></div>
-    <div class="light"><img src="logo/lockup-stacked.svg" alt="Stacked lockup" loading="lazy"></div>
-    <div class="light"><div class="sizes"><img src="logo/mark.svg" alt="64 pixel mark" loading="lazy"><img src="logo/mark.svg" alt="32 pixel mark" width="32"><img src="logo/mark.svg" alt="16 pixel mark" width="16"><img src="png/app-icon-180.png" alt="App icon" loading="lazy"></div></div>
-  </div>
-  <div class="rules" style="margin-top:32px">
-    <div><h3>Clear space and size</h3><ul><li>Leave clear space equal to the mark’s width on every side of the lockup.</li><li>Use the lockup at 24px tall or larger. Below that, use the mark by itself. The mark works down to 16px.</li><li>The wordmark is always lowercase: <b>coffee bean</b>. In sentences, write Coffee Bean.</li></ul></div>
-    <div><h3>Colour</h3><ul><li>Espresso on light backgrounds, crema on dark ones.</li><li>The mark can sit on roast in branded surfaces.</li><li>Never put the logo on tomato. That colour is for actions.</li></ul></div>
-  </div>
-</section>
-
-<section id="color">
-  <header><span>05 Colour</span><div><h2>Roasted, not burnt</h2><p>Coffee Bean’s colours are warm neutrals with one loud accent. Tomato appears at most once per view, as the primary action. Bean itself only carries it as a blush. The contrast ratios below are calculated, not estimated.</p></div></header>
-  <ul class="swatches">
-<li class="swatch" style="--c:#2A1A12"><span class="chip dark">espresso</span><code>#2A1A12</code><span class="role">Ink. Text, eyes, outlines.</span><span class="ratio">13.8:1 on crema · 1:1 on espresso</span></li>
-<li class="swatch" style="--c:#E9D6B9"><span class="chip">fur</span><code>#E9D6B9</code><span class="role">Bean’s plush body.</span><span class="ratio">1.2:1 on crema · 11.8:1 on espresso</span></li>
-<li class="swatch" style="--c:#F8EEDD"><span class="chip">furLight</span><code>#F8EEDD</code><span class="role">Plush highlight. Illustration only.</span><span class="ratio">1.1:1 on crema · 14.6:1 on espresso</span></li>
-<li class="swatch" style="--c:#BC9F7C"><span class="chip">furDeep</span><code>#BC9F7C</code><span class="role">Plush shadow. Illustration only.</span><span class="ratio">2.1:1 on crema · 6.7:1 on espresso</span></li>
-<li class="swatch" style="--c:#F3DDC8"><span class="chip">skin</span><code>#F3DDC8</code><span class="role">Bean’s face.</span><span class="ratio">1.1:1 on crema · 12.7:1 on espresso</span></li>
-<li class="swatch" style="--c:#8B5A3C"><span class="chip dark">roast</span><code>#8B5A3C</code><span class="role">The coffee-bean ear cups and the logo on dark. Brand surfaces.</span><span class="ratio">4.8:1 on crema · 2.9:1 on espresso</span></li>
-<li class="swatch" style="--c:#AE7A56"><span class="chip dark">roastLight</span><code>#AE7A56</code><span class="role">Cup highlight. Illustration only.</span><span class="ratio">3:1 on crema · 4.6:1 on espresso</span></li>
-<li class="swatch" style="--c:#5E3B26"><span class="chip dark">roastDeep</span><code>#5E3B26</code><span class="role">Headband, cup shadow. Secondary text on crema.</span><span class="ratio">8.2:1 on crema · 1.7:1 on espresso</span></li>
-<li class="swatch" style="--c:#D9B48C"><span class="chip">latte</span><code>#D9B48C</code><span class="role">The bean crease. Steam, dividers on dark.</span><span class="ratio">1.6:1 on crema · 8.7:1 on espresso</span></li>
-<li class="swatch" style="--c:#F4E8D6"><span class="chip">crema</span><code>#F4E8D6</code><span class="role">Page background.</span><span class="ratio">1:1 on crema · 13.8:1 on espresso</span></li>
-<li class="swatch" style="--c:#E7D5BB"><span class="chip">oat</span><code>#E7D5BB</code><span class="role">Raised surfaces, table stripes.</span><span class="ratio">1.2:1 on crema · 11.7:1 on espresso</span></li>
-<li class="swatch" style="--c:#FFFAF2"><span class="chip">foam</span><code>#FFFAF2</code><span class="role">Paper, face highlight, text on dark.</span><span class="ratio">1.2:1 on crema · 16.1:1 on espresso</span></li>
-<li class="swatch" style="--c:#E0442C"><span class="chip dark">tomato</span><code>#E0442C</code><span class="role">The one accent. Primary actions only, plus Bean’s blush.</span><span class="ratio">3.4:1 on crema · 4:1 on espresso</span></li>
-<li class="swatch" style="--c:#B5321D"><span class="chip dark">tomatoDeep</span><code>#B5321D</code><span class="role">Accent text and links on light backgrounds.</span><span class="ratio">5:1 on crema · 2.7:1 on espresso</span></li>
-<li class="swatch" style="--c:#2F5B86"><span class="chip dark">blueprint</span><code>#2F5B86</code><span class="role">Illustration only. Blueprints, guides.</span><span class="ratio">5.9:1 on crema · 2.4:1 on espresso</span></li>
-<li class="swatch" style="--c:#4C7A44"><span class="chip dark">leaf</span><code>#4C7A44</code><span class="role">Status: passed.</span><span class="ratio">4.2:1 on crema · 3.3:1 on espresso</span></li>
-  </ul>
-</section>
-
-<section id="type" class="type">
-  <header><span>06 Type</span><div><h2>One family, two moods</h2><p>Bricolage Grotesque at 800 weight and 88 width for headlines. The same family, upright and plain, for body text. JetBrains Mono only for things you type.</p></div></header>
-  <div class="display">Requests in. Reviewed PRs out.</div>
-  <p class="text">Bean reads the repo, asks about the decisions only you can make, then plans, builds, tests and opens the pull request. You review one diff instead of babysitting a chat.</p>
-  <pre><span class="p">$</span> curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean/main/install.sh | sh</pre>
-  <p><a class="button" href="#">Install Coffee Bean</a> &nbsp; <a class="button ghost" href="#">Read the handbook</a></p>
-  <table>
-    <tr><th>Role</th><th>Settings</th><th>Use</th></tr>
-    <tr><td>Display</td><td><code>800 · wdth 88 · opsz 96 · −2% tracking</code></td><td>Headlines, the wordmark</td></tr>
-    <tr><td>Text</td><td><code>400–600 · opsz auto · 1.55 leading</code></td><td>Body, UI labels, buttons</td></tr>
-    <tr><td>Mono</td><td><code>JetBrains Mono 400–600</code></td><td>Commands, code, file paths. Never for decoration.</td></tr>
-  </table>
-</section>
-
-<section id="small">
-  <header><span>07 Small sizes</span><div><h2>Emoji and status icons</h2><p>128-pixel PNGs ready to upload as custom emoji in Lark, Slack or GitHub. They use the smooth head crops in <code>mascot/heads/</code>, which keep the face readable at small sizes. Use the flat SVGs in <code>mascot/flat/</code> where the plush texture would turn to noise.</p></div></header>
-  <div class="emoji"><img src="emoji/bean-calm.png" alt=":bean-calm:" title=":bean-calm:"><img src="emoji/bean-focused.png" alt=":bean-focused:" title=":bean-focused:"><img src="emoji/bean-thinking.png" alt=":bean-thinking:" title=":bean-thinking:"><img src="emoji/bean-asking.png" alt=":bean-asking:" title=":bean-asking:"><img src="emoji/bean-oops.png" alt=":bean-oops:" title=":bean-oops:"><img src="emoji/bean-happy.png" alt=":bean-happy:" title=":bean-happy:"><img src="emoji/bean-sleepy.png" alt=":bean-sleepy:" title=":bean-sleepy:"><img src="emoji/bean-wink.png" alt=":bean-wink:" title=":bean-wink:"><img src="emoji/bean-hello.png" alt=":bean-hello:" title=":bean-hello:"><img src="emoji/bean-benchmark.png" alt=":bean-benchmark:" title=":bean-benchmark:"><img src="emoji/bean-blueprint.png" alt=":bean-blueprint:" title=":bean-blueprint:"><img src="emoji/bean-automation.png" alt=":bean-automation:" title=":bean-automation:"><img src="emoji/bean-review.png" alt=":bean-review:" title=":bean-review:"><img src="emoji/bean-shipped.png" alt=":bean-shipped:" title=":bean-shipped:"></div>
-</section>
-
-<section id="rules">
-  <header><span>08 Usage</span><div><h2>Keep Bean on model</h2><p>Bean is warm but never filler. If removing Bean from a screen loses nothing, remove it.</p></div></header>
-  <img src="mascot/donts.svg" alt="Four misuses: stretched, recoloured, extra accessories, boxed into an icon tile" class="wide" loading="lazy">
-  <div class="rules" style="margin-top:32px">
-    <div><h3>Do</h3><ul><li>Match the expression to the real state of the run.</li><li>Use one Bean per view.</li><li>Use the smooth head crops for icons and emoji.</li><li>Keep generous space around Bean. It is round, so let it breathe.</li></ul></div>
-    <div><h3>Don’t</h3><ul><li>Stretch, squash or rotate Bean beyond a 10° tilt.</li><li>Recolour Bean or add gradients behind it.</li><li>Remove the headphones, or add clothes, hats or glasses.</li><li>Use Bean on billing, security or error-detail screens, or as the logo.</li></ul></div>
-  </div>
-</section>
-
-<section id="files">
-  <header><span>09 Files</span><div><h2>Everything in this kit</h2><p>Edit <code>brand/scripts/bean.mjs</code> and run <code>node brand/scripts/build.mjs</code> to regenerate it all. For 3D plush renders, follow the <a href="3d-prompt-pack.md">3D prompt pack</a>.</p></div></header>
-  <table>
-    <tr><th>Folder</th><th>Contents</th></tr>
-    <tr><td><code>logo/</code></td><td>Mark, lockups (light, dark, stacked), wordmark, favicon, app icons</td></tr>
-    <tr><td><code>mascot/turnaround/</code></td><td>Front, three-quarter, side, back</td></tr>
-    <tr><td><code>mascot/expressions/</code></td><td>Eight plush expressions, one per product state</td></tr>
-    <tr><td><code>mascot/heads/</code></td><td>Smooth head-and-shoulders crops for emoji and status icons</td></tr>
-    <tr><td><code>mascot/flat/</code></td><td>The same expressions without texture, for small sizes</td></tr>
-    <tr><td><code>mascot/poses/</code></td><td>Hello, Benchmark, Blueprint, Automation, Review, Shipped</td></tr>
-    <tr><td><code>social/</code></td><td>README hero (light and dark), Open Graph card</td></tr>
-    <tr><td><code>emoji/</code></td><td>128px PNG custom emoji</td></tr>
-    <tr><td><code>png/</code></td><td>Raster exports for tools that can’t take SVG</td></tr>
-    <tr><td><code>tokens.css</code>, <code>tokens.json</code></td><td>Colour, type, radius and motion tokens</td></tr>
-  </table>
-</section>
-
-<footer>Coffee Bean brand kit. Wordmark set in Bricolage Grotesque (SIL Open Font License) and converted to outlines.</footer>
+    <div class="pair">
+      <div class="sheet">
+        <a href="logo/wordmark.svg"><img src="logo/wordmark.svg" alt="Horizontal lettering on light"></a>
+        <a href="logo/lockup.svg"><img src="logo/lockup.svg" alt="Horizontal logo on light"></a>
+        <a href="logo/wordmark-stacked.svg"><img width="270" src="logo/wordmark-stacked.svg" alt="Stacked lettering on light"></a>
+        <a href="logo/lockup-stacked.svg"><img src="logo/lockup-stacked.svg" alt="Stacked logo on light"></a>
+      </div>
+      <div class="sheet dark">
+        <a href="logo/wordmark-dark.svg"><img src="logo/wordmark-dark.svg" alt="Horizontal lettering on dark"></a>
+        <a href="logo/lockup-dark.svg"><img src="logo/lockup-dark.svg" alt="Horizontal logo on dark"></a>
+        <a href="logo/wordmark-stacked-dark.svg"><img width="270" src="logo/wordmark-stacked-dark.svg" alt="Stacked lettering on dark"></a>
+        <a href="logo/lockup-stacked-dark.svg"><img src="logo/lockup-stacked-dark.svg" alt="Stacked logo on dark"></a>
+      </div>
+    </div>
+  </section>
+  <section id="crew">
+    <h2>Meet the crew</h2>
+    <div class="crew">
+      <a href="mascot/crew/sketch.svg"><img src="mascot/crew/sketch.svg" alt=""><strong>Sketch</strong>Planning</a>
+      <a href="mascot/crew/bolt.svg"><img src="mascot/crew/bolt.svg" alt=""><strong>Bolt</strong>Implementation</a>
+      <a href="mascot/crew/bean.svg"><img src="mascot/crew/bean.svg" alt=""><strong>Bean</strong>Foreman</a>
+      <a href="mascot/crew/scout.svg"><img src="mascot/crew/scout.svg" alt=""><strong>Scout</strong>Review</a>
+      <a href="mascot/crew/pop.svg"><img src="mascot/crew/pop.svg" alt=""><strong>Pop</strong>Delivery</a>
+    </div>
+  </section>
+  <section id="color">
+    <h2>Color and type</h2>
+    <div class="swatches">
+      <b style="--color:var(--cb-espresso)">Espresso<br><code>#542D22</code></b>
+      <b style="--color:var(--cb-paper)">Paper<br><code>#FFFBF3</code></b>
+      <b style="--color:var(--cb-teal)">Factory teal<br><code>#36B49A</code></b>
+      <b style="--color:var(--cb-yellow)">Butter yellow<br><code>#F9D83E</code></b>
+      <b style="--color:var(--cb-blue)">Workshop blue<br><code>#65B9E7</code></b>
+      <b style="--color:var(--cb-tomato)">Tomato<br><code>#E84A32</code></b>
+    </div>
+    <p>Use Bricolage Grotesque for headings and body text and <code>JetBrains Mono</code> for code. The wordmark uses custom lettering.</p>
+    <a href="tokens.css">CSS variables</a> · <a href="tokens.json">JSON tokens and contrast ratios</a>
+  </section>
+  <section id="banners">
+    <h2>GitHub banners</h2>
+    <div class="pair previews">
+      <div>
+        <a href="social/readme-hero.svg"><img src="social/readme-hero.svg" alt="">README · Light SVG</a>
+        <a href="social/readme-hero-dark.svg"><img src="social/readme-hero-dark.svg" alt="">README · Dark SVG</a>
+      </div>
+      <a href="png/og-card.png" download><img src="png/og-card.png" alt="">Social preview · 1200 × 630 PNG</a>
+    </div>
+  </section>
 </main>
-</body>
+<footer><b>Coffee Bean Factory</b><a href="README.md">Usage, source files and legacy artwork</a></footer>
 </html>
