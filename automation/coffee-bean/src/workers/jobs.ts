@@ -3,7 +3,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { readBoard } from "../lark/board-view.ts";
 import { herdrRuntime } from "./herdr-runtime.ts";
 import { paseoRuntime } from "./paseo-runtime.ts";
-import { jobStatePath, operationPrompt, Refused, workerSettings } from "./runtime.ts";
+import {
+  jobStatePath,
+  maxPromptBytes,
+  operationPrompt,
+  Refused,
+  workerSettings,
+} from "./runtime.ts";
 import type { Backend, Binding, HerdrProfile, RuntimeAdapter } from "./runtime.ts";
 import { openJobs, readJobs } from "./store.ts";
 import type { Operation, SavedJob, Store } from "./store.ts";
@@ -100,7 +106,7 @@ async function submitClaimed(store: Store, job: SavedJob, binding: Binding, op: 
 
 function validate(key: string, content: string) {
   if (!key.trim() || key.length > 200) throw new Refused("Set a request key of 1–200 characters.");
-  if (!content.trim() || Buffer.byteLength(content) > 12_000)
+  if (!content.trim() || Buffer.byteLength(content) > maxPromptBytes)
     throw new Refused("The prompt must contain 1–12,000 bytes.");
 }
 

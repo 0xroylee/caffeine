@@ -88,10 +88,22 @@ export function recovery(flow: Workflow) {
   const failures = flow.history.filter((e) => e.checkpoint === id && e.outcome === "fail");
   const reviews = failures.filter((e) => flow.blueprint.stages[e.stage]!.action === "review");
   const max = flow.policy?.recovery?.maxAttempts;
+  const reviewCap = flow.policy?.recovery?.maxReviewRounds;
+  // Only a settled review consumes a round. A missing report retains the same freeze.
+  const settled =
+    reviewCap === undefined
+      ? 0
+      : flow.history.filter(
+          (e) =>
+            e.checkpoint === id &&
+            flow.blueprint.stages[e.stage]!.action === "review" &&
+            e.outcome !== "missing",
+        ).length;
   const investigate =
     reviews.length >= (flow.policy?.recovery?.reviewRoundsBeforeInvestigation ?? 3) ||
     failures.length >= 2;
   return {
+    ...(reviewCap === undefined ? {} : { reviewRoundsRemaining: Math.max(0, reviewCap - settled) }),
     failures: failures.length,
     remaining: max === undefined ? null : Math.max(0, max - failures.length),
     investigate,
@@ -115,8 +127,13 @@ export function stageChecks(flow: Workflow): string[] {
 function apply(flow: Workflow, outcome: Outcome, tree?: string): Transition {
   const stage = current(flow);
   const checkpoint = flow.checkpoints[flow.index]!;
-  if (stage.action === "fix" && recovery(flow).remaining === 0)
-    throw new Error("Attempt budget exhausted. Preserve the frozen evidence.");
+  if (stage.action === "fix") {
+    const budget = recovery(flow);
+    if (budget.reviewRoundsRemaining === 0)
+      throw new Error("Review round limit reached. Preserve the frozen evidence.");
+    if (budget.remaining === 0)
+      throw new Error("Attempt budget exhausted. Preserve the frozen evidence.");
+  }
   if (!Object.hasOwn(stage.next, outcome)) throw new Error("Invalid outcome for " + flow.stage);
   if (stage.action === "plan") {
     if (tree !== undefined) throw new Error("Planning cannot attest to a candidate.");

@@ -66,6 +66,34 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(text, str):
             text = "".join(t.get("text", "") for t in text)
         current = messages[-1]["role"]
+        file = re.search(r"^Assignment file: (.+)$", text, re.M)
+        if file:
+            start = max(i for i, m in enumerate(messages) if m["role"] == "user")
+            count = int(re.search(r"Assignment parts: (\d+)", text)[1])
+            assert count >= 2
+            parts = []
+            for msg in messages[start:]:
+                if msg.get("tool_call_id", "").startswith("call_assignment"):
+                    content = msg["content"]
+                    if not isinstance(content, str):
+                        content = "".join(t.get("text", "") for t in content)
+                    parts.append(content)
+            if len(parts) < count:
+                path = file[1][:-5] + str(len(parts)+1) + ".txt"
+                return self.respond(
+                    {"role": "assistant", "tool_calls": [{
+                        "index": 0,
+                        "id": "call_assignment" + str(len(parts)+1),
+                        "type": "function",
+                        "function": {"name": "read", "arguments": json.dumps({"path": path})},
+                    }]},
+                    "tool_calls",
+                )
+            text = "".join(parts)
+            assert "Keep hello readable" in text and "Remote output" in text
+            assert "語" * 18000 in text
+            if messages[-1].get("tool_call_id", "").startswith("call_assignment"):
+                current = "user"
         ready = re.search(r"READY [a-z0-9:-]+", text)
         success = re.search(r"STATUS: SUCCESS [A-Za-z0-9:-]+", text)
         decision = re.search(
@@ -79,6 +107,10 @@ class Handler(BaseHTTPRequestHandler):
         delta = {"role": "assistant"}
         stop = "stop"
         retry = decision and "Recovered review" in text
+        if multi and (success or decision):
+            assert file and "Local greeting" in text and "Keep hello readable" in text
+            if decision:
+                assert "hardening" in text
         if ready:
             content = ready[0]
         elif success and success[0].endswith(":plan"):
@@ -160,6 +192,9 @@ class Handler(BaseHTTPRequestHandler):
         seen[content] += 1
         if stop == "stop":
             delta["content"] = content
+        self.respond(delta, stop)
+
+    def respond(self, delta, stop):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -297,7 +332,17 @@ try:
     print("Panes", panes)
     settings()
     task = box / "task.json"
-    task.write_text(json.dumps(dict(runtime="herdr", requiredChecks=["greeting"])))
+    request = dict(runtime="herdr", requiredChecks=["greeting"])
+    if multi:
+        request["workflowPolicy"] = {
+            "acceptance": {
+                "supported": ["Local greeting", "語" * 18000],
+                "invariants": ["Keep hello readable"],
+                "excluded": ["Remote output"],
+            },
+            "recovery": {"maxReviewRounds": 2},
+        }
+    task.write_text(json.dumps(request))
     checks = box / "checks.json"
     checks.write_text(
         json.dumps(
@@ -356,6 +401,9 @@ try:
             "bean", "blueprint", "preview", "--repo", repo, "--task", task, "--json"
         )
         assert preview["stages"]["quality"]["action"] == "qa"
+        pinned = preview.pop("workflow_policy")
+        assert pinned["acceptance"] == request["workflowPolicy"]["acceptance"]
+        assert pinned["recovery"]["maxReviewRounds"] == 2
     delivery("start", *args, "--wait-ms", "0", rc=2)
     delivery("status", rc=2)
     settings(False)
@@ -439,6 +487,8 @@ try:
     if multi:
         flow = json.loads((evidence / "workflow.json").read_text())
         assert flow["stage"] == "end" and flow["blueprint"] == preview
+        assert flow["policy"]["acceptance"] == pinned["acceptance"]
+        assert flow["policy"]["recovery"]["maxReviewRounds"] == 2
         assert sum(e["stage"] == "quality" for e in flow["history"]) == 3
         assert (
             json.loads((folder / "review-plan.json").read_text())["assignments"][1][

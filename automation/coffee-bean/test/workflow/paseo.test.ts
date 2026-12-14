@@ -646,3 +646,37 @@ test("disputed blockers stay on the same frozen review until independently adjud
   expect(validatePaseoPublication(f.pin, tree, final)).toBe("build");
   expect(readFileSync(join(f.run, "paseo-state.json"), "utf8")).toContain(dispute.reason);
 });
+
+test("Paseo stops before another fix and keeps the review evidence when its round limit is spent", () => {
+  const f = fixture();
+  const bounded = {
+    ...settings,
+    workflow_policy: {
+      recovery: { maxReviewRounds: 1 },
+      acceptance: {
+        supported: ["Local CLI"],
+        invariants: ["Rejected imports leave stock unchanged"],
+        excluded: ["Network drives"],
+      },
+    },
+  };
+  initPaseo(f.run, bounded, ["CP1"]);
+  const send = (stage: string, outcome: Decision["outcome"], extra: Partial<Decision> = {}) =>
+    advancePaseo(f.run, bounded, { checkpoint: "CP1", stage, round: 1, tree, outcome, ...extra });
+  send("make", "pass");
+  send("checks", "pass", { receipts: receipts(tree) });
+  send("qa", "pass", { receipts: receipts(tree) });
+  send("review", "fail", { receipts: receipts(tree), ...review("CP1", 1, tree, "NEEDS_CHANGES") });
+  const status = showPaseo(f.run, bounded);
+  expect(status.nextAction).toBe("stop");
+  expect(status.recovery.reviewRoundsRemaining).toBe(0);
+  expect(status.flow.policy?.acceptance).toEqual(bounded.workflow_policy.acceptance);
+  const state = () => readFileSync(join(f.run, "paseo-state.json"), "utf8");
+  const before = state();
+  expect(() => send("fix", "pass", { round: 2 })).toThrow(/Review round limit/);
+  expect(() =>
+    showPaseo(f.run, { ...bounded, workflow_policy: { recovery: { maxReviewRounds: 2 } } }),
+  ).toThrow(/mismatch/);
+  expect(state()).toBe(before);
+  expect(before).toContain("NEEDS_CHANGES");
+});

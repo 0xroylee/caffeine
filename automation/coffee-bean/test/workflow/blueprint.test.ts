@@ -157,19 +157,37 @@ test("pins custom blueprint only when configured, against effective checks in lo
       models: {},
     }),
   );
+  const acceptance = {
+    supported: ["CLI files"],
+    invariants: ["On failure nothing persists"],
+    excluded: ["Network shares"],
+  };
   const policy = {
+    acceptance,
     review: { parallel: true, maxReviewers: 3 },
-    recovery: { maxAttempts: 20, repeatedFailure: "replan" },
+    recovery: { maxAttempts: 20, maxReviewRounds: 4, repeatedFailure: "replan" },
     checkpoints: { strategy: "adaptive" },
   };
+  const taskBoundary = { supported: ["SQLite"], invariants: ["Rollback the whole file"] };
+  expect(
+    resolveLocalConfig("repo", base, task, mock(false, policy) as never).workflow_policy
+      ?.acceptance,
+  ).toEqual(acceptance);
   const overrides = {
+    acceptance: taskBoundary,
     review: { parallel: false },
     recovery: { reviewRoundsBeforeInvestigation: 3 },
     delivery: { target: "pr" },
   } as const;
   const merged = {
+    acceptance: taskBoundary,
     review: { parallel: false, maxReviewers: 3 },
-    recovery: { maxAttempts: 20, repeatedFailure: "replan", reviewRoundsBeforeInvestigation: 3 },
+    recovery: {
+      maxAttempts: 20,
+      maxReviewRounds: 4,
+      repeatedFailure: "replan",
+      reviewRoundsBeforeInvestigation: 3,
+    },
     checkpoints: { strategy: "adaptive" },
     delivery: { target: "pr" },
   } as const;
@@ -212,6 +230,13 @@ test("pins custom blueprint only when configured, against effective checks in lo
     { review: { parallel: "yes" } },
     { review: { maxReviewers: 0 } },
     { review: { maxReviewers: 4 } },
+    { acceptance: { supported: [], invariants: ["Stable"] } },
+    { acceptance: { supported: ["CLI"] } },
+    { acceptance: { supported: ["CLI"], invariants: ["   "] } },
+    { acceptance: { supported: ["CLI"], invariants: ["Stable"], excluded: ["x", "x"] } },
+    { acceptance: { supported: ["CLI"], invariants: ["Stable"], optOut: true } },
+    { recovery: { maxReviewRounds: 0 } },
+    { recovery: { maxReviewRounds: 1.5 } },
     { recovery: { maxAttempts: 1001 } },
     { recovery: { maxAttempts: 1.5 } },
     { recovery: { reviewRoundsBeforeInvestigation: 0 } },
@@ -275,8 +300,10 @@ test("published task schema accepts policy and rejects out-of-range values", () 
     validate({
       requiredChecks: [],
       workflowPolicy: {
+        acceptance: { supported: ["CLI"], invariants: ["No partial writes"], excluded: [] },
         review: { parallel: true, maxReviewers: 3 },
         recovery: {
+          maxReviewRounds: 3,
           maxAttempts: 1000,
           reviewRoundsBeforeInvestigation: 100,
           repeatedFailure: "replan",
@@ -289,6 +316,15 @@ test("published task schema accepts policy and rejects out-of-range values", () 
   expect(validate({ requiredChecks: [], workflowPolicy: { review: { maxReviewers: 4 } } })).toBe(
     false,
   );
+  expect(
+    validate({
+      requiredChecks: [],
+      workflowPolicy: { acceptance: { supported: ["CLI"], invariants: [" "] } },
+    }),
+  ).toBe(false);
+  expect(
+    validate({ requiredChecks: [], workflowPolicy: { recovery: { maxReviewRounds: 1001 } } }),
+  ).toBe(false);
   expect(validate({ requiredChecks: [], workflowPolicy: { recovery: { maxAttempts: 1.5 } } })).toBe(
     false,
   );
