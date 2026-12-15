@@ -422,7 +422,10 @@ try:
         assert pinned["acceptance"] == request["workflowPolicy"]["acceptance"]
         assert pinned["recovery"]["maxReviewRounds"] == 2
     delivery("start", *args, "--wait-ms", "0", rc=2)
-    delivery("status", rc=2)
+    status = delivery("status", rc=2)
+    assert status["runtime"] == "herdr" and status["target"] == "local"
+    assert status["checkpoint"] == "CP1" and status["stage"] == status["workflow"]["stage"]
+    assert status["recovery"]["failures"] == 0
     settings(False)
     assert "disabled" in delivery("resume", rc=3)["error"]
     settings()
@@ -494,6 +497,8 @@ try:
         and passed["round"] == 2
         and passed["tree"] != failed["tree"]
     )
+    assert passed["stage"] == "end" and passed["checks"] == []
+    assert passed["checkpoint"] == ("CP2" if multi else "CP1")
     assert all(passed[k] == failed[k] for k in ["implementer", "reviewer"])
     assert run("git", "status", "--porcelain", raw=True).strip() == "?? hello.txt"
     assert run("git", "rev-parse", "HEAD", raw=True).strip() == passed["baseline"]

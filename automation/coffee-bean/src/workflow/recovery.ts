@@ -83,9 +83,9 @@ export function validateRecovery(state: State, decision: Decision) {
     (!text(decision.workerRunId) || !["build", "fix"].includes(action))
   )
     throw new Error("Worker identity belongs to a build or fix.");
-  if (!state.recoveryPin) return;
+  if (!state.recoveryPin && !state.settings.local) return;
   if ((action === "build" || action === "fix") && !text(decision.workerRunId))
-    throw new Error("Adaptive recovery requires the implementer's workerRunId.");
+    throw new Error("This workflow requires the implementer's workerRunId.");
   // returnToFix records an earlier rejection, never a new review report.
   if (action === "review" && !decision.priorRejection) {
     const plan = decision.reviewPlan as { implementerRunId?: string } | undefined;

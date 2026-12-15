@@ -31,3 +31,9 @@ export function selectRuntime(value: unknown, purpose: "delivery" | "local" | "j
 export function deliveryRuntime(value: unknown = "paseo") {
   return selectRuntime(value, "delivery");
 }
+
+// Runtime support and the task's authorized output must agree.
+export function checkTarget(purpose: "delivery" | "local", target: unknown) {
+  if (target !== undefined && target !== (purpose === "local" ? "local" : "pr"))
+    throw new IncompatibleRuntime("The delivery target conflicts with the requested operation.");
+}

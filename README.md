@@ -95,7 +95,7 @@ A **runtime** manages the sessions where agents work. Your own computer can be t
 | --- | --- | --- |
 | Agree on a change in chat | One signed-in assistant | [Try a brief](#3-try-a-brief-in-chat) |
 | Open a reviewed GitHub PR | Paseo, the agents for each role, and GitHub access | [Set up Paseo and deliver a first PR](docs/delivery-handbook.md#set-up-a-paseo-host) |
-| Keep a reviewed change in my checkout | A configured Paseo host or Herdr with an implementer and one to three Pi reviewers | [Ask for local delivery on Paseo](docs/delivery-handbook.md#try-a-small-issue) or [set up Herdr](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr) |
+| Keep a reviewed change in my checkout | A configured Paseo host or Herdr with an implementer and one to three Pi reviewers | [Start a local delivery](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) |
 | Start from a group conversation | [Optional Lark plugin](#optional-lark-plugin) and Paseo for delivery | [Connect a Lark group](automation/coffee-bean/lark/README.md#install-the-listener) |
 
 Already have a configured host? Start a new request with `$intake-task` in Codex or `/intake-task` in Claude Code. Paste a GitHub issue URL and ask for a brief. The [first PR walkthrough](docs/delivery-handbook.md#try-a-small-issue) shows what to confirm.
@@ -205,7 +205,7 @@ Run these commands from the project you want to change. Replace paths in angle b
 | `bean update` | Updates a Git installation, rebuilds commands, and links new skills |
 | `bean blueprint preview --repo .` | Inspect the [executable workflow](docs/executable-blueprints.md) and check its configuration before starting a worker |
 | `bean workflow paseo current --run <run-directory> --settings <settings-file>` | Inspect the current stage, [recovery guidance](docs/model-performance.md#recover-a-failed-checkpoint) and remaining review budget |
-| `bean delivery status --run <run-directory>` | Inspect a [local Herdr delivery](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr) and its recorded jobs |
+| `bean delivery status --run <run-directory>` | Inspect a [local Paseo or Herdr delivery](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr), its checkpoint, stage and remaining budget |
 | `bean board --run <run-directory> --view blueprint --snapshot` | Show the checkpoint, active stage and next steps for a saved run |
 | `bean board --view performance` | Compare delivery and coding trial outcomes by model. [Metrics and opt-in adaptive routing](docs/model-performance.md) |
 | `bean performance import FILE` / `bean performance report` | Import a matched trial or read the saved results without changing model defaults |
@@ -236,7 +236,7 @@ Run these commands from the project you want to change. Replace paths in angle b
 
 **Can I change the reviewer model?** Yes. Ask for the model in the brief or set a [project default](automation/coffee-bean/skills/intake-task/references/repo-config.md). Use `bean route ls --repo . --check` to check committed project defaults against Paseo. A change requested only in chat applies to that task.
 
-**Can I skip GitHub?** Keep a draft in chat or use [local Herdr delivery](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr). Managed PR delivery uses a GitHub issue as the task record. You can also ask for design only or review only.
+**Can I skip GitHub?** Keep a draft in chat or ask for [local delivery on Paseo or Herdr](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr). Managed PR delivery uses a GitHub issue as the task record. You can also ask for design only or review only.
 
 **Can Bean publish or merge my changes?** Name each action you authorize in the brief, including commit, push, and PR creation. You can authorize a merge after review. A separate rule allows certain low-risk PRs into the `integration` branch without explicit merge approval. Deployment needs explicit permission each time. [Full merge conditions](automation/coffee-bean/skills/deliver-task/references/safety-boundaries.md#1-authorization)
 

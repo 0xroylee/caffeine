@@ -1,4 +1,4 @@
-import { deliveryRuntime } from "../shared/runtime-selection.ts";
+import { checkTarget, deliveryRuntime } from "../shared/runtime-selection.ts";
 import {
   checkpointReview,
   reportVerdict,
@@ -20,7 +20,7 @@ type GateInput = {
   review?: string | undefined;
   reviewPlan?: ReviewPlan | null | undefined;
   required?:
-    | { runtime?: string; baseline_commit?: string; required_checks?: string[]; review_scopes?: ScopeSetting[] }
+    | { runtime?: string; workflow_policy?: { delivery?: { target?: string } }; baseline_commit?: string; required_checks?: string[]; review_scopes?: ScopeSetting[] }
     | undefined;
   receipts?:
     | Array<{
@@ -67,6 +67,7 @@ export function checkAcceptance({
   const gap = (reason: string) => ({ verdict: "INSUFFICIENT_EVIDENCE" as const, reason });
   try {
     deliveryRuntime(required?.runtime);
+    checkTarget("delivery", required?.workflow_policy?.delivery?.target);
   } catch (error) {
     return gap((error as Error).message);
   }
