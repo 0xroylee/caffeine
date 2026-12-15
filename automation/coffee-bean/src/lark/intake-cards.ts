@@ -1,3 +1,4 @@
+import { confirmProduct } from "./product-action.ts";
 import { guideView, type Guide } from "./store-guide.ts";
 import type { CardActionEvent } from "@larksuite/channel";
 import type { DatabaseSync } from "node:sqlite";
@@ -28,7 +29,11 @@ export function optionLine(q: Question, i: number) {
 
 function choices(card: IntakeCard) {
   if (card.kind === "guide")
-    return guideView(card.guide).actions.map((label) => ({ label, answer: label, primary: false }));
+    return guideView(card.guide).actions.map((label) => ({
+      label,
+      answer: label,
+      primary: label === confirmProduct,
+    }));
   if (card.kind !== "question")
     return [
       { label: "✅ 確認需求", answer: "確認需求", primary: true },
@@ -152,6 +157,7 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
   db.exec(`CREATE TABLE IF NOT EXISTS intake_cards(
     id TEXT PRIMARY KEY, root TEXT NOT NULL, spec TEXT NOT NULL,
     choice INTEGER, stamp INTEGER, state TEXT NOT NULL DEFAULT 'open');
+    CREATE TABLE IF NOT EXISTS intake_product_results(id TEXT PRIMARY KEY, result TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS intake_card_root ON intake_cards(root,state);
     CREATE INDEX IF NOT EXISTS delivery_receipt ON deliveries(receipt);`);
   if (!db.prepare("PRAGMA table_info(intake_cards)").all().some((column) => column.name === "closed"))
@@ -196,6 +202,13 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
     db.prepare("UPDATE intake_cards SET closed=? WHERE id=? AND closed IS NULL").run(outcome, id);
   }
   return {
+    async productResult(id: string, submit: () => Promise<string>) {
+      const saved = db.prepare("SELECT result FROM intake_product_results WHERE id=?").get(id);
+      if (saved) return String(saved.result);
+      const result = await submit();
+      db.prepare("INSERT INTO intake_product_results VALUES(?,?)").run(id, result);
+      return result;
+    },
     prepare(id: string, root: string, card: IntakeCard) {
       // Legacy fixed-question threads have no interview turn to bind to.
       if (!db.prepare("SELECT 1 FROM grill_turns WHERE root=? AND id=?").get(root, card.turn))
@@ -247,6 +260,14 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
       const option = choices(card)[value.index!];
       if (!option || !row.sent_at || row.state !== "open" || row.closed !== null || !current(row.root, card))
         return warning("這張卡片已失效，請查看最新回覆。");
+      if (
+        card.kind === "guide" &&
+        card.guide.intent === "product" &&
+        card.guide.proposal &&
+        option.answer === confirmProduct &&
+        now() >= card.guide.proposal.expiresAt
+      )
+        return warning("預覽已逾期，請 @我 重新整理商品資料。");
       const stamp = Math.max(now(), row.sent_at + 1);
       if (
         !db

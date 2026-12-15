@@ -1,3 +1,4 @@
+import { confirmProduct, uncertain, type ProductClient } from "./product-action.ts";
 import { createCards, type Click, type IntakeCard } from "./intake-cards.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -37,6 +38,7 @@ type BridgeOptions = {
   githubRequester?: string | undefined;
   grill?: Grill | undefined;
   cards?: boolean;
+  products?: ProductClient | undefined;
   download?: Parameters<typeof createAttachments>[0]["download"] | undefined;
   deliveryStateDir?: string | undefined;
   deliveryBase?: string | undefined;
@@ -106,6 +108,7 @@ export function openBridge({
   githubRequester,
   grill,
   cards: enableCards,
+  products,
   download,
   deliveryStateDir,
   deliveryBase,
@@ -254,7 +257,7 @@ export function openBridge({
       return channel.downloadResourceToFile(messageId, fileKey, type, dest);
     }) });
     const issues = createIssueFlow(db, status, tracker, githubRequester, digest(appId, chatId), attachments, now);
-    const intake = createIntake(db, status, issues, grill, attachments);
+    const intake = createIntake(db, status, issues, grill, attachments, cards ? products : undefined);
     const deliveryRepo = tracker?.repo ?? "";
     const queue = deliveryStateDir
       ? createDeliveryQueue({
@@ -395,7 +398,17 @@ export function openBridge({
         await team.reply(lookup(root)!, {
           id: digest("message",appId,chatId,id), text: answer, noSync: true,
         });
-        if (click.edit) {
+        const proposal = card.kind === "guide" && card.guide.intent === "product"
+          ? card.guide.proposal : undefined;
+        if (proposal) {
+          // Only a consumed native callback can cross this boundary. Never parse a chat command.
+          const result = await cards!.productResult(id, async () => {
+            if (answer !== confirmProduct) return "請在討論串 @我 修改商品資料。舊預覽已失效。";
+            if (!products) return "建立功能已停用。";
+            return products.confirm({ root, openId: requester }, proposal, receipt).catch(() => uncertain);
+          });
+          await status(root, "product-" + id, result);
+        } else if (click.edit) {
           issues.invalidateSummary(root);
           db.prepare("UPDATE grill_turns SET receipt=NULL,sent_at=NULL WHERE root=? AND id=?").run(root,card.turn);
           await status(root, "edit-" + id, "請在這個討論串 @我，告訴我想修改的地方。");

@@ -1,3 +1,4 @@
+import type { ProductClient } from "./product-action.ts";
 import { guideView, type Guide } from "./store-guide.ts";
 import { optionLine, type Question } from "./intake-cards.ts";
 import { pilotAttempts, type StartAttempt } from "./intake-pilot.ts";
@@ -46,7 +47,7 @@ function questionsText(questions: Question[]) {
   ].join("\n\n");
 }
 
-export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, grill?: Grill, attachments?: ReturnType<typeof createAttachments>) {
+export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, grill?: Grill, attachments?: ReturnType<typeof createAttachments>, products?: ProductClient) {
   db.exec(`CREATE TABLE IF NOT EXISTS grill_threads(root TEXT PRIMARY KEY, request TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS grill_turns(
       root TEXT NOT NULL, id TEXT NOT NULL, stamp INTEGER NOT NULL, answer TEXT,
@@ -141,6 +142,20 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
           return yield* operation(() => send(root, event + "-retry", retry));
         }
         decision = attempt.value;
+        const guide = decision.guide;
+        if (products && guide?.intent === "product") {
+          if (guide.draft) {
+            const draft = guide.draft;
+            delete guide.draft;
+            const preview = yield* operation(() =>
+              products.preview({ root, openId: msg.author.userId }, draft),
+            );
+            if (typeof preview === "string") guide.note = preview;
+            else guide.proposal = preview;
+          } else if (!guide.checklist) {
+            guide.collectForCreation = true;
+          }
+        }
         // Persist the exact wording before Lark claims its deterministic outbound key.
         db.prepare("UPDATE grill_turns SET decision=? WHERE root=? AND id=?").run(
           JSON.stringify(decision),
@@ -152,7 +167,9 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
         const guide = decision.guide;
         const view = guideView(guide);
         const text = [view.heading, ...view.lines, view.link?.url,
-          "可在討論串 @我 補充，或回「" + view.actions.join("」、「") + "」。"].filter(Boolean).join("\n");
+          guide.intent === "product" && guide.proposal
+            ? "僅接受按鈕確認。若看不到按鈕，請 @我 重新整理。"
+            : "可在討論串 @我 補充，或回「" + view.actions.join("」、「") + "」。"].filter(Boolean).join("\n");
         return yield* operation(() => send(root, event, text, {kind:"guide",turn:id,guide}));
       }
       // A plain reply answers a message that is not a request; it leaves no summary to confirm.

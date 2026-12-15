@@ -1,3 +1,4 @@
+import { productInstructions } from "./product-action.ts";
 import { guideDecision, skip, storeInstructions, storeLinks } from "./store-guide.ts";
 import type { Option, Question } from "./intake-cards.ts";
 import { resolveRoutes } from "../routes/resolve.ts";
@@ -238,7 +239,7 @@ function runPiEffect(
 export function createGrill(
   configPath: string,
   generate?: (input: GenerateInput) => string | Promise<string>,
-  { piTimeout = 90000, githubRepo, cards }: { piTimeout?: number; githubRepo?: string | undefined; cards?: boolean } = {},
+  { piTimeout = 90000, githubRepo, cards, products }: { products?: boolean; piTimeout?: number; githubRepo?: string | undefined; cards?: boolean } = {},
 ) {
   const configured = Effect.gen(function* () {
     const config = yield* Effect.try({
@@ -353,7 +354,7 @@ export function createGrill(
       const ask = (extra: string) => {
         const input = {
           model,
-          instructions: instructions + mapInstructions + (links ? "\n\n" + storeInstructions : "") + extra,
+          instructions: instructions + mapInstructions + (links ? "\n\n" + storeInstructions + (products && cards ? "\n"+productInstructions : "") : "") + extra,
           conversation: evidence ? { ...conversation, featureMap: evidence } : conversation,
           images,
         };
@@ -368,7 +369,7 @@ export function createGrill(
             if (!links || (value?.reply && !value.intent)) return validateDecision(value, maxQuestions);
             const { intent, ...delivery } = value;
             if (intent === "feature" || intent === "bug") return validateDecision(delivery, maxQuestions);
-            return {guide: guideDecision(value, links)};
+            return {guide: guideDecision(value, links, products && cards)};
           },
           catch: (cause) =>
             failure(

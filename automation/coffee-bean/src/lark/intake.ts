@@ -1,3 +1,4 @@
+import type { ProductClient } from "./product-action.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { Data, Effect } from "effect";
 import { transaction } from "../shared/sqlite.ts";
@@ -35,7 +36,7 @@ const demoQuestion = [
   "請在這個討論串 @我，回 A 或 B。這輪使用模擬 Issue。",
 ].join("\n");
 
-export function createIntake(db: DatabaseSync, send: Send, issues: Issues, grill?: Grill, attachments?: ReturnType<typeof createAttachments>) {
+export function createIntake(db: DatabaseSync, send: Send, issues: Issues, grill?: Grill, attachments?: ReturnType<typeof createAttachments>, products?: ProductClient) {
   db.exec(
     `CREATE TABLE IF NOT EXISTS intake_questions (
     root TEXT PRIMARY KEY, kind TEXT NOT NULL, requester TEXT NOT NULL);
@@ -48,7 +49,7 @@ export function createIntake(db: DatabaseSync, send: Send, issues: Issues, grill
   const question = (root: string) =>
     db.prepare("SELECT * FROM intake_questions WHERE root=?").get(root) as QuestionRow | undefined;
 
-  const conversation = createGrillFlow(db, send, issues, grill, attachments);
+  const conversation = createGrillFlow(db, send, issues, grill, attachments, products);
 
   const operation = <A>(f: () => A | Promise<A>) =>
     Effect.tryPromise({ try: async () => f(), catch: failure });
