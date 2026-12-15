@@ -247,9 +247,12 @@ test("parallel assignments keep valid reports and recover only the incomplete re
     ["required", ["data"]],
     ["advisory", ["style"]],
   ]);
+  expect(s.reviewFocus?.mode).toBe("full");
+  delete s.reviewFocus; // A legacy review that was already assigned.
   const attempts = s.plan!.assignments.map((a) => a.attempt);
   const seen: string[] = [];
   await advance(s, async (_, _role, owner, key, prompt) => {
+    expect(prompt).not.toContain("Review focus");
     seen.push(key);
     const decision =
       owner!.job === "review2"
@@ -270,6 +273,7 @@ test("parallel assignments keep valid reports and recover only the incomplete re
   expect(s.plan!.assignments[2]!.attempt).toBe(attempts[2]!);
   const retried: string[] = [];
   await advance(s, async (_, _role, owner, key, prompt) => {
+    expect(prompt).toContain('"mode":"full"');
     retried.push(key);
     return {
       actor: owner!,
@@ -734,7 +738,11 @@ test("Herdr carries the cause across a no-op fix without paying for another revi
   ) => {
     if (role === "reviewer") {
       reviews++;
-      if (reviews === 2) expect(prompt).toContain("wrong destination");
+      if (reviews === 2) {
+        expect(prompt).toContain("wrong destination");
+        expect(prompt).toContain('"changedPaths":["hello"]');
+        expect(prompt).toContain('"fromTree":"' + s.correctionContext!.reviews[0]!.tree);
+      } else expect(prompt).toContain('"mode":"full"');
       const reply = prompt
         .slice(prompt.indexOf("Review-assignment:"))
         .replace("<decision>", reviews === 1 ? "NEEDS_CHANGES" : "PASS");
@@ -1062,5 +1070,78 @@ test("interrupted duplicate review cannot become a confirmed finding on legacy r
         () => false,
       );
     expect(sent).toBe(true);
+  }
+});
+
+test("recovering a required reviewer preserves pending advisory prompt bytes and key", async () => {
+  for (const timing of ["before", "after", "current"]) {
+    const legacy = timing !== "current";
+    const { s } = setup();
+    s.reviewerPanes = ["w2:p1", "w3:p1"];
+    s.reviewers = [
+      { job: "review", session: "two" },
+      { job: "style", session: "three" },
+    ];
+    s.advisoryReviewer = s.reviewers[1]!;
+    await build(s);
+    await advance(s);
+    if (legacy) delete s.reviewFocus;
+    else
+      s.reviewFocus = {
+        mode: "correction",
+        tree: s.tree!,
+        fromTree: s.inputTree,
+        changedPaths: ["hello"],
+        guidance: "Review the correction.",
+      };
+    const pending: [string, string][] = [];
+    const required: [string, string][] = [];
+    const worker: typeof import("../../src/workers/delivery-worker.ts").turn = async (
+      _,
+      _role,
+      owner,
+      key,
+      prompt,
+    ) => {
+      if (owner!.job === "style") {
+        pending.push([key, prompt]);
+        return undefined;
+      }
+      required.push([key, prompt]);
+      return {
+        actor: owner!,
+        reply: prompt
+          .slice(prompt.indexOf("Review-assignment:"))
+          .replace("<decision>", required.length === 1 ? "INSUFFICIENT_EVIDENCE" : "PASS"),
+      };
+    };
+    await advance(s, worker);
+    recoverReview(s);
+    const restored = structuredClone(s);
+    if (legacy) {
+      // Old controllers saved one shared recovery marker before restart.
+      restored.priorAttempt = required[0]![0];
+      delete restored.recoveredAttempts;
+    }
+    if (timing === "after") {
+      pending[0]![1] = pending[0]![1].replace(
+        "\nDiff:",
+        "\nRecovered review on the same tree. The previous evidence was incomplete. Read the diff again and use the new attempt below.\nDiff:",
+      );
+    }
+    await advance(
+      restored,
+      worker,
+      () => true,
+      (job, key) => (job === "style" && key === pending[0]![0] ? pending[0]![1] : undefined),
+    );
+
+    expect(restored.result?.verdict).toBe("PASS");
+    expect(pending).toHaveLength(2);
+    expect(pending[1]).toEqual(pending[0]);
+    expect(required[0]![0]).not.toBe(required[1]![0]);
+    expect(required[1]![1]).toContain("Recovered review");
+    if (legacy) expect(required[1]![1]).not.toContain("Review focus");
+    else expect(required[1]![1]).toContain('"mode":"full"');
   }
 });

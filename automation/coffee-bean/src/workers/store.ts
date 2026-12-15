@@ -74,7 +74,7 @@ export type JobView = {
   id: string;
   checkout: string;
   owner: Runtime["backend"];
-  delivery?: {id:string; role:string};
+  delivery?: { id: string; role: string };
   target: string | null;
   status: string;
   observedAt: string | null;
@@ -115,7 +115,8 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
     checkout: job.checkout,
     owner: job.runtime.backend,
     ...(job.runtime.backend === "herdr" && job.runtime.delivery
-      ? {delivery:{id:job.runtime.delivery.id,role:job.runtime.delivery.role}} : {}),
+      ? { delivery: { id: job.runtime.delivery.id, role: job.runtime.delivery.role } }
+      : {}),
     target: job.binding?.target ?? job.pane,
     status,
     observedAt: job.observation?.at ?? null,
@@ -144,16 +145,26 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
 
 // A saved assignment precedes the durable send claim. A crash after that
 // claim must reconcile the original attempt instead of starting another one.
-export function operationSubmitted(state: string, job: string, key: string): boolean {
+function savedOperation(state: string, job: string, key: string) {
   const db = new DatabaseSync(join(state, "jobs.sqlite"), { readOnly: true, timeout: 1000 });
   try {
-    const row = db
-      .prepare("SELECT state FROM operations WHERE job_id=? AND request_key=?")
+    return db
+      .prepare("SELECT state, prompt FROM operations WHERE job_id=? AND request_key=?")
       .get(job, key);
-    return !!row && ["submitting", "accepted", "completed"].includes(String(row.state));
   } finally {
     db.close();
   }
+}
+
+export function operationSubmitted(state: string, job: string, key: string): boolean {
+  const row = savedOperation(state, job, key);
+  return !!row && ["submitting", "accepted", "completed"].includes(String(row.state));
+}
+
+export function operationPrompt(state: string, job: string, key: string) {
+  if (!existsSync(join(state, "jobs.sqlite"))) return;
+  const prompt = savedOperation(state, job, key)?.prompt;
+  if (typeof prompt === "string") return prompt;
 }
 
 export function readJobs(state: string): { jobs: JobView[]; notices: string[] } {

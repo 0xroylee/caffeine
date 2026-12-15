@@ -6,6 +6,8 @@ export type CorrectionContext = {
   reviews: {
     tree: string;
     round: number;
+    // Older contexts do not establish coverage of the other required scopes.
+    complete?: boolean;
     findings: { attempt: string; scopes: string[]; excerpt: string; truncated: boolean }[];
   }[];
   checks?: { tree: string; ids: string[] };
@@ -16,14 +18,13 @@ export function rememberReview(
   plan: ReviewPlan,
   reports: Record<string, string> | undefined,
 ) {
+  let complete = true;
   const findings = plan.assignments.flatMap((a) => {
+    if (a.mode !== "required") return [];
     const report = reports?.[a.attempt];
-    if (
-      a.mode !== "required" ||
-      !report ||
-      reportVerdict(plan.tree, report, a, plan) !== "NEEDS_CHANGES"
-    )
-      return [];
+    const verdict = reportVerdict(plan.tree, report, a, plan);
+    if (!verdict || verdict === "INSUFFICIENT_EVIDENCE") complete = false;
+    if (!report || verdict !== "NEEDS_CHANGES") return [];
     const text = report
       .split(/\r?\n/)
       .filter(
@@ -42,7 +43,7 @@ export function rememberReview(
     ];
   });
   if (findings.length) {
-    context.reviews.push({ tree: plan.tree, round: plan.round, findings });
+    context.reviews.push({ tree: plan.tree, round: plan.round, complete, findings });
     // Two rounds expose a failed assumption without replaying the whole transcript.
     if (context.reviews.length > 2) context.reviews.shift();
   }
