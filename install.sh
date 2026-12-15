@@ -1,10 +1,10 @@
 #!/bin/sh
 # One-command install for Coffee Bean.
-#   curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean-factory/main/install.sh | sh
 # Pass installer options after `-s --`, for example: ... | sh -s -- codex
 # COFFEE_BEAN_HOME picks the checkout directory (default ~/.coffee-bean).
 set -eu
-repo_url=${COFFEE_BEAN_REPO:-https://github.com/0xroylee/coffee-bean.git}
+repo_url=${COFFEE_BEAN_REPO:-https://github.com/0xroylee/coffee-bean-factory.git}
 home=${COFFEE_BEAN_HOME:-"$HOME/.coffee-bean"}
 
 say() { printf '\033[1m☕ %s\033[0m\n' "$*"; }

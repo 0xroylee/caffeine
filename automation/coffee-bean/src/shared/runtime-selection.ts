@@ -21,8 +21,8 @@ export function selectRuntime(value: unknown, purpose: "delivery" | "local" | "j
   if (!capabilities[name][purpose])
     throw new IncompatibleRuntime(
       name === "herdr"
-        ? "Herdr supports local Pi jobs and local delivery. Lark and PR delivery require Paseo."
-        : "Orca has no Coffee Bean adapter. Use Paseo for Lark or PR delivery. Local work supports Paseo and Herdr.",
+        ? "Herdr supports local Pi jobs and local delivery. PR delivery requires Paseo."
+        : "Orca has no Coffee Bean adapter. Use Paseo for PR delivery. Local work supports Paseo and Herdr.",
     );
   return name;
 }

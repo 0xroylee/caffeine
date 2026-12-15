@@ -34,7 +34,7 @@ case ${1:-} in
             echo "bean $command_name requires Node.js 24 or later." >&2
             exit 1
         fi
-        exec node "$repo/automation/coffee-bean/lark/$command_name.mjs" "$@"
+        exec node "$repo/automation/coffee-bean/workflow/$command_name.mjs" "$@"
         ;;
     blueprint|workflow)
         command_name=$1
