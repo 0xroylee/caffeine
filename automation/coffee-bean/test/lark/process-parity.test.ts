@@ -74,7 +74,8 @@ async function runFixture(site: Site, kind: keyof typeof cases, runtime: string)
         env: {
           ...process.env,
           HOME: dir,
-          PATH: site === "git" && kind === "missing" ? bin : `${bin}:/usr/bin:/bin`,
+          // A runner may have gh, git or paseo on the system PATH.
+          PATH: kind === "missing" ? bin : `${bin}:/usr/bin:/bin`,
         },
       });
       let stdout = "";
