@@ -149,7 +149,7 @@ Each model call receives the task, this interview's earlier replies and decision
 
 Enable the interview first. In the Lark Developer Console for the **same app ID**, open Events & callbacks → Callback subscription, choose the existing long connection and add `card.action.trigger`. Keep the message subscriptions. Publish the app version and wait for approval. A connected listener alone cannot verify the callback subscription.
 
-Set `COFFEE_LARK_INTAKE_CARDS=1` in the listener environment and restart it. Card mode asks one decision per turn even when `maxQuestions` is higher. The original requester can tap an option or @mention the bot with a letter or their own answer in the thread. Intent questions are neutral. Reversible design preferences can offer **交給你決定**. A missing fact gets a direct question. **我要修改** requests a new message. **確認需求** saves the summary only. The configured requester must still type **確認，只建 Issue** to file or **開始實作** to launch delivery.
+Set `COFFEE_LARK_INTAKE_CARDS=1` in the listener environment and restart it. Card mode asks one decision per turn even when `maxQuestions` is higher. The original requester can tap an option or @mention the bot with a letter or their own answer in the thread. Intent questions are neutral. Reversible design preferences can offer **交給你決定**. A missing fact gets a direct question. **我要修改** requests a new message. **確認需求** saves the summary only. On a delivery-enabled GitHub brief, the configured requester can tap **確認並開始** to confirm and start delivery. To file a new issue without starting work, type **確認，只建 Issue**.
 
 In spool mode, clicks arrive only through super 社長 forwarding (the companion super-shacho PR), and super 社長 supplies the toast. Coffee Bean updates the original card for everyone after an accepted click or a later answer. Card updates require `im:message:send_as_bot`, `im:message:update`, or `im:message`; if the scope is missing, the next reply still arrives and the listener logs a warning. Keep `COFFEE_LARK_INTAKE_CARDS` off in a live spool installation until both PRs merge.
 
@@ -245,7 +245,7 @@ Install Poppler for PDF text extraction, for example with `brew install poppler`
    ```
 
 3. Restart the listener to load the settings. For a foreground listener, press Ctrl+C and rerun the `listen` command. For a macOS service, use the restart command below.
-4. From that requester's Lark account, mention Coffee Bean Factory in a **new group message** with a real task. In its reply thread, mention the bot and describe the result you expect. Read the repo, task, and acceptance condition in the summary. Reply **確認，只建 Issue** to receive the GitHub link. Repeating the confirmation returns the same issue.
+4. From that requester's Lark account, mention Coffee Bean Factory in a **new group message** with a real task. In its reply thread, mention the bot and describe the result you expect. Read the repo, task, and acceptance condition in the summary. When the summary offers delivery, mention the bot and reply **確認並開始** or **confirm and start**. To file without authorizing delivery, use **確認，只建 Issue**. Repeating the confirmation cannot file a second issue.
 
 ## Take the issue to a reviewable PR
 
@@ -253,7 +253,7 @@ Lark supports managed delivery on Paseo. For an explicit runtime request, the co
 
 On the listener host, [install the delivery skills](../../../README.md#install-on-a-paseo-host), sign in to the model providers, and check that `paseo daemon status` reports a running daemon. The GitHub account needs permission to push a branch and open a PR. Set `COFFEE_DELIVERY_STATE` to a second full, private path in the settings file. If the repo takes feature PRs on a branch other than its default branch, set `COFFEE_GITHUB_BASE` to that branch, for example `integration`. Then restart the listener. A job keeps the base and baseline it started with.
 
-After the issue link and the bot's invitation appear, the original requester can mention Coffee Bean Factory and send **開始實作**. Coffee Bean Factory implements the task, tests it, and gets an independent review. Open the PR link it posts in that thread. If the run ends without a PR, the thread gets its reason once: **等待決定：** when a person owes a decision, or **已結束，未開 PR：** when the run finished.
+If you chose to file first, wait for the issue link and invitation, then mention Coffee Bean Factory and send **開始實作** in the original thread. A combined approval already includes that start. The listener edits the progress reply as work starts and finishes. If Lark refuses an edit, the listener can post a replacement. Coffee Bean Factory implements the task, tests it, and gets an independent review. Open the PR link it posts in that thread. If the run ends without a PR, the thread gets its reason once: **等待決定：** when a person owes a decision, or **已結束，未開 PR：** when the run finished.
 
 For an existing issue, mention Coffee Bean Factory in a new group message and send **釐清 #123** or **開始實作 #123**. You can use the full GitHub issue URL in place of `#123`. Reply **確認需求** to save the brief for later, or reply **開始實作** after reviewing the latest brief to start the run. If the issue closes, kickoff stops. If the title or body changes, the bot asks you to check an updated brief.
 

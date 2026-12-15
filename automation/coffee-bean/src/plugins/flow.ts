@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { createDeliveryQueue, type DeliveryBackend } from "../lark/delivery-queue.ts";
-import { issueReference, type Receipt, type Tracker } from "../lark/github.ts";
+import {
+  isCombinedConfirmation,
+  isIssueConfirmation,
+  issueReference,
+  issueTitle,
+  type Receipt,
+  type Tracker,
+} from "../lark/github.ts";
 import { openDeliveryClaims } from "./claims.ts";
 import type {
   ChatTransport,
@@ -25,6 +32,8 @@ type Row = {
   preapproved: number;
   approval_rules: string | null;
   start_authorized: number;
+  confirmation_mode: string;
+  github_snapshot: string | null;
   linked_existing: number;
   snapshot_body: string | null;
   ticket_id: string | null;
@@ -39,8 +48,8 @@ type Row = {
 };
 const digest = (...items: unknown[]) =>
   createHash("sha256").update(JSON.stringify(items)).digest("hex");
-const confirm = (text: string) =>
-  /^(?:confirm|確認\s*[,，、]?\s*只建\s*issue)[.。!！]?$/iu.test(text);
+class ChangedTicket extends Error {}
+const confirm = (text: string) => /^confirm[.。!！]?$/iu.test(text) || isIssueConfirmation(text);
 const start = (text: string) => /^(?:start delivery|開始實作)[.。!！]?$/iu.test(text);
 const closed = (t: Ticket) =>
   /^(?:closed|canceled|cancelled|done|completed)$/i.test(t.state) ||
@@ -88,6 +97,11 @@ export function createPluginFlow(options: {
     CREATE TABLE IF NOT EXISTS plugin_events(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS plugin_summary_policies(root TEXT NOT NULL, event TEXT NOT NULL, policy TEXT NOT NULL, PRIMARY KEY(root,event));
     CREATE TABLE IF NOT EXISTS intake_questions(root TEXT PRIMARY KEY, kind TEXT NOT NULL, requester TEXT NOT NULL);`);
+  const columns = db.prepare("PRAGMA table_info(plugin_threads)").all() as { name: string }[];
+  if (!columns.some((column) => column.name === "confirmation_mode"))
+    db.exec("ALTER TABLE plugin_threads ADD COLUMN confirmation_mode TEXT NOT NULL DEFAULT ''");
+  if (!columns.some((column) => column.name === "github_snapshot"))
+    db.exec("ALTER TABLE plugin_threads ADD COLUMN github_snapshot TEXT");
   const identity = JSON.stringify([
     settings.namespace,
     settings.requester,
@@ -107,7 +121,11 @@ export function createPluginFlow(options: {
       .prepare("SELECT policy FROM plugin_summary_policies WHERE root=? AND event=?")
       .get(root, event) as { policy: string } | undefined;
     if (!saved) return undefined;
-    const value = JSON.parse(saved.policy) as { enabled?: unknown; rules?: unknown };
+    const value = JSON.parse(saved.policy) as {
+      enabled?: unknown;
+      rules?: unknown;
+      manualCombined?: unknown;
+    };
     if (typeof value.enabled !== "boolean" || typeof value.rules !== "string")
       throw new Error("Invalid presented ready policy.");
     const parsed = JSON.parse(value.rules) as unknown;
@@ -117,7 +135,12 @@ export function createPluginFlow(options: {
       parsed.some((list) => !Array.isArray(list) || list.some((item) => typeof item !== "string"))
     )
       throw new Error("Invalid presented ready rules.");
-    return { enabled: value.enabled, rules: value.rules, lists: parsed as [string[], string[]] };
+    return {
+      enabled: value.enabled,
+      rules: value.rules,
+      lists: parsed as [string[], string[]],
+      manualCombined: value.manualCombined === true,
+    };
   };
   const row = (root: string) =>
     db.prepare("SELECT * FROM plugin_threads WHERE root=?").get(root) as Row | undefined;
@@ -126,6 +149,12 @@ export function createPluginFlow(options: {
     acceptance: string,
     presented: NonNullable<ReturnType<typeof summaryPolicy>>,
   ) {
+    if (presented.manualCombined) {
+      const readiness = presented.enabled
+        ? ` “confirm” also authorizes automatic delivery at states ${JSON.stringify(presented.lists[0])} or labels ${JSON.stringify(presented.lists[1])}.`
+        : " “confirm” files the ticket without starting delivery.";
+      return `Brief: ${r.request}\nAcceptance: ${acceptance}\nReply “confirm and start” or “確認並開始” to file the ${tracker.kind} ticket and start delivery.${readiness} Reply “issue only” or “確認，只建 Issue” to file only.`;
+    }
     const readiness = presented.enabled
       ? ` The team preapproved starting at states ${JSON.stringify(presented.lists[0])} or labels ${JSON.stringify(presented.lists[1])}.`
       : " This does not start delivery.";
@@ -135,6 +164,8 @@ export function createPluginFlow(options: {
     `<!-- coffee-bean-${type} ${digest(settings.namespace, root, settings.githubRepo)} -->`;
   const issueBody = (r: Row) =>
     `${r.request}\n\n## Acceptance\n\n${r.accepted}\n\n${marker(r.root, "ticket")}`;
+  const deliveryBody = (r: Row) =>
+    `${r.request}\n\n## Acceptance\n\n${r.accepted}\n\nSource: ${r.ticket_url}\n\n${marker(r.root, "delivery")}`;
   const send = (root: string, event: string, text: string) => transport.send(root, event, text);
   const issues = {
     enabledFor: (user: string) => user === settings.requester,
@@ -210,7 +241,8 @@ export function createPluginFlow(options: {
       }
     }
     if (!found) return null;
-    if (!validTicket(found, r)) throw new Error("Ticket does not match the confirmed brief.");
+    if (!validTicket(found, r))
+      throw new ChangedTicket("Ticket does not match the confirmed brief.");
     if (tracker.kind === "github" && !issueReference(settings.githubRepo, found.url))
       throw new Error("Unexpected GitHub ticket URL.");
     db.prepare(
@@ -234,18 +266,25 @@ export function createPluginFlow(options: {
       return;
     }
     if (!validTicket(ticket, r) || (r.ticket_url && ticket.url !== r.ticket_url))
-      throw new Error("Ticket no longer matches the confirmed brief.");
+      throw new ChangedTicket("Ticket no longer matches the confirmed brief.");
+    // The persisted mode keeps replayed ticket notices identical across config changes.
+    const next =
+      r.confirmation_mode === "combined"
+        ? "Delivery is authorized. Preparing the ticket for delivery."
+        : r.confirmation_mode === "preapproved"
+          ? "Delivery may start automatically if the approved readiness rules still apply and match. To start manually, reply “start delivery”."
+          : "To start delivery, reply “start delivery”.";
     const receipt = await send(
       root,
       "ticket-filed-" + r.summary_event,
-      `${r.linked_existing ? "Ticket linked" : "Ticket filed"}: ${ticket.url}\nTo start delivery, reply “start delivery”.`,
+      `${r.linked_existing ? "Ticket linked" : "Ticket filed"}: ${ticket.url}\n${next}`,
     );
     if (validReceipt(receipt))
       db.prepare(
         "UPDATE plugin_threads SET guide_id=?,guide_at=? WHERE root=? AND guide_id IS NULL",
       ).run(receipt.messageId!, receipt.sentAt!, root);
   }
-  async function verifyDeliveryIssue(url: string, r: Row) {
+  async function verifyDeliveryIssue(url: string, r: Row, bind = false) {
     const ref = issueReference(settings.githubRepo, url);
     if (!ref) throw new Error("Unexpected GitHub issue URL.");
     const existing = await github.read!(ref.number);
@@ -256,7 +295,18 @@ export function createPluginFlow(options: {
         ? existing.body.trim() !== (r.snapshot_body ?? "").trim()
         : !existing.body.includes(r.accepted!))
     )
-      throw new Error("Linked GitHub issue does not match the confirmed brief or is closed.");
+      throw new ChangedTicket(
+        "Linked GitHub issue does not match the confirmed brief or is closed.",
+      );
+    if (tracker.kind === "linear") {
+      const snapshot = digest(existing.title, existing.body);
+      if (bind)
+        db.prepare(
+          "UPDATE plugin_threads SET github_snapshot=? WHERE root=? AND github_snapshot IS NULL",
+        ).run(snapshot, r.root);
+      const saved = row(r.root)!.github_snapshot;
+      if (saved && saved !== snapshot) throw new ChangedTicket("Linked GitHub issue changed.");
+    }
   }
   async function inspectDeliveryIssue(root: string, ticket: Ticket): Promise<string | null> {
     const r = row(root)!;
@@ -266,7 +316,7 @@ export function createPluginFlow(options: {
         githubLinks(ticket.body).some((link) => link.toLowerCase() !== r.github_url!.toLowerCase())
       )
         throw new Error("Conflicting GitHub delivery links.");
-      await verifyDeliveryIssue(r.github_url, r);
+      await verifyDeliveryIssue(r.github_url, r, true);
       return r.github_url;
     }
     const mark = marker(root, "delivery");
@@ -280,30 +330,25 @@ export function createPluginFlow(options: {
     if (found && matching[0] && found.toLowerCase() !== matching[0].toLowerCase())
       throw new Error("Conflicting GitHub delivery links.");
     const url = matching[0] ?? found;
-    if (url) await verifyDeliveryIssue(url, r);
+    if (url) await verifyDeliveryIssue(url, r, true);
     return url ?? null;
   }
-  async function deliveryIssue(
-    root: string,
-    ticket: Ticket,
-    inspected: string | null,
-  ): Promise<string | null> {
+  async function deliveryIssue(root: string, inspected: string | null): Promise<string | null> {
     let r = row(root)!;
     if (r.github_url) return r.github_url;
     const mark = marker(root, "delivery");
     let url = inspected;
     if (!url && !r.github_claimed) {
+      // Bind the intended contents before the write, even if its response or first read is lost.
+      const body = deliveryBody(r);
       const claim = db
         .prepare(
-          "UPDATE plugin_threads SET github_claimed=1 WHERE root=? AND github_claimed=0 AND github_url IS NULL",
+          "UPDATE plugin_threads SET github_claimed=1,github_snapshot=? WHERE root=? AND github_claimed=0 AND github_url IS NULL",
         )
-        .run(root).changes;
+        .run(digest(r.title, body), root).changes;
       if (claim) {
         try {
-          url = await github.create(
-            r.title,
-            `${r.request}\n\n## Acceptance\n\n${r.accepted}\n\nSource: ${ticket.url}\n\n${mark}`,
-          );
+          url = await github.create(r.title, body);
         } catch {
           url = await github.find(mark);
         }
@@ -343,17 +388,40 @@ export function createPluginFlow(options: {
     return send(
       r.root,
       "ticket-changed-" + r.summary_event,
-      "The ticket changed or is closed. For an open ticket, reply here with revised acceptance checks to review a fresh brief before delivery.",
+      "The ticket or linked GitHub issue changed or is closed. Restore the confirmed issue, or reply with revised acceptance checks to review a fresh brief before delivery.",
     );
   }
   async function verifyRetry(root: string) {
     const r = row(root);
     if (!r?.confirmed || !r.ticket_id || !r.github_url || !r.accepted || !r.guide_id)
       throw new Error("No confirmed delivery for this thread.");
-    await verifyDeliveryIssue(r.github_url, r);
+    if (tracker.kind === "linear" && !r.github_snapshot) {
+      if (r.github_claimed) {
+        db.prepare(
+          "UPDATE plugin_threads SET github_snapshot=? WHERE root=? AND github_snapshot IS NULL",
+        ).run(digest(r.title, deliveryBody(r)), root);
+      } else {
+        await send(
+          root,
+          "retry-held-legacy-" + r.summary_event,
+          "Delivery is on hold because the original GitHub issue snapshot is unavailable. Check both tickets before requesting a fresh manual start.",
+        );
+        throw new Error("Missing original GitHub issue snapshot.");
+      }
+    }
+    try {
+      await verifyDeliveryIssue(r.github_url, r);
+    } catch (error) {
+      if (error instanceof ChangedTicket) await requestRevision(r);
+      throw error;
+    }
     // Read the source last. For GitHub this snapshot verifies the body, state and labels together.
     const ticket = await tracker.read(r.ticket_id);
-    if (!currentTicket(r, ticket) || (!r.start_authorized && !ready(r, ticket))) {
+    if (!currentTicket(r, ticket)) {
+      await requestRevision(r);
+      throw new ChangedTicket("The confirmed ticket changed.");
+    }
+    if (!r.start_authorized && !ready(r, ticket)) {
       await send(
         root,
         "retry-held-" + r.summary_event,
@@ -382,8 +450,7 @@ export function createPluginFlow(options: {
     async function checkTicketAgain() {
       const checkedAgain = await tracker.read(ticket.id);
       if (!currentTicket(r!, checkedAgain)) {
-        await requestRevision(r!);
-        throw new Error("Ticket changed during delivery preparation.");
+        throw new ChangedTicket("Ticket changed during delivery preparation.");
       }
       if (preapproved && !ready(r!, checkedAgain)) throw new Error("Ticket is no longer ready.");
     }
@@ -408,7 +475,7 @@ export function createPluginFlow(options: {
       );
       return;
     }
-    const url = await deliveryIssue(root, ticket, inspected);
+    const url = await deliveryIssue(root, inspected);
     if (!url) {
       await send(
         root,
@@ -417,7 +484,7 @@ export function createPluginFlow(options: {
       );
       return;
     }
-    if (!inspected) await verifyDeliveryIssue(url, r);
+    await verifyDeliveryIssue(url, r, true);
     const fresh = row(root)!;
     if (tracker.kind === "linear" && !fresh.linked) {
       if (!tracker.findGithubLink || !tracker.linkGithub)
@@ -449,7 +516,7 @@ export function createPluginFlow(options: {
       db.prepare("UPDATE plugin_threads SET linked=1 WHERE root=?").run(root);
     }
     const afterEffects = row(root)!;
-    if (afterEffects.github_claimed || afterEffects.link_claimed) {
+    if (tracker.kind === "linear" || afterEffects.github_claimed || afterEffects.link_claimed) {
       // A write may have landed in this attempt or been recovered after interruption.
       await checkTicketAgain();
       await verifyDeliveryIssue(url, r);
@@ -496,7 +563,14 @@ export function createPluginFlow(options: {
     let r = row(msg.root);
     const text = msg.text.trim();
     if (!r) {
-      if (!msg.mention || !text || confirm(text) || start(text) || statusCommand(text)) {
+      if (
+        !msg.mention ||
+        !text ||
+        confirm(text) ||
+        isCombinedConfirmation(text) ||
+        start(text) ||
+        statusCommand(text)
+      ) {
         db.prepare("UPDATE plugin_events SET done=1 WHERE id=?").run(msg.id);
         return;
       }
@@ -556,7 +630,7 @@ export function createPluginFlow(options: {
       } else
         db.prepare(
           "INSERT OR IGNORE INTO plugin_threads(root,requester,title,request) VALUES(?,?,?,?)",
-        ).run(msg.root, msg.user, text.split(/\r?\n/)[0]!.slice(0, 180), text);
+        ).run(msg.root, msg.user, issueTitle(text), text);
       db.prepare(
         "INSERT OR IGNORE INTO intake_questions(root,kind,requester) VALUES(?,'github',?)",
       ).run(msg.root, msg.user);
@@ -588,21 +662,30 @@ export function createPluginFlow(options: {
         msg.timestamp > r.guide_at &&
         (!msg.parent || msg.parent === msg.root || msg.parent === r.guide_id)
       ) {
-        db.prepare("UPDATE plugin_threads SET start_authorized=1 WHERE root=?").run(msg.root);
-        await launch(msg.root, false);
+        if (!queue)
+          await send(
+            msg.root,
+            "delivery-disabled",
+            "Delivery is not configured; no work has started.",
+          );
+        else {
+          db.prepare("UPDATE plugin_threads SET start_authorized=1 WHERE root=?").run(msg.root);
+          await launch(msg.root, false);
+        }
       } else
         await send(
           msg.root,
           "start-too-early-" + msg.id,
           "Confirm the brief and wait for the ticket link before starting delivery.",
         );
-    } else if (confirm(text)) {
+    } else if (confirm(text) || isCombinedConfirmation(text)) {
       const presented = r.summary_event ? summaryPolicy(msg.root, r.summary_event) : undefined;
       if (
         !r.accepted ||
         !r.summary_id ||
         !r.summary_at ||
         !presented ||
+        (isCombinedConfirmation(text) && (!presented.manualCombined || !queue)) ||
         msg.timestamp <= r.summary_at ||
         (msg.parent && msg.parent !== msg.root && msg.parent !== r.summary_id)
       )
@@ -612,20 +695,27 @@ export function createPluginFlow(options: {
           "Review the latest brief before confirming.",
         );
       else {
+        const combined = isCombinedConfirmation(text);
+        const automatic = !!queue && !combined && !isIssueConfirmation(text) && presented.enabled;
         const confirmed = db
           .prepare(
-            "UPDATE plugin_threads SET confirmed=1,preapproved=?,approval_rules=? WHERE root=? AND confirmed=0 AND summary_event=? AND summary_id=? AND summary_at=?",
+            "UPDATE plugin_threads SET confirmed=1,preapproved=?,approval_rules=?,start_authorized=?,confirmation_mode=? WHERE root=? AND confirmed=0 AND summary_event=? AND summary_id=? AND summary_at=?",
           )
           .run(
-            Number(presented.enabled),
+            Number(automatic),
             presented.rules,
+            Number(combined),
+            combined ? "combined" : automatic ? "preapproved" : "ticket",
             msg.root,
             r.summary_event,
             r.summary_id,
             r.summary_at,
           );
-        if (confirmed.changes || row(msg.root)?.confirmed) await file(msg.root);
-        else
+        if (confirmed.changes || row(msg.root)?.confirmed) {
+          await file(msg.root);
+          if (confirmed.changes && combined && row(msg.root)?.guide_id)
+            await launch(msg.root, false);
+        } else
           await send(
             msg.root,
             "confirm-stale-" + msg.id,
@@ -649,7 +739,7 @@ export function createPluginFlow(options: {
         ) {
           db.prepare(
             `UPDATE plugin_threads SET title=?,request=?,snapshot_body=?,linked_existing=1,
-              confirmed=0,preapproved=0,approval_rules=NULL,start_authorized=0,
+              confirmed=0,preapproved=0,approval_rules=NULL,start_authorized=0,confirmation_mode='',github_snapshot=NULL,
               guide_id=NULL,guide_at=NULL,accepted=NULL,summary_id=NULL,summary_at=NULL
               WHERE root=? AND confirmed=1 AND summary_event=?`,
           ).run(
@@ -673,7 +763,11 @@ export function createPluginFlow(options: {
         ).run(
           msg.root,
           msg.id,
-          JSON.stringify({ enabled: settings.autoStartReady === true, rules: rules() }),
+          JSON.stringify({
+            enabled: !!queue && settings.autoStartReady === true,
+            rules: rules(),
+            manualCombined: !!queue,
+          }),
         );
         const presented = summaryPolicy(msg.root, msg.id)!;
         const receipt = await send(msg.root, "summary-" + msg.id, summaryText(r, text, presented));
@@ -691,7 +785,9 @@ export function createPluginFlow(options: {
         try {
           await handleMessage(msg);
         } catch (error) {
-          if (msg.user === settings.requester)
+          if (error instanceof ChangedTicket && row(msg.root))
+            await requestRevision(row(msg.root)!);
+          else if (msg.user === settings.requester)
             await send(
               msg.root,
               "operation-error-" + msg.id,
@@ -708,16 +804,38 @@ export function createPluginFlow(options: {
     },
     retryOutbound: (root: string, event: string, retry: () => Promise<void>) =>
       serial(root, async () => {
+        if (event === "implementation-pr-v1") return queue ? queue.retryRejectedPr(root) : true;
         const current = row(root);
         if (
           !current ||
           (event.startsWith("summary-") &&
             (current.confirmed || event !== "summary-" + current.summary_event)) ||
+          (event === "ticket-pending" && current.ticket_id) ||
           (event.startsWith("ticket-filed-") &&
             (!current.confirmed || event !== "ticket-filed-" + current.summary_event)) ||
+          (event.startsWith("ticket-changed-") &&
+            (!current.confirmed ||
+              event !== "ticket-changed-" + current.summary_event ||
+              !!queue?.status(root)?.runId)) ||
+          (event.startsWith("retry-held-") &&
+            (!current.confirmed ||
+              (event !== "retry-held-" + current.summary_event &&
+                event !== "retry-held-legacy-" + current.summary_event) ||
+              !!queue?.status(root)?.runId)) ||
           (event === "brief-question" && current.accepted)
         )
           return false;
+        if (event.startsWith("ticket-changed-") && current.ticket_id) {
+          try {
+            const ticket = await tracker.read(current.ticket_id);
+            if (currentTicket(current, ticket)) {
+              if (current.github_url) await verifyDeliveryIssue(current.github_url, current);
+              return false;
+            }
+          } catch {
+            // Keep the blocker retryable when its current state cannot be verified.
+          }
+        }
         await retry();
         return true;
       }),
@@ -773,6 +891,11 @@ export function createPluginFlow(options: {
           const reason = (error as Error).message;
           console.error("Plugin thread reconciliation failed:", reason);
           try {
+            if (error instanceof ChangedTicket) {
+              const current = row(r.root);
+              if (current) await requestRevision(current);
+              continue;
+            }
             await send(
               r.root,
               "reconcile-error-" + digest(reason).slice(0, 16),

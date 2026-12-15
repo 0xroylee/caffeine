@@ -106,6 +106,95 @@ test("a status or malformed delay without the SDK's explicit 429 proof remains a
   }
 });
 
+test("a rejected PR is exposed as unsent only when due and a blocker clears its old body", async () => {
+  const db = new DatabaseSync(":memory:");
+  let now = 1000,
+    posts = 0;
+  const sent: string[] = [];
+  const transport = durableTransport(
+    db,
+    async (_root, text) => {
+      posts++;
+      sent.push(text);
+      if (posts === 1)
+        throw Object.assign(new Error("429"), {
+          code: "slack_webapi_rate_limited_error",
+          retryAfter: 1,
+        });
+      return { id: `p${posts}`, timestamp: now };
+    },
+    () => now,
+  );
+  try {
+    await transport.send("r", "implementation-pr-v1", "Old PR");
+    expect(transport.receipt("r", "implementation-pr-v1")).toBe("pending");
+    now += 1000;
+    expect(transport.receipt("r", "implementation-pr-v1")).toBeNull();
+    await transport.retryDue();
+    expect(posts).toBe(1);
+    await transport.send("r", "implementation-blocked-head", "Head changed");
+    expect(
+      db
+        .prepare("SELECT * FROM plugin_outbound WHERE root='r' AND event='implementation-pr-v1'")
+        .get(),
+    ).toBeUndefined();
+    await transport.send("r", "implementation-pr-v1", "New verified PR");
+    expect(sent).toEqual(["Old PR", "Head changed", "New verified PR"]);
+  } finally {
+    db.close();
+  }
+});
+
+test("an ambiguous PR failure is never cleared or retried by a blocker", async () => {
+  const db = new DatabaseSync(":memory:");
+  let posts = 0;
+  const transport = durableTransport(db, async () => {
+    posts++;
+    throw new Error("unknown outcome");
+  });
+  try {
+    await transport.send("r", "implementation-pr-v1", "Old PR");
+    await transport.send("r", "implementation-blocked-head", "Head changed");
+    await transport.retryDue();
+    expect(transport.receipt("r", "implementation-pr-v1")).toBe("pending");
+    await expect(transport.send("r", "implementation-pr-v1", "New PR")).rejects.toThrow(
+      "different text",
+    );
+    expect(posts).toBe(2);
+  } finally {
+    db.close();
+  }
+});
+
+test("a superseded rejected PR is dropped and a newly verified PR can be sent", async () => {
+  const db = new DatabaseSync(":memory:");
+  let now = 1000,
+    calls = 0;
+  const transport = durableTransport(
+    db,
+    async () => {
+      calls++;
+      if (calls === 1)
+        throw Object.assign(new Error("429"), {
+          code: "slack_webapi_rate_limited_error",
+          retryAfter: 1,
+        });
+      return { id: "p2", timestamp: now };
+    },
+    () => now,
+  );
+  try {
+    await transport.send("r", "implementation-pr-v1", "Old PR");
+    now += 1000;
+    await transport.retryDue(async () => false);
+    expect(calls).toBe(1);
+    expect(transport.receipt("r", "implementation-pr-v1")).toBeNull();
+    expect((await transport.send("r", "implementation-pr-v1", "New PR")).state).toBe("sent");
+  } finally {
+    db.close();
+  }
+});
+
 test("a rate-limited summary is retried and its receipt enables only a later confirmation", async () => {
   const { createPluginFlow } = await import("../../src/plugins/flow.ts");
   const db = new DatabaseSync(":memory:");
@@ -195,5 +284,137 @@ test("a rate-limited summary is retried and its receipt enables only a later con
   } finally {
     await flow.close();
     db.close();
+  }
+});
+
+test("progress edits the original ticket after restart, keeps the issue link and never replays a stale start", async () => {
+  const db = new DatabaseSync(":memory:");
+  const posts: string[] = [],
+    edits: string[] = [];
+  let clock = 100,
+    limited = true;
+  const connect = () =>
+    durableTransport(
+      db,
+      async (_root, text) => {
+        posts.push(text);
+        return { id: "post-" + posts.length, timestamp: clock };
+      },
+      () => clock,
+      async (_root, id, text) => {
+        edits.push(id + " " + text);
+        if (limited) {
+          limited = false;
+          throw Object.assign(new Error("rate limit"), {
+            code: "slack_webapi_rate_limited_error",
+            retryAfter: 2,
+          });
+        }
+        return id;
+      },
+    );
+  try {
+    let transport = connect();
+    const issue = "https://github.com/org/app/issues/12";
+    await transport.send(
+      "root",
+      "ticket-filed-r",
+      "Ticket filed: " + issue + "\nTo start, reply in this thread",
+    );
+    expect((await transport.send("root", "implementation-start-v1", "Started")).state).toBe(
+      "pending",
+    );
+    transport = connect();
+    const pr = "Ready https://github.com/org/app/pull/13";
+    expect((await transport.send("root", "implementation-pr-v1", pr)).messageId).toBe("post-1");
+    clock += 3000;
+    await transport.retryDue();
+    await transport.send("root", "implementation-pr-v1", pr);
+    expect(posts).toHaveLength(1);
+    expect(edits).toHaveLength(2);
+    expect(edits.at(-1)).toBe("post-1 Ticket filed: " + issue + "\n" + pr);
+    await transport.send("another", "implementation-start-v1", "Running");
+    await transport.send("another", "implementation-blocked-reason", "Blocked");
+    expect(edits.at(-1)).toBe("post-2 Blocked");
+  } finally {
+    db.close();
+  }
+});
+
+test("restored jobs keep the original notice without an anchor and preserve Linear ticket context", async () => {
+  const db = new DatabaseSync(":memory:");
+  const posts: string[] = [],
+    edits: string[] = [];
+  db.exec(`CREATE TABLE implementation_jobs(root TEXT PRIMARY KEY, issue_url TEXT);
+    INSERT INTO implementation_jobs VALUES
+      ('old','https://github.com/org/app/issues/12'),
+      ('linear','https://github.com/org/app/issues/13')`);
+  const transport = durableTransport(
+    db,
+    async (_root, text) => {
+      posts.push(text);
+      return { id: `post-${posts.length}`, timestamp: 100 };
+    },
+    () => 100,
+    async (_root, _id, text) => {
+      edits.push(text);
+      return _id;
+    },
+  );
+  try {
+    const notice = "Ready https://github.com/org/app/pull/14";
+    await transport.send("old", "implementation-pr-v1", notice);
+    await transport.send("old", "implementation-pr-v1", notice);
+    expect(posts).toEqual([notice]);
+    await transport.send(
+      "linear",
+      "ticket-filed-event",
+      "Ticket filed: https://linear.app/team/issue/ABC-1",
+    );
+    await transport.send("linear", "ticket-changed-event", "Review the modified ticket");
+    expect(edits.pop()).toBe(
+      "Ticket filed: https://linear.app/team/issue/ABC-1\nReview the modified ticket",
+    );
+    const renewed = "Ticket linked: https://linear.app/team/issue/ABC-1";
+    await transport.send("linear", "ticket-filed-renewed", renewed);
+    expect(edits.pop()).toBe(renewed);
+    expect(posts).toHaveLength(2);
+    await transport.send("linear", "implementation-pr-v1", notice);
+    expect(edits).toEqual([
+      "Ticket linked: https://linear.app/team/issue/ABC-1\nhttps://github.com/org/app/issues/13\n" +
+        notice,
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+test("only a definite edit refusal permits a new progress post", async () => {
+  for (const refused of [true, false]) {
+    const db = new DatabaseSync(":memory:");
+    let calls = 0,
+      edits = 0;
+    const connect = () =>
+      durableTransport(
+        db,
+        async () => ({ id: String(++calls), timestamp: 5 }),
+        () => 10,
+        async () => {
+          edits++;
+          if (!refused) throw new Error("lost response");
+          return null;
+        },
+      );
+    try {
+      const t = connect();
+      await t.send("root", "implementation-start-v1", "Started");
+      await t.send("root", "implementation-pr-v1", "Verified");
+      const repeat = await connect().send("root", "implementation-pr-v1", "Verified");
+      expect(repeat.state).toBe(refused ? "sent" : "pending");
+      expect(edits).toBe(1);
+      expect(calls).toBe(refused ? 2 : 1);
+    } finally {
+      db.close();
+    }
   }
 });

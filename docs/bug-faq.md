@@ -1,5 +1,9 @@
 # Bug FAQ
 
+## Why did Bean cut a GitHub issue title off mid-sentence?
+
+In [issue #148](https://github.com/0xroylee/coffee-bean-factory/issues/148), the old listener copied the first 180 characters of a multi-sentence request. The title ended in “and”. [The shared title helper](../automation/coffee-bean/src/lark/github.ts) now uses the first sentence and shortens long titles at a word or grapheme boundary. [Title tests](../automation/coffee-bean/test/plugins/issue-title.test.ts) replay the handbook request. The Lark and Linear intake tests check that the full request survives in the body.
+
 ## Why did a queued delivery start after the ready label was removed?
 
 In the initial #146 candidate, fail the first backend call before it returns a run ID, remove the ready label and resume. The queue retried without checking the ticket. The [queue](../automation/coffee-bean/src/lark/delivery-queue.ts) now asks the [plugin](../automation/coffee-bean/src/plugins/flow.ts) to recheck approval before launch. The [retry tests](../automation/coffee-bean/test/plugins/flow.test.ts) hold closed, edited and unlabelled tickets and verify that a recorded run can still recover. They also switch Lark to its default listener and revoke readiness between reads. The queue persists the verification requirement, and the final ticket read checks both contents and readiness.

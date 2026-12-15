@@ -137,7 +137,7 @@ The last checkpoint verifies the combined change. A project can [add QA stages, 
 | Compare two versions on the same tasks | **[Benchmark](docs/benchmark-upgrade.md#propose-and-run)** measures quality, tokens and elapsed time. |
 | Adopt an improvement | **[Upgrade](docs/benchmark-upgrade.md#host-policy)** applies a tested change to future runs when the team's policy permits it. You can roll back. |
 
-To start in a conversation, connect [Slack or Lark](docs/plugins.md) and choose GitHub or Linear for tickets. The local CLI works without chat.
+To start in a conversation, connect [Slack or Lark](docs/plugins.md) and choose GitHub or Linear for tickets. When the brief offers delivery, reply `confirm and start` to file the ticket and run the Blueprint. Follow the progress reply for the reviewed PR. The local CLI works without chat.
 
 <details>
 <summary>How agents, workers and plugins fit together</summary>

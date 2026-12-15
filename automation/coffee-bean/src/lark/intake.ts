@@ -10,7 +10,7 @@ type QuestionRow = { requester: string; kind: string };
 class IntakeError extends Data.TaggedError("IntakeError")<{ message: string; cause: unknown }> {}
 const failure = (cause: unknown) => new IntakeError({ message: (cause as Error).message, cause });
 import { createGrillFlow } from "./grill-flow.ts";
-import { isIssueConfirmation } from "./github.ts";
+import { isCombinedConfirmation, isIssueConfirmation, issueTitle } from "./github.ts";
 
 const goalQuestion =
   "你希望使用者看到什麼結果，才算這項需求完成？可以選一種方式回答：A.「使用者能完成……」 B.「遇到……時，使用者會看到……」。請在這個討論串 @我，補上具體例子。";
@@ -92,7 +92,7 @@ export function createIntake(db: DatabaseSync, send: Send, issues: Issues, grill
             saved!.kind === "github" &&
             issues.enabledFor(requester)
           ) {
-            const title = request!.split(/\r?\n/)[0]!.trim().slice(0, 180);
+            const title = issueTitle(request!);
             issues.begin(root, title, request!);
           }
         }),
@@ -142,13 +142,13 @@ export function createIntake(db: DatabaseSync, send: Send, issues: Issues, grill
       const text = msg.text.trim().normalize("NFKC");
       if (conversation.owns(root)) {
         if (conversation.guiding(root) &&
-            (text === "開始實作" || /^確認(?:需求)?[。!！]?$/u.test(text) || isIssueConfirmation(text))) {
+            (text === "開始實作" || isCombinedConfirmation(text) || /^確認(?:需求)?[。!！]?$/u.test(text) || isIssueConfirmation(text))) {
           return yield* operation(() => send(root, "guide-only-" + msg.id,
             "目前是操作協助，沒有變更後台資料。可在這裡 @我 補充，或說「其實想改功能」。"));
         }
         if (saved!.kind === "github") {
           if (!issues.enabledFor(saved!.requester)) return;
-          if (isIssueConfirmation(text))
+          if (isIssueConfirmation(text) || isCombinedConfirmation(text))
             return yield* operation(() => issues.answer(root, msg, text));
           if (issues.row(root)?.confirmed && !issues.existing(root)) return;
         }

@@ -283,114 +283,176 @@ test("pinned Slack SDK makes one HTTP attempt for an ambiguous post and preserve
   }
 });
 
-test("a confirmed ticket link rejected with HTTP 429 resumes after Retry-After and restart", async () => {
-  const root = mkdtempSync(join(tmpdir(), "slack-ticket-429-"));
-  let requests = 0,
-    stamp = Date.now(),
-    clock = 10_000,
-    creates = 0,
-    launches = 0;
-  let issue: { title: string; body: string; url: string } | undefined;
-  const github = (repo: string): Tracker => ({
-    repo,
-    async find(marker) {
-      return issue?.body.includes(marker) ? issue.url : null;
-    },
-    async create(title, body) {
-      creates++;
-      issue = { title, body, url: `https://github.com/${repo}/issues/1` };
-      return issue.url;
-    },
-    async read() {
-      return { title: issue!.title, body: issue!.body, open: true };
-    },
-  });
-  const config = {
-    stateDir: join(root, "state"),
-    deliveryStateDir: join(root, "delivery"),
-    chats: [
-      { channelId: "C1", requester: "U1", githubRepo: "acme/app", tracker: "github" as const },
-    ],
-  };
-  const dependencies: NonNullable<Parameters<typeof openSlack>[3]> = {
-    github,
-    now: () => clock,
-    backend: (repo) => ({
+for (const reviewedHead of ["unchanged", "changed"] as const)
+  test(`Slack revalidates a rate-limited PR after restart: ${reviewedHead}`, async () => {
+    const root = mkdtempSync(join(tmpdir(), "slack-ticket-429-"));
+    const calls: string[] = [];
+    const texts: string[] = [];
+    let requests = 0,
+      stamp = Date.now(),
+      clock = 10_000,
+      creates = 0,
+      launches = 0;
+    let issue: { title: string; body: string; url: string } | undefined;
+    const github = (repo: string): Tracker => ({
       repo,
-      async advance() {
-        launches++;
-        return { state: "running", runId: "run" };
+      async find(marker) {
+        return issue?.body.includes(marker) ? issue.url : null;
       },
-    }),
-    webClientAdapter: async (request) => {
-      requests++;
-      const rejected = requests === 3;
-      return {
-        status: rejected ? 429 : 200,
-        statusText: "mock",
-        data: rejected ? {} : { ok: true, ts: ((stamp + 1000) / 1000).toFixed(6), channel: "C1" },
-        headers: rejected ? { "retry-after": "1" } : {},
-        config: request,
-        request: { path: "/api/chat.postMessage" },
-      };
-    },
-  };
-  let bridge = openSlack(
-    config,
-    { appToken: "fixture", botToken: "fixture", botUserId: "UBOT" },
-    {},
-    dependencies,
-  );
-  const tid = "slack:C1:111.000001";
-  const send = async (id: string, text: string, mention = false) => {
-    stamp += 10_000;
-    const raw = (mention ? "<@UBOT> " : "") + text;
-    await bridge.handle(
-      { id: tid } as Thread,
-      {
-        id,
-        text: raw,
-        raw: { text: raw },
-        isMention: mention,
-        author: { userId: "U1", isMe: false, isBot: false, userName: "U1", fullName: "U1" },
-        metadata: { dateSent: new Date(stamp), edited: false },
-        threadId: tid,
-      } as Message,
-    );
-  };
-  try {
-    await send("root", "Fix search", true);
-    await send("answer", "Search works");
-    await send("confirm", "confirm");
-    expect(creates).toBe(1);
-    expect(requests).toBe(3);
-    expect(launches).toBe(0);
-    await bridge.close();
-    bridge = openSlack(
+      async create(title, body) {
+        creates++;
+        issue = { title, body, url: `https://github.com/${repo}/issues/1` };
+        return issue.url;
+      },
+      async read() {
+        return { title: issue!.title, body: issue!.body, open: true };
+      },
+    });
+    const config = {
+      stateDir: join(root, "state"),
+      deliveryStateDir: join(root, "delivery"),
+      chats: [
+        { channelId: "C1", requester: "U1", githubRepo: "acme/app", tracker: "github" as const },
+      ],
+    };
+    const dependencies: NonNullable<Parameters<typeof openSlack>[3]> = {
+      github,
+      now: () => clock,
+      backend: (repo) => ({
+        repo,
+        async advance() {
+          launches++;
+          if (launches >= 3 && reviewedHead === "changed")
+            return { state: "blocked", runId: "run", reason: "Reviewed head changed" };
+          return launches === 1
+            ? { state: "running", runId: "run" }
+            : { state: "review-ready", runId: "run", prUrl: "https://github.com/acme/app/pull/2" };
+        },
+      }),
+      webClientAdapter: async (request) => {
+        requests++;
+        const method = request.url!.split("/").at(-1)!;
+        calls.push(method);
+        const params = new URLSearchParams(String(request.data));
+        texts.push(params.get("text") ?? "");
+        const ts = method === "chat.update" ? params.get("ts") : ((stamp + 1000) / 1000).toFixed(6);
+        const rejected = requests === 3 || requests === 6;
+        return {
+          status: rejected ? 429 : 200,
+          statusText: "mock",
+          data: rejected ? {} : { ok: true, ts, channel: "C1" },
+          headers: rejected ? { "retry-after": "1" } : {},
+          config: request,
+          request: { path: "/api/" + method },
+        };
+      },
+    };
+    let bridge = openSlack(
       config,
       { appToken: "fixture", botToken: "fixture", botUserId: "UBOT" },
       {},
       dependencies,
     );
-    clock += 999;
-    await bridge.reconcile();
-    expect(requests).toBe(3);
-    expect(launches).toBe(0);
-    clock++;
-    await bridge.reconcile();
-    expect(requests).toBe(4);
-    expect(creates).toBe(1);
-    await send("start", "start delivery");
-    expect(launches).toBe(1);
-    expect(creates).toBe(1);
-    await bridge.reconcile();
-    expect(creates).toBe(1);
-    expect(launches).toBe(1);
-  } finally {
-    await bridge.close();
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+    const tid = "slack:C1:111.000001";
+    const send = async (id: string, text: string, mention = false) => {
+      stamp += 10_000;
+      const raw = (mention ? "<@UBOT> " : "") + text;
+      await bridge.handle(
+        { id: tid } as Thread,
+        {
+          id,
+          text: raw,
+          raw: { text: raw },
+          isMention: mention,
+          author: { userId: "U1", isMe: false, isBot: false, userName: "U1", fullName: "U1" },
+          metadata: { dateSent: new Date(stamp), edited: false },
+          threadId: tid,
+        } as Message,
+      );
+    };
+    try {
+      await send("root", "Fix search", true);
+      await send("answer", "Search works");
+      await send("confirm", "confirm");
+      expect(creates).toBe(1);
+      expect(requests).toBe(3);
+      expect(launches).toBe(0);
+      await bridge.close();
+      bridge = openSlack(
+        config,
+        { appToken: "fixture", botToken: "fixture", botUserId: "UBOT" },
+        {},
+        dependencies,
+      );
+      clock += 999;
+      await bridge.reconcile();
+      expect(requests).toBe(3);
+      expect(launches).toBe(0);
+      clock++;
+      await bridge.reconcile();
+      expect(requests).toBe(4);
+      expect(creates).toBe(1);
+      await send("start", "start delivery");
+      expect(launches).toBe(1);
+      expect(creates).toBe(1);
+      await bridge.reconcile();
+      expect(creates).toBe(1);
+      expect(launches).toBe(1);
+      expect(calls).toEqual([
+        "chat.postMessage",
+        "chat.postMessage",
+        "chat.postMessage",
+        "chat.postMessage",
+        "chat.update",
+      ]);
+      const db = new DatabaseSync(
+        join(
+          config.stateDir,
+          createHash("sha256").update("slack:C1").digest("hex"),
+          "plugin.sqlite",
+        ),
+      );
+      try {
+        db.prepare("UPDATE implementation_jobs SET next_at=0 WHERE root=?").run(tid);
+        const status = () =>
+          db.prepare("SELECT final_notice FROM implementation_jobs WHERE root=?").get(tid)
+            ?.final_notice;
+        await bridge.reconcile();
+        expect(status()).toBe("pending");
+        await bridge.close();
+        bridge = openSlack(
+          config,
+          { appToken: "fixture", botToken: "fixture", botUserId: "UBOT" },
+          {},
+          dependencies,
+        );
+        clock += 1000;
+        await bridge.reconcile();
+        await bridge.reconcile();
+        expect(calls.slice(5)).toEqual(["chat.update", "chat.update"]);
+        expect(status()).toBe("sent");
+        expect(creates).toBe(1);
+        expect(launches).toBe(3);
+        expect(texts[5]).toContain("pull/2");
+        if (reviewedHead === "changed") {
+          expect(texts[6]).toContain("Reviewed head changed");
+          expect(texts[6]).not.toContain("pull/2");
+          expect(
+            db
+              .prepare(
+                "SELECT * FROM plugin_outbound WHERE root=? AND event='implementation-pr-v1'",
+              )
+              .get(tid),
+          ).toBeUndefined();
+        } else expect(texts[6]).toContain("pull/2");
+      } finally {
+        db.close();
+      }
+    } finally {
+      await bridge.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
 test("a newer summary cancels an older rate-limited Slack summary before its retry", async () => {
   const root = mkdtempSync(join(tmpdir(), "slack-stale-rate-"));

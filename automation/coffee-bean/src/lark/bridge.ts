@@ -18,12 +18,13 @@ import { createLarkAdapter } from "@larksuite/vercel-chat-adapter";
 import { createLarkChannel, type CardActionEvent } from "@larksuite/channel";
 import { createAttachments } from "./attachments.ts";
 import { createIntake } from "./intake.ts";
-import { createIssueFlow, issueReference } from "./github.ts";
+import { createIssueFlow, isCombinedConfirmation, issueReference } from "./github.ts";
 import { createDeliveryQueue } from "./delivery-queue.ts";
 import { createPaseoDelivery } from "./paseo-delivery.ts";
 import { createProgress, reportPeriod } from "./progress.ts";
 import { groupDirectory } from "./state-paths.ts";
 import { createPluginFlow } from "../plugins/flow.ts";
+import { deliveryReplies, rateLimitRetryAt } from "../plugins/outbound.ts";
 import type { PluginSettings, TicketTracker } from "../plugins/contracts.ts";
 
 type BridgeOptions = {
@@ -68,6 +69,8 @@ type Incoming = {
 };
 type DeliveryRow = {
   body_hash: string;
+  retry_at: number;
+  rate_retries: number;
   claimed: number;
   receipt: string | null;
   sent_at: number | null;
@@ -141,6 +144,7 @@ export function openBridge({
       `PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS threads(root TEXT PRIMARY KEY, board_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS reply_receipts(message_id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS implementation_events(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY, body_hash TEXT NOT NULL, ` +
         `claimed INTEGER NOT NULL DEFAULT 0, receipt TEXT);`,
     );
@@ -195,6 +199,10 @@ export function openBridge({
     if (!deliveryColumns.some((column) => column.name === "body")) {
       db.exec("ALTER TABLE deliveries ADD COLUMN body TEXT");
     }
+    if (!deliveryColumns.some((column) => column.name === "retry_at"))
+      db.exec("ALTER TABLE deliveries ADD COLUMN retry_at INTEGER NOT NULL DEFAULT 0");
+    if (!deliveryColumns.some((column) => column.name === "rate_retries"))
+      db.exec("ALTER TABLE deliveries ADD COLUMN rate_retries INTEGER NOT NULL DEFAULT 0");
     const backend = local({ dir: join(dir, "board") });
     const team = board({ backend });
     const cards = !plugin && enableCards && grill ? createCards(db, chatId!, now) : undefined;
@@ -260,7 +268,7 @@ export function openBridge({
       if (!channel) throw new Error("Lark channel is not ready.");
       return channel.downloadResourceToFile(messageId, fileKey, type, dest);
     }) });
-    const issues = createIssueFlow(db, status, tracker, githubRequester, digest(appId, chatId), attachments, now);
+    const issues = createIssueFlow(db, status, tracker, githubRequester, digest(appId, chatId), attachments, now, Boolean(deliveryStateDir && !plugin && tracker?.read));
     const intake = createIntake(db, status, issues, plugin ? undefined : grill, attachments, cards ? products : undefined);
     const deliveryRepo = tracker?.repo ?? "";
     const queue = deliveryStateDir && !plugin
@@ -276,6 +284,8 @@ export function openBridge({
             return saved?.claimed ? (saved.receipt ? "sent" : "pending") : null;
           },
           stateDir: deliveryStateDir,
+          verifyStartKind: "lark-combined",
+          ...(tracker?.read ? { verifyStart: verifyLarkStart } : {}),
           backend: deliveryBackend ?? {
             ...createPaseoDelivery({
               repo: deliveryRepo,
@@ -299,6 +309,7 @@ export function openBridge({
       } } : {}),
     }) : null;
     const progress = createProgress(db, deliveryRepo);
+    const replies = deliveryStateDir ? deliveryReplies(db) : undefined;
     let reportTick: Promise<void> | undefined;
     let nextReportCheck = 0;
     function postDueReports() {
@@ -338,6 +349,8 @@ export function openBridge({
     function startReconciliation() {
       if ((!queue && !pluginFlow && !reportsEnabled) || timer) return;
       const tick = () => {
+        if (queue) void recoverCombined().catch((error) =>
+          console.error("Combined delivery recovery failed:", error.message));
         queue?.reconcile().catch((error) => console.error("Delivery tick failed:", error.message));
         pluginFlow?.reconcile().catch((error) => console.error("Plugin reconciliation failed:", error.message));
         const stamp = now();
@@ -430,8 +443,10 @@ export function openBridge({
           issues.invalidateSummary(root);
           db.prepare("UPDATE grill_turns SET receipt=NULL,sent_at=NULL WHERE root=? AND id=?").run(root,card.turn);
           await status(root, "edit-" + id, "請在這個討論串 @我，告訴我想修改的地方。");
+        } else if (isCombinedConfirmation(answer)) {
+          await startCombined(root, msg);
         } else if (card.kind === "github") {
-          // Save the brief on the Board only. Never turn a click into an issue command.
+          // The original save button grants no delivery permission.
           db.prepare("INSERT OR IGNORE INTO grill_board_confirmations(root,event,turn_id) VALUES(?,?,?)")
             .run(root,id,card.turn);
           await status(root,"saved-" + id,"已儲存需求摘要。若要建立 GitHub Issue，請 @我 回「確認，只建 Issue」。");
@@ -458,6 +473,68 @@ export function openBridge({
         return undefined;
       }
     };
+    async function verifyLarkStart(root: string) {
+      const intent = issues.intentFor(root);
+      const task = issues.row(root);
+      const question = db.prepare("SELECT requester,kind FROM intake_questions WHERE root=?").get(root);
+      const job = db.prepare("SELECT issue_url,request,accepted,verify_kind FROM implementation_jobs WHERE root=?").get(root);
+      const manual = job?.verify_kind === "lark-filed";
+      const requester = manual ? githubRequester : intent?.requester;
+      if (!task?.confirmed || !task.accepted || !task.url || !requester || !issues.enabledFor(requester) ||
+          question?.requester !== requester || question.kind !== "github" ||
+          (job && (job.issue_url !== task.url || job.request !== task.request || job.accepted !== task.accepted)))
+        throw new Error("Delivery approval is no longer valid.");
+      if (manual) {
+        if (!db.prepare("SELECT 1 FROM implementation_guidance WHERE root=? AND state='sent' AND sent_at>0").get(root))
+          throw new Error("The manual start invitation is no longer valid.");
+      } else {
+        const link = intent && db.prepare("SELECT receipt,sent_at FROM deliveries WHERE id=?").get(digest("status", appId, chatId, root, "github-link-" + intent.event));
+        if (!intent?.event || task.summary_key !== intent.summary_key || !link?.receipt || !link.sent_at)
+          throw new Error("Combined approval or link receipt is no longer valid.");
+      }
+      const ref = issueReference(deliveryRepo, task.url);
+      if (!ref || !tracker?.read) throw new Error("GitHub verification is unavailable.");
+      const snapshot = await tracker.read(ref.number);
+      if (!snapshot.open || (issues.existing(root)
+        ? [snapshot.title, snapshot.body].join("\n\n") !== task.request
+        : !issues.matchesFiled(root, snapshot))) {
+        await status(root, "implementation-held-" + (intent?.event ?? task.summary_key),
+          "Issue 已變更或關閉，暫停實作。請先恢復已確認的內容並重新開啟 Issue。");
+        throw new Error("GitHub issue changed or closed.");
+      }
+    }
+    async function startCombined(root: string, msg: Incoming) {
+      const question = db.prepare("SELECT requester,kind FROM intake_questions WHERE root=?").get(root);
+      if (!queue || question?.requester !== msg.author.userId || question.kind !== "github" || !issues.enabledFor(msg.author.userId)) {
+        // A previously authorized event stays recoverable if this listener is disabled.
+        const approved = issues.intentFor(root);
+        if (approved?.event !== msg.id) db.prepare("INSERT OR IGNORE INTO github_early_confirmations VALUES(?,?)").run(root, msg.id);
+        await commandReply(root, msg, "無法以這則訊息確認並開始，請核對目前的需求摘要和實作設定。");
+        return;
+      }
+      const result = await intake.answer(root, msg);
+      if (result?.url && result.state === "sent") await enqueueCombined(root, msg.id);
+    }
+    async function enqueueCombined(root: string, event: string) {
+      if (!queue || issues.intentFor(root)?.done) return;
+      await verifyLarkStart(root);
+      const job = queue.enqueue(root, "lark-combined");
+      if (job?.root === root) {
+        db.prepare("UPDATE github_combined_intents SET done=1 WHERE root=? AND event=?").run(root, event);
+        void queue.reconcile();
+      }
+    }
+    async function recoverCombined() {
+      const intents = db.prepare(
+        "SELECT root,event FROM github_combined_intents WHERE event IS NOT NULL AND done=0",
+      ).all() as Array<{ root: string; event: string }>;
+      // An in-flight thread already owns recovery until its current receipt is saved.
+      await Promise.all(intents.filter(({ root }) => !pending.has(root)).map(({ root, event }) => enqueue(root, async () => {
+        if (issues.intentFor(root)?.done) return;
+        const result = await issues.resumeCombined(root, event);
+        if (result?.url && result.state === "sent") await enqueueCombined(root, event);
+      }).catch((error) => console.error("Combined delivery recovery failed:", error.message))));
+    }
     const alreadyTracked = (root: string, msg: Incoming, reference: string) =>
       commandReply(root, msg, progress.status(root, reference) + "\n請在原討論串繼續。");
     const preparing = new Map<string, Promise<void>>();
@@ -544,10 +621,13 @@ export function openBridge({
       return false;
     }
 
+    // A refused event must remain refused if the listener later enables delivery.
+    const rejectedKickoff = db.prepare("INSERT OR IGNORE INTO implementation_events(id) VALUES(?)");
     async function handleExistingReply(root: string, msg: Incoming, text: string) {
       if (!issues.existing(root)) return false;
       if (!issues.enabledFor(msg.author.userId)) return true;
       const url = issues.row(root)!.url!;
+      if (text === "開始實作" && queue && !queue.claimKickoff(msg.id)) return true;
       if (queue?.forIssue(url)) {
         if (text === "開始實作") await commandReply(root, msg, progress.status(root));
         return true;
@@ -555,19 +635,20 @@ export function openBridge({
       const kickoff = text === "開始實作";
       if (!kickoff && text !== "確認需求") return false;
       if (kickoff && !queue) {
+        rejectedKickoff.run(msg.id);
         await commandReply(root, msg, "主機尚未啟用實作。可先回「確認需求」儲存摘要。");
         return true;
       }
-      if (kickoff && (!queue!.claimKickoff(msg.id) || !(await verifyIssue(root, msg, true))))
-        return true;
-      if (!issues.confirmExisting(root, msg)) {
+      if (kickoff && !(await verifyIssue(root, msg, true))) return true;
+      if (!issues.confirmExisting(root, msg, kickoff)) {
         await commandReply(root, msg, "請先核對最新的需求摘要，再回「確認需求」或「開始實作」。");
         return true;
       }
       if (kickoff) {
-        const job = queue!.enqueue(root);
-        await commandReply(root, msg, progress.status(root));
-        if (job?.root === root) void queue!.reconcile();
+        const event = issues.intentFor(root)!.event!;
+        const link = await issues.resumeCombined(root, event);
+        if (link?.state === "sent" && await verifyIssue(root, msg, true))
+          await enqueueCombined(root, event);
       } else {
         await status(
           root,
@@ -610,6 +691,8 @@ export function openBridge({
       }
       const existing = /^(?:釐清|開始實作)\s+(.+)$/u.exec(text);
       if (!pluginFlow && root === msg.id && msg.raw.mentionedBot && existing) {
+        if (!queue && /^開始實作\s/u.test(text))
+          rejectedKickoff.run(msg.id);
         await prepareExisting(root, msg, existing[1]!);
         return;
       }
@@ -656,7 +739,9 @@ export function openBridge({
           else await reply();
         } finally {
           if (firstTime && !decided()) {
-            if ((outbound.get(root) ?? 0) === before) await receive();
+            // A delivery command is not a supplement, even when it is rejected or replayed.
+            if ((outbound.get(root) ?? 0) === before && text !== "開始實作" &&
+                !isCombinedConfirmation(text) && !/^start delivery[.。!！]?$/iu.test(text)) await receive();
             db.prepare("INSERT OR IGNORE INTO reply_receipts VALUES(?)").run(msg.id);
           }
         }
@@ -671,20 +756,36 @@ export function openBridge({
         await intake.ask(root, msg.author.userId, kind, msg.text.trim(), msg);
       }
       async function reply() {
+        if (text === "開始實作" && intake.guiding(root)) {
+          rejectedKickoff.run(msg.id);
+          await intake.answer(root, msg);
+          return;
+        }
+        if (isCombinedConfirmation(text)) {
+          await startCombined(root, msg);
+          return;
+        }
         if (await handleExistingReply(root, msg, text)) return;
+        if (!queue && text === "開始實作") {
+          rejectedKickoff.run(msg.id);
+          await commandReply(root, msg, "主機尚未啟用實作。可先回「確認需求」儲存摘要。");
+          return;
+        }
+        let verifiedStart: string | undefined;
         if (
           queue &&
-          !intake.guiding(root) &&
           (await queue.fromMessage(root, msg, async () => {
             const url = issues.row(root)?.url;
             if (url && queue.forIssue(url)) {
               await commandReply(root, msg, progress.status(root));
               return false;
             }
-            return verifyIssue(root, msg, false);
+            if (!(await verifyIssue(root, msg, false))) return false;
+            verifiedStart = root;
+            return true;
           }))
         )
-          void queue.reconcile();
+          void queue.reconcile(verifiedStart);
         else {
           const result = await intake.answer(root, msg);
           if (queue && result?.url && result.state === "sent") {
@@ -713,7 +814,7 @@ export function openBridge({
       if (!lookup(root) || !event?.trim() || !text?.trim()) {
         throw new Error("Supply a known root, event key and status text.");
       }
-      return deliver(root, digest("status", appId, chatId, root, event), text, true, false, card);
+      return deliver(root, digest("status", appId, chatId, root, event), text, true, false, card, event);
     }
     // Tokens are fetched before claiming the external write. An auth failure is safe to retry.
     const tenantToken = () => Effect.gen(function* () {
@@ -763,13 +864,14 @@ export function openBridge({
       recordOnBoard: boolean,
       freezeText = false,
       card?: IntakeCard,
+      event?: string,
     ) {
       if (root) outbound.set(root, (outbound.get(root) ?? 0) + 1);
       const program = Effect.gen(function* () {
         const hash = digest(text);
         const read = () =>
           db
-            .prepare("SELECT body_hash,claimed,receipt,sent_at,body FROM deliveries WHERE id=?")
+            .prepare("SELECT * FROM deliveries WHERE id=?")
             .get(id) as DeliveryRow;
         function result(row: DeliveryRow) {
           if (!freezeText && row.body_hash !== hash) {
@@ -777,7 +879,7 @@ export function openBridge({
           }
           return row.receipt
             ? { state: "sent", messageId: row.receipt, sentAt: row.sent_at }
-            : { state: "pending" };
+            : { state: "pending", ...(!row.claimed && row.retry_at ? { retryAt: row.retry_at } : {}) };
         }
         db.prepare("INSERT OR IGNORE INTO deliveries(id,body_hash,body) VALUES(?,?,?)").run(
           id,
@@ -785,8 +887,11 @@ export function openBridge({
           freezeText ? text : null,
         );
         const existing = read();
-        if ((!freezeText && existing.body_hash !== hash) || existing.claimed)
+        if ((!freezeText && existing.body_hash !== hash) || existing.claimed || existing.retry_at > now())
           return result(existing);
+        const reply = root && event && !card ? replies?.(root, event, text) : undefined;
+        // A late retry may not replace the verified PR with an older progress update.
+        if (reply?.obsolete) return { state: "pending" };
         const token = yield* tenantToken();
         if (recordOnBoard) {
           yield* Effect.tryPromise({
@@ -795,22 +900,23 @@ export function openBridge({
           });
         }
         const interactive = root && card && cards ? cards.prepare(id,root,card) : undefined;
-        if (!db.prepare("UPDATE deliveries SET claimed=1 WHERE id=? AND claimed=0").run(id).changes)
+        if (!db.prepare("UPDATE deliveries SET claimed=1 WHERE id=? AND claimed=0 AND retry_at<=? AND rate_retries=?").run(id, now(), existing.rate_retries).changes)
           return result(read());
-        const post = (payload?: object) => larkRequest(
+        const post = (payload?: object, target?: string) => larkRequest(
           request,
           "https://open.larksuite.com/open-apis/im/v1/messages" +
-            (root ? "/" + encodeURIComponent(root) + "/reply" : "?receive_id_type=chat_id"),
+            (target ? "/" + encodeURIComponent(target) :
+              root ? "/" + encodeURIComponent(root) + "/reply" : "?receive_id_type=chat_id"),
           {
-            method: "POST",
+            method: target ? "PUT" : "POST",
             headers: {
               "Content-Type": "application/json",
               Authorization: "Bearer " + token,
             },
             body: JSON.stringify({
               msg_type: payload ? "interactive" : "text",
-              content: JSON.stringify(payload ?? { text: existing.body ?? text }),
-              ...(root ? { reply_in_thread: true } : { receive_id: chatId }),
+              content: JSON.stringify(payload ?? { text: existing.body ?? reply?.text ?? text }),
+              ...(target ? {} : root ? { reply_in_thread: true } : { receive_id: chatId }),
             }),
           },
           15000,
@@ -827,20 +933,33 @@ export function openBridge({
           ),
           Effect.flatMap((response) =>
             Effect.tryPromise({
-              try: async () => ({ response, ack: await response.json() }),
+              try: async () => ({
+                response,
+                ack: reply && response.status === 429 ? {} : await response.json(),
+              }),
               catch: (error) => error,
             }),
           ),
         );
         const send = Effect.gen(function* () {
-          let delivered = yield* post(interactive);
+          let target = reply?.target;
+          let delivered = yield* post(interactive, target);
+          // Lark may reject an expired or uneditable message. Never post again on an
+          // ambiguous response, timeout or rate limit.
+          if (target && delivered.response.status < 500 &&
+              ![408, 429].includes(delivered.response.status) &&
+              Number.isInteger(delivered.ack?.code) && delivered.ack.code > 0) {
+            reply?.retire();
+            target = undefined;
+            delivered = yield* post();
+          }
           if (interactive && delivered.response.status < 500 &&
               Number.isInteger(delivered.ack?.code) && delivered.ack.code > 0) {
             console.warn("Lark rejected card, using text:", delivered.ack.code);
             cards!.fallback(id);
             delivered = yield* post();
           }
-          return delivered;
+          return { ...delivered, target };
         });
         yield* send.pipe(
           Effect.flatMap((delivered) =>
@@ -848,18 +967,28 @@ export function openBridge({
               if (
                 delivered.response.ok &&
                 delivered.ack.code === 0 &&
-                delivered.ack.data?.message_id
+                delivered.ack.data?.message_id &&
+                (!delivered.target || delivered.ack.data.message_id === delivered.target)
               ) {
-                const stamp = Number(delivered.ack.data.create_time);
-                const sentAt =
-                  delivered.ack.data.create_time && Number.isSafeInteger(stamp) && stamp > 0
-                    ? stamp
-                    : null;
+                // A start command must follow the invitation edit, not the original post.
+                const stamp = Number(delivered.target
+                  ? delivered.ack.data.update_time ?? now()
+                  : delivered.ack.data.create_time);
+                const sentAt = Number.isSafeInteger(stamp) && stamp > 0 ? stamp : null;
+                reply?.save(delivered.ack.data.message_id);
                 db.prepare("UPDATE deliveries SET receipt=?,sent_at=? WHERE id=?").run(
                   delivered.ack.data.message_id,
                   sentAt,
                   id,
                 );
+              } else if (reply && delivered.response.status === 429) {
+                // Only an explicit rejection can release the claim. Let the queue recheck the run.
+                const delay = delivered.response.headers.get("retry-after");
+                const retryAt = delay && /^\d+$/.test(delay)
+                  ? rateLimitRetryAt(Number(delay), existing.rate_retries, now())
+                  : null;
+                if (retryAt !== null)
+                  db.prepare("UPDATE deliveries SET claimed=0,retry_at=?,rate_retries=rate_retries+1 WHERE id=? AND receipt IS NULL").run(retryAt, id);
               } else if (!root && rejectedGroupSends.has(delivered.ack?.code)) {
                 db.prepare("UPDATE deliveries SET claimed=0 WHERE id=? AND receipt IS NULL").run(id);
               }
@@ -870,7 +999,7 @@ export function openBridge({
           Effect.catchDefect(() => Effect.void),
         );
         const saved = read();
-        return saved.claimed ? result(saved) : { state: "unsent" };
+        return saved.claimed || saved.retry_at ? result(saved) : { state: "unsent" };
       });
       const outcome = await Effect.runPromise(
         program.pipe(
@@ -907,9 +1036,10 @@ export function openBridge({
         if (!queue) throw new Error("Delivery is not configured.");
         return queue.resume(root);
       },
-      reconcile: () => {
+      reconcile: async () => {
         if (pluginFlow) return pluginFlow.reconcile();
         if (!queue) throw new Error("Delivery is not configured.");
+        await recoverCombined();
         return queue.reconcile();
       },
       postDueReports,

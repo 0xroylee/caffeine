@@ -13,7 +13,7 @@ export type Question = {
 export type IntakeCard =
   | { turn: string; kind: "guide"; guide: Guide }
   | { turn: string; kind: "question"; question: Question }
-  | { turn: string; kind: "board" | "linked" | "github"; brief: string };
+  | { turn: string; kind: "board" | "linked" | "github"; brief: string; delivery?: boolean };
 
 const title = (option: Option) => (typeof option === "string" ? option : option.title);
 export function optionLine(q: Question, i: number) {
@@ -36,8 +36,9 @@ function choices(card: IntakeCard) {
     }));
   if (card.kind !== "question")
     return [
-      { label: "✅ 確認需求", answer: "確認需求", primary: true },
+      { label: "✅ 確認需求", answer: "確認需求", primary: !card.delivery },
       { label: "✏️ 我要修改", answer: "我要修改", primary: false },
+      ...(card.kind !== "board" && card.delivery ? [{ label: "確認並開始", answer: "確認並開始", primary: true }] : []),
     ];
   const q = card.question;
   const options = q.options.map((option, i) => ({
@@ -112,7 +113,11 @@ export function renderCard(card: IntakeCard, footer?: string) {
     } else
       elements.push(
         paragraph(
-          card.kind === "github"
+          card.kind === "github" && card.delivery
+            ? "按「確認並開始」建立 Issue 並開始實作；也可以回「確認，只建 Issue」。"
+            : card.kind === "linked" && card.delivery
+              ? "按「確認並開始」確認摘要並開始實作。"
+          : card.kind === "github"
             ? "按確認只會儲存摘要。建立 GitHub Issue 請在討論串 @我 回「確認，只建 Issue」。"
             : question
               ? "也可以在討論串 @我 回選項字母或補充想法。"
@@ -293,6 +298,7 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
         .get(click.root);
       if (last?.id === click.id) return true;
       if (last?.id !== click.card.turn) return false;
+      if (click.answer === "確認並開始") return !!db.prepare("SELECT 1 FROM github_combined_intents WHERE root=? AND event=?").get(click.root, click.id);
       // Never undo a typed confirmation that was queued just before a click.
       if (click.edit) {
         const issue = db
