@@ -101,6 +101,16 @@ If two outcomes would make sense to the user, a concrete example helps settle th
 
 Mention Coffee Bean Factory in the configured group. For an existing issue, send `釐清 #123` with the real issue number. For a new issue, describe the requested outcome and answer the bot in its thread. Team members can send `確認需求` to save a brief on the Board. The configured requester can send `確認，只建 Issue` to file their own new issue. When the bot invites the requester to start delivery, mention Coffee Bean Factory and send `開始實作` in the same thread. The PR link or the reason delivery stopped appears there. For an existing issue, respond to the bot’s latest brief before starting delivery. [Lark setup and delivery](../automation/coffee-bean/lark/README.md#take-the-issue-to-a-reviewable-pr)
 
+**Example: request a reviewed PR.** In a Lark group configured for `0xroylee/coffee-bean-factory` with [delivery enabled](../automation/coffee-bean/lark/README.md#take-the-issue-to-a-reviewable-pr), the configured requester sends a new group message:
+
+```text
+@Coffee Bean Factory In README.md, under Advanced documentation, add a Planning trial link to docs/planning-trial.md. Keep the existing links.
+```
+
+If the bot asks what result counts as done, mention it in the thread and reply: `@Coffee Bean Factory The Advanced documentation list links to docs/planning-trial.md, and the link opens that page.` When the latest brief looks right and offers `確認並開始` or `confirm and start`, mention the bot in the same thread and send either command. This one reply files the GitHub issue and starts delivery; no separate `開始實作` is needed.
+
+**Find the result in the same thread.** After independent review passes on the published version, the final progress reply contains `實作與驗證已完成，PR 已準備好供審查：<PR URL>`. Delivery stops at the open PR; merge or deployment requires separate authorization.
+
 ## Check progress
 
 - To explore the blueprint, run `bean board` after installation. On the Lark listener host, open a second terminal and run `bun --env-file="$HOME/.config/coffee-bean/lark.env" run board` from `automation/coffee-bean`. Press `2` to select your thread, `1` for the flow, `3` for its history or `4` to see which agents worked on it. [Terminal board](../automation/coffee-bean/lark/README.md#open-the-terminal-board)
