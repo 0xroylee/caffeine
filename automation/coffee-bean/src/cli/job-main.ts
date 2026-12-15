@@ -1,9 +1,10 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { IncompatibleRuntime, selectRuntime } from "../shared/runtime-selection.ts";
+import { larkViews } from "./lark.ts";
 import { parseArgs } from "node:util";
-import { listJobs, resumeJob, sendJob, startJob, statusJob } from "./jobs.ts";
-import { Refused } from "./runtime.ts";
-import type { JobView } from "./store.ts";
+import { listJobs, resumeJob, sendJob, startJob, statusJob } from "../workers/jobs.ts";
+import { Refused } from "../workers/runtime.ts";
+import type { JobView } from "../workers/store.ts";
 
 const usage = `Usage:
   bean job start --key KEY --brief FILE [--checkout DIR] [--backend paseo|herdr] [--pane ID]
@@ -11,6 +12,7 @@ const usage = `Usage:
   bean job status JOB
   bean job resume JOB
   bean job list [--checkout DIR] [--scope LARK_GROUP_DIRECTORY]
+The optional Lark plugin reads group jobs only with --scope.
 Add --json for structured output.`;
 
 function display(view: JobView) {
@@ -57,7 +59,9 @@ try {
     if (values.help) console.log(usage);
     else if (action === "list") {
       if (id) throw new Refused("Use job list --checkout DIR to filter jobs.");
-      const result = listJobs(value("scope"));
+      const scope = value("scope");
+      const managed = scope ? (await larkViews()).managedJobs(scope) : [];
+      const result = { ...listJobs(), managed };
       const checkout = value("checkout");
       const path = checkout && realpathSync(checkout);
       if (path) result.jobs = result.jobs.filter((row) => row.checkout === path);
@@ -69,7 +73,7 @@ try {
               ...result.jobs.map(display),
               ...result.managed.map(
                 (row) =>
-                  `${row.id}  paseo  ${row.target ?? "unbound"}  ${row.status} · reply in Lark`,
+                  `${row.id}  ${row.owner}  ${row.target ?? "unbound"}  ${row.status} · ${row.actions.join(" ")}`,
               ),
             ].join("\n") || "No local jobs.",
       );

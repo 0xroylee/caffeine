@@ -1,5 +1,7 @@
 # Run Coffee Bean Factory in Lark
 
+The optional Lark plugin connects a group to [Coffee Bean’s delivery workflow](../../../README.md#how-it-works). Use it for group intake, Paseo delivery and reports. You can skip this setup for local work or a PR started in your assistant.
+
 A group member mentions Coffee Bean Factory to describe a task. With the intake interview enabled, the bot asks about missing product decisions or shows a brief immediately when the task is clear. The configured requester can file a new GitHub issue, clarify an existing issue, or start work on an open issue in the configured repo. Group members can check progress and read reports.
 
 ## Install the listener
@@ -7,8 +9,8 @@ A group member mentions Coffee Bean Factory to describe a task. With the intake 
 Use Git, Bun 1.4.4 or newer, and Node.js 24 or newer on the computer that will run the bot. If you already have a checkout, start at the `cd` step with its path.
 
 ```sh
-git clone https://github.com/0xroylee/coffee-bean.git
-cd coffee-bean/automation/coffee-bean
+git clone https://github.com/0xroylee/coffee-bean-factory.git
+cd coffee-bean-factory/automation/coffee-bean
 bun install --frozen-lockfile
 ```
 
@@ -19,7 +21,7 @@ mkdir -p "$HOME/.config/coffee-bean"
 (umask 077 && cp -n lark/.env.example "$HOME/.config/coffee-bean/lark.env")
 ```
 
-For a Node-only listener, start with the prebuilt `coffee-bean-node.tar.gz` from [Releases](https://github.com/0xroylee/coffee-bean/releases). From the extracted directory, run `npm ci --prefix automation/coffee-bean/lark`. Run the Node examples below from `automation/coffee-bean/lark`. To use Node from a source checkout, first run `./install` at the repo root to build its runtime bundles.
+For a Node-only listener, start with the prebuilt `coffee-bean-node.tar.gz` from [Releases](https://github.com/0xroylee/coffee-bean-factory/releases). From the extracted directory, run `npm ci --prefix automation/coffee-bean/lark`. Run the Node examples below from `automation/coffee-bean/lark`. To use Node from a source checkout, first run `./install` at the repo root to build its runtime bundles.
 
 ## Share intake with super-shacho
 
@@ -45,7 +47,7 @@ An authorized kickoff can resume verification and create its delivery job after 
 
 ## Open the terminal board
 
-After running the repository installer, open `bean board` from any directory with Node.js 24 or later. It shows the blueprint with no configuration. To inspect saved records, run `bean board --scope /path/to/group` or supply the three environment settings below. Relative paths such as `--blueprint ./workflow.yml` resolve from your current directory.
+After running the repository installer, open `bean board` from any directory with Node.js 24 or later. With no configuration it shows the shared workflow. A group scope adds Lark threads and the plugin’s kickoff and reporting steps. To inspect saved records, run `bean board --scope /path/to/group` or set all three environment variables (`COFFEE_LARK_STATE`, `LARK_APP_ID` and `COFFEE_LARK_CHAT_ID`). Partial settings leave the standalone board active. Relative paths such as `--blueprint ./workflow.yml` resolve from your current directory.
 
 To use Bun with the listener settings file, run this from `automation/coffee-bean` on the listener host.
 
@@ -53,7 +55,7 @@ To use Bun with the listener settings file, run this from `automation/coffee-bea
 bun --env-file="$HOME/.config/coffee-bean/lark.env" run board
 ```
 
-For the Node installation, run `node --env-file="$HOME/.config/coffee-bean/lark.env" board.mjs` from `lark/`. To explore the blueprint before connecting a group, run `bun run board` with no Lark settings. The viewer needs only the state directory, app ID and chat ID to locate a group. It reads local records and makes zero model, Lark or Paseo calls.
+For the Node installation, run `node --env-file="$HOME/.config/coffee-bean/lark.env" board.mjs` from `lark/`. To explore the blueprint before connecting a group, run `bun run board` with no Lark settings. The viewer reads local records without contacting a model, Lark or Paseo.
 
 | Key | View |
 | --- | --- |
@@ -84,6 +86,8 @@ With `bean board --run DIR --view blueprint`, the [saved executable workflow](..
 
 ### Edit the blueprint
 
+This YAML controls the group preview only. To change how a run executes, see [executable blueprints](../../../docs/executable-blueprints.md).
+
 Copy [blueprint.yaml](blueprint.yaml) and edit the copy. Put the stages in display order. Use keys such as `build` and `code-review` that start with a lowercase letter and contain lowercase letters, digits or hyphens. A stage's `roles` list uses keys from `roles`. Its `next` map pairs each destination stage key with the condition for that transition. A stage with no outgoing transition can use `summary` to describe its result.
 
 Preview your file from `automation/coffee-bean`. Use either `.yaml` or `.yml`.
@@ -96,7 +100,7 @@ With Node, run `node board.mjs --blueprint /path/to/workflow.yml --snapshot` fro
 
 The YAML describes the stages and roles shown in the terminal. Recorded workers still come from the run evidence. Set worker models and effort in the product repo's Coffee Bean Factory settings, and use the skill policy for skills. The coordinator decides which roles to delegate. [Per-repo settings](../skills/intake-task/references/repo-config.md) · [Worker selection](../skills/deliver-task/SKILL.md#who-does-the-work)
 
-To inspect a saved replay, pass the group directory containing `receipts.sqlite` and `board/local.db`. An optional Lark root selects a thread. A snapshot prints once and works in a pipe. Set `--view` to `blueprint`, `threads`, `activity`, `workers` or `skills` to start on that tab or print only that view in a snapshot. With `--thread`, the Threads snapshot shows only the selected thread.
+To inspect a saved replay, pass the group directory containing `receipts.sqlite` and `board/local.db`. An optional Lark root selects a thread. A snapshot prints once and works in a pipe. Set `--view` to `blueprint`, `threads`, `activity`, `workers`, `skills`, `checkpoints` or `performance` to start on that tab or print only that view in a snapshot. With `--thread`, the Threads snapshot shows only the selected thread.
 
 ```sh
 bean board --scope "$group_directory" --thread "$root_message_id" --view workers --snapshot

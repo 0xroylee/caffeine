@@ -1,6 +1,5 @@
 import { realpathSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { readBoard } from "../lark/board-view.ts";
 import { herdrRuntime } from "./herdr-runtime.ts";
 import { paseoRuntime } from "./paseo-runtime.ts";
 import {
@@ -232,26 +231,6 @@ export async function resumeJob(id: string, owner?: string) {
   }
 }
 
-export function listJobs(larkScope?: string) {
-  const local = readJobs(jobStatePath());
-  const managed = larkScope
-    ? readBoard(larkScope).threads.flatMap((thread) => {
-        const issue = thread.issue?.match(
-          /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)$/i,
-        );
-        return thread.state && issue
-          ? [
-              {
-                id: `lark:${issue[1]}#${issue[2]}`,
-                owner: "paseo",
-                target: thread.runId,
-                status: thread.state,
-                actions: ["reply in Lark"],
-                issue: thread.issue,
-              },
-            ]
-          : [];
-      })
-    : [];
-  return { ...local, managed };
+export function listJobs() {
+  return readJobs(jobStatePath());
 }

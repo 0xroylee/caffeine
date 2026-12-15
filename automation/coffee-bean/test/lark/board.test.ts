@@ -126,6 +126,14 @@ test("terminal joins only the selected Board thread, delivery and issue workspac
       "--thread", "om_first", "--view", "workers", "--snapshot",
     ], {encoding: "utf8", env: { PATH: process.env.PATH, COFFEE_DELIVERY_STATE: delivery, PASEO_HOME: scope }});
     assert.equal(snapshot.status, 0, snapshot.stderr);
+    assert.match(snapshot.stdout, /Lark delivery/);
+    const jobs = spawnSync("node", [
+      join(import.meta.dirname, "../../workers/job.mjs"), "list", "--scope", scope, "--json",
+    ], { encoding: "utf8", env: { PATH: process.env.PATH, XDG_STATE_HOME: scope } });
+    assert.equal(jobs.status, 0, jobs.stderr);
+    assert.deepEqual(JSON.parse(jobs.stdout).managed, [
+      { id: "lark:User/Product#7", owner: "paseo", target: "lead", status: "review-ready", actions: ["reply in Lark"], issue },
+    ]);
     assert.match(snapshot.stdout, /reviewer · final · required · correctness · PASS/);
     assert.match(snapshot.stdout, /optional · final · advisory · ux · missing/);
     rmSync(planFile);
@@ -148,6 +156,7 @@ test("terminal joins only the selected Board thread, delivery and issue workspac
       const result = run("--thread", "om_first", "--snapshot");
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /Saved state  review-ready/);
+      assert.match(result.stdout, /開始實作/);
       assert.match(result.stdout, /independent reviewer/i);
       assert.match(result.stdout, /Board +Confirmed/);
       assert.doesNotMatch(result.stdout, /Unrelated conversation/);

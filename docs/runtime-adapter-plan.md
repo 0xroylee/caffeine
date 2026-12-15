@@ -200,7 +200,7 @@ Group Herdr start and continuation together. Group Paseo local jobs and Board in
 
 ## Feature map
 
-- **`lark.board` (affected).** The Workers page gains an owner column and supported actions.
+- **`workflow.board` (affected).** The Workers page shows the owner and supported actions. The optional `lark.board` integration adds group records.
 - **`lark.delivery` (affected, shared flow at risk).** It gains read-only `lark:` listing with no change in behavior.
 - **`task.intake` (affected, shared flow at risk).** Its dispatch claim and receipt formats are reused unchanged.
 - **`worker.route`.** An operator starts a job on a selected backend and continues it through its owner.

@@ -103,7 +103,7 @@ for (const runtime of runtimes) {
       [join(dirname(cli), "routes.mjs"), "pin", "--out", pin],
     ].map((args) => spawnSync(runtime, [...args, "--repo", target.folder], { env, encoding: "utf8" }));
     assert.deepEqual(attempts.map(r => r.status), [3, 1, 1]);
-    for (const result of attempts) assert.match(result.stderr, /Lark and PR delivery require Paseo/);
+    for (const result of attempts) assert.match(result.stderr, /PR delivery requires Paseo/);
     assert.equal(existsSync(pin), false);
   });
 
@@ -127,7 +127,7 @@ for (const runtime of runtimes) {
     for (const args of commands) {
       const refused = f.run(...args);
       assert.notEqual(refused.status, 0);
-      assert.match(refused.stderr, /Lark and PR delivery require Paseo/);
+      assert.match(refused.stderr, /PR delivery requires Paseo/);
       assert.equal(existsSync(args.at(-1)!), false);
     }
     f.json(f.task, {requiredChecks: [], runtime: "paseo"});

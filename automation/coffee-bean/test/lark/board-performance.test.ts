@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { boardFrame, snapshot } from "../../src/lark/board-layout.ts";
-import { emptyBoard } from "../../src/lark/board-view.ts";
+import { boardFrame, snapshot } from "../../src/board/board-layout.ts";
+import { emptyBoard } from "../../src/board/board-view.ts";
 import type { Sample } from "../../src/performance/store.ts";
 
 const sample = (overrides: Partial<Sample> = {}): Sample => ({
