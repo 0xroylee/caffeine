@@ -20,7 +20,7 @@ import {
 import { deliveryRuntime } from "../shared/runtime-selection.ts";
 import { type CorrectionContext, rejectedReason, rememberReview } from "./correction.ts";
 import { reviewFocus } from "./review-focus.ts";
-import { defaultBlueprint, planningGuidance } from "./blueprint.ts";
+import { buildGuidance, defaultBlueprint, planningGuidance } from "./blueprint.ts";
 import {
   createWorkflow,
   current,
@@ -63,6 +63,7 @@ export type State = {
   recoveryPin?: RecoveryPin;
   // Absent on older runs. Resuming one must not change the planner assignment.
   planningVersion?: 1;
+  buildGuidanceVersion?: 1;
   version: 1 | 2;
   settings: Settings;
   flow: Workflow;
@@ -454,6 +455,7 @@ function load(run: string, settings: Settings): State {
   let replay: State = {
     version: state.version,
     ...(state.planningVersion === 1 ? { planningVersion: 1 } : {}),
+    ...(state.buildGuidanceVersion === 1 ? { buildGuidanceVersion: 1 } : {}),
     settings: jsonCopy(settings),
     flow: create(settings, state.flow.checkpoints),
     ...(state.recoveryPin ? { recoveryPin: state.recoveryPin } : {}),
@@ -487,6 +489,7 @@ export function initPaseo(
     save(run, {
       version: recoveryPin ? 2 : 1,
       ...(current(flow).action === "plan" ? { planningVersion: 1 } : {}),
+      buildGuidanceVersion: 1,
       ...(recoveryPin ? { recoveryPin } : {}),
       settings: jsonCopy(settings),
       flow,
@@ -810,6 +813,11 @@ export function showPaseo(run: string, settings: Settings, repo = process.cwd())
         : {}),
       flow: state.flow,
       stage: state.flow.stage === "end" ? null : current(state.flow),
+      ...(state.buildGuidanceVersion === 1 &&
+      state.flow.stage !== "end" &&
+      ["build", "fix"].includes(current(state.flow).action)
+        ? { buildGuidance }
+        : {}),
       ...(state.planningVersion === 1 &&
       state.flow.stage !== "end" &&
       current(state.flow).action === "plan"

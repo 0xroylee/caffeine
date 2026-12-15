@@ -231,7 +231,7 @@ test("managed file tools reject external, symlink and restricted paths", () => {
   expect(allowedPath(s.repo, "new/file")).toBe(true);
 });
 
-test("parallel assignments keep valid reports and recover only the incomplete reviewer", async () => {
+test("recovery case · parallel assignments keep valid reports and recover only the incomplete reviewer", async () => {
   const { s } = setup();
   s.reviewerPanes = ["w2:p1", "w3:p1", "w4:p1"];
   s.reviewers = [
@@ -1073,7 +1073,7 @@ test("interrupted duplicate review cannot become a confirmed finding on legacy r
   }
 });
 
-test("recovering a required reviewer preserves pending advisory prompt bytes and key", async () => {
+test("recovery case · recovering a required reviewer preserves pending advisory prompt bytes and key", async () => {
   for (const timing of ["before", "after", "current"]) {
     const legacy = timing !== "current";
     const { s } = setup();

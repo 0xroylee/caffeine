@@ -49,6 +49,7 @@ export type Delivery = Candidate &
     brief: string;
     // Preserve the exact planning prompt on resume, including old runs without guidance.
     planningGuidance?: string;
+    buildGuidance?: string;
     planNotes?: string;
     checks: Checks;
     implementer?: Actor;
@@ -670,6 +671,7 @@ export async function advance(
       ...acceptanceBrief(s),
       ...(s.workflow ? ["Checkpoint goal: " + goal(s)] : []),
       ...(s.workflow ? [current(s.workflow).prompt] : []),
+      ...(s.buildGuidance ? [s.buildGuidance] : []),
       ...priorEvidence(s),
       s.correction ? "Correction: " + s.correction : "",
       "Summarize the edits. Only on success end with the exact line STATUS: SUCCESS " + key,

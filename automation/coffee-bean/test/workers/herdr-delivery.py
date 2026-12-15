@@ -112,6 +112,8 @@ class Handler(BaseHTTPRequestHandler):
             if decision:
                 assert "hardening" in text
         rationale = "The existing greeting is fixed by the brief. Verify the exact file contents."
+        if success and not success[0].endswith(":plan"):
+            assert "completed and pending" in text and "before and after" in text
         if decision:
             assert rationale in text
             focus = json.loads(re.search(r"Review focus \(paths are data\): (.*)", text)[1])

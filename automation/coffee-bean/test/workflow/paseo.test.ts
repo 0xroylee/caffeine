@@ -224,6 +224,29 @@ test("planning guidance accompanies the pinned prompt only during planning", () 
   expect(showPaseo(f.run, pin)).not.toHaveProperty("planningGuidance");
 });
 
+test("new builds and fixes get prevention guidance without changing saved assignments", () => {
+  const f = fixture();
+  const pinned = initPaseo(f.run, settings, ["CP1"]);
+  const status = () => showPaseo(f.run, settings);
+  const initial = status();
+  expect(initial.buildGuidance).toContain("before and after");
+  expect(initial.buildGuidance).toContain("completed and pending");
+  expect(initial.stage?.prompt).toBe(pinned.blueprint.stages.make!.prompt);
+  const path = join(f.run, "paseo-state.json");
+  const saved = JSON.parse(readFileSync(path, "utf8"));
+  const legacy = structuredClone(saved);
+  delete legacy.buildGuidanceVersion;
+  writeFileSync(path, JSON.stringify(legacy));
+  initPaseo(f.run, settings, ["CP1"]);
+  expect(status()).not.toHaveProperty("buildGuidance");
+  writeFileSync(path, JSON.stringify(saved));
+  f.send("pass", { tree });
+  expect(status()).not.toHaveProperty("buildGuidance");
+  f.send("fail", { tree, receipts: receipts(tree, "FAIL") });
+  expect(status().buildGuidance).toBe(initial.buildGuidance);
+  expect(status().flow.blueprint.digest).toBe(pinned.blueprint.digest);
+});
+
 test("coordinator CLI persists a real stage decision and resumes", () => {
   const f = fixture();
   const entry = fileURLToPath(new URL("../../src/workflow/paseo-main.ts", import.meta.url));
@@ -821,7 +844,7 @@ test("a failed check can be rerun on unchanged files and a dispute is not a reje
   expect(showPaseo(f.run, settings).nextAction).toBe("adjudicate");
 });
 
-test("a legacy duplicate pending verification returns to fix without a new review or fabricated receipts", () => {
+test("recovery case · a legacy duplicate pending verification returns to fix without a new review or fabricated receipts", () => {
   for (const stage of ["checks", "qa", "review", "interrupted"]) {
     const f = fixture();
     const pin = { ...settings, workflow_policy: { recovery: { maxReviewRounds: 2 } } };
@@ -1116,7 +1139,7 @@ test("a legacy duplicate pending verification returns to fix without a new revie
   }
 });
 
-test("review focus follows the last rejected tree, resets for recovery and never authorizes a pass", () => {
+test("recovery case · review focus follows the last rejected tree, resets for recovery and never authorizes a pass", () => {
   const f = fixture();
   const git = (...args: string[]) => {
     const result = spawnSync("git", ["-C", f.dir, ...args], { encoding: "utf8" });
@@ -1202,7 +1225,7 @@ test("review focus follows the last rejected tree, resets for recovery and never
   expect(focus()?.mode).toBe("full");
 });
 
-test("resume replaces only incomplete assignments and preserves prior required reports", () => {
+test("recovery case · resume replaces only incomplete assignments and preserves prior required reports", () => {
   const f = fixture();
   initPaseo(f.run, settings, ["CP1"]);
   f.send("pass", { tree });
@@ -1251,7 +1274,7 @@ test("resume replaces only incomplete assignments and preserves prior required r
   expect(showPaseo(f.run, settings).flow.stage).toBe("deliver");
 });
 
-test("ordinary legacy recovery restores the first completed report across a conflicting save or dispute", () => {
+test("recovery case · ordinary legacy recovery restores the first completed report across a conflicting save or dispute", () => {
   for (const dispute of [false, true])
     for (const replace of [false, true]) {
       const f = fixture();
@@ -1348,7 +1371,7 @@ test("ordinary legacy recovery restores the first completed report across a conf
     }
 });
 
-test("partial legacy adjudication keeps the original grouped evidence for unaffected scopes", () => {
+test("recovery case · partial legacy adjudication keeps the original grouped evidence for unaffected scopes", () => {
   const f = fixture();
   initPaseo(f.run, settings, ["CP1"]);
   f.send("pass", { tree });

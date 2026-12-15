@@ -24,6 +24,8 @@ Use the existing plan and budget. A known fix with one credible path needs only 
 
 For a read-only preview, compare copying the store with reading a stable snapshot in place. A copy needs a safe scratch location. An in-place read needs evidence that it sees committed data without modifying the store. Both must handle a destination the real operation cannot write. Pass the [filesystem cases](acceptance.md#test-filesystem-effects) to the coordinator.
 
+For changes to saved work, name the effect that must happen once and what survives a restart. Choose a valid retry and a [recovery case](acceptance.md#test-recovery-before-review) that could expose a lost result or duplicate action.
+
 ### Test a decision before building
 
 When an uncertainty could change the implementation, keep one worked example with the accepted plan. Give the input or user action, the expected observable result, and a plausible wrong result the check must distinguish. If the brief and project evidence leave the product outcome open, take the example to the requester when that choice blocks work. A demo cannot decide the user's preference.
