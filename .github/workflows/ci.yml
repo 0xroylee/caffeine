@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: automation/coffee-bean
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - if: runner.os == 'Linux'
+        run: |
+          bun run lint
+          bun run typecheck
+      - run: bun run build
+      - if: runner.os == 'Linux'
+        run: |
+          bun test
+          bun run check:bundles
+          bun run parity
+      - if: runner.os == 'macOS'
+        run: bun test ./test/lark/spool-channel-select.test.ts
+      - name: Test installation and repository tools
+        working-directory: .
+        run: node --test tests/*.test.mjs
+      - name: Check the main archive
+        if: github.event_name == 'push' && runner.os == 'Linux'
+        working-directory: .
+        run: |
+          sh automation/coffee-bean/scripts/package-runtime.sh "$RUNNER_TEMP/coffee-bean-node.tar.gz"
+          sh scripts/release/smoke.sh "$RUNNER_TEMP/coffee-bean-node.tar.gz"
+
+  required:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.test.result }}" = success

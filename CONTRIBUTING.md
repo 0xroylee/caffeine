@@ -6,6 +6,10 @@ Agents working in this repo should start from [AGENTS.md](AGENTS.md). This page 
 
 Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. For changes under `automation/coffee-bean`, follow [its guide](automation/coffee-bean/AGENTS.md).
 
+## Check a change
+
+[CI](.github/workflows/ci.yml) runs the automation suite on Ubuntu and checks installation and filesystem behavior on macOS. Both jobs must pass for **CI / required**. On pushes to `main`, CI also packages the runtime and [tests a clean installation](scripts/release/smoke.sh). To reproduce the suite, follow the [automation guide](automation/coffee-bean/AGENTS.md) and run `node --test tests/*.test.mjs` at the repository root after building.
+
 ## Publish a release
 
 Push a version tag such as `v1.2.3` on a commit on `main`. GitHub Actions builds and checks the Node package, then creates the Release with `coffee-bean-node.tar.gz` attached.
