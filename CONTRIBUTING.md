@@ -18,7 +18,11 @@ The preview compares published versions with Git tags, lists merged changes and 
 
 ## Publish a release
 
-Push a version tag such as `v1.2.3` on a commit on `main`. GitHub Actions builds and checks the Node package, then creates the Release with `coffee-bean-node.tar.gz` attached.
+Run [Publish release](.github/workflows/release-publish.yml) on `main` only after reviewing the preview. Copy its numeric run ID, proposed version including `v` and full commit SHA into the three fields. Submitting the run approves publication. The workflow checks the preview’s origin, digest, version and current CI, uploads the exact tested files to a draft, verifies the downloads and publishes it with its tag. Check the release link in the summary. Pushing a tag alone does not publish.
+
+If a transfer fails, rerun with the same inputs while the preview is current. The controller resumes a matching draft and verifies a matching published release without replacing its files. If main or the previous release changes, start a fresh preview. Inspect any conflicting draft or orphan tag before retrying. Remove an obsolete unpublished draft only after confirming its contents and owner. Leave published versions intact and ship corrections as a new patch. See [installation and rollback](README.md#install-options).
+
+To configure `main` after a successful PR, require pull requests, select the GitHub Actions check named `required` under CI, and require branches to be up to date. The workflow itself does not edit branch protection.
 
 ## Change a skill
 

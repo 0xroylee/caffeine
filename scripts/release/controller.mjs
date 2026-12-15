@@ -46,6 +46,7 @@ export function github(repo, token) {
       body: upload ? data : JSON.stringify(data),
     });
     if (!response.ok) throw new Error(`${method} ${path} failed (${response.status}): ${await response.text()}`);
+    if (response.status === 204) return;
     return binary ? Buffer.from(await response.arrayBuffer()) : response.json();
   };
 }
