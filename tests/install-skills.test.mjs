@@ -135,12 +135,13 @@ test('installer explains PATH setup and preserves a foreign command', t => {
 test('installed board uses the caller directory for relative paths', t => {
   const f = fixture(t);
   const pkg = join(f.clone, 'automation/coffee-bean');
-  mkdirSync(join(pkg, 'lark'), { recursive: true });
+  mkdirSync(join(pkg, 'workflow'), { recursive: true });
   mkdirSync(join(pkg, 'workers'), { recursive: true });
-  for (const bundle of ['lark/board.mjs', 'workers/job.mjs']) {
+  const bundles = ['workflow/board.mjs', 'workflow/checkpoint.mjs', 'workers/job.mjs'];
+  for (const bundle of bundles) {
     copyFileSync(join(project, 'automation/coffee-bean', bundle), join(pkg, bundle));
   }
-  writeFileSync(join(pkg, '.node-runtime'), f.git(f.clone, 'rev-parse', 'HEAD').toString() + 'lark/board.mjs\nworkers/job.mjs\n');
+  writeFileSync(join(pkg, '.node-runtime'), f.git(f.clone, 'rev-parse', 'HEAD').toString() + bundles.join('\n') + '\n');
   mkdirSync(join(pkg, 'scripts'));
   writeFileSync(join(pkg, 'scripts/build-runtime.sh'), 'exit 97\n');
   const installed = f.run();
@@ -155,18 +156,31 @@ test('installed board uses the caller directory for relative paths', t => {
   ].join('\n'));
   for (const flags of [[], ['--blueprint', 'custom board.yaml']]) {
     const args = [...flags, '--snapshot'];
-    const direct = run(process.execPath, [join(pkg, 'lark/board.mjs'), ...args]);
+    const direct = run(process.execPath, [join(pkg, 'workflow/board.mjs'), ...args]);
     const actual = run('bean', ['board', ...args]);
     assert.equal(direct.status, 0, direct.stderr);
     assert.equal(actual.status, 0, actual.stderr);
     assert.equal(actual.stdout, direct.stdout);
     assert.match(actual.stdout, flags.length ? /Caller blueprint/ : /Blueprint only/);
   }
+  // Only the core bundles are present, even when a caller has partial chat settings.
+  env.LARK_APP_ID = 'partial';
+  const preview = run('bean', ['board', '--view', 'blueprint', '--snapshot']);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.doesNotMatch(preview.stdout, /Lark|開始實作/);
+  assert.match(preview.stdout, /Plan.*Build.*Checks.*Review.*Next checkpoint.*Build/s);
+  const checkpoint = run('bean', ['checkpoint', '--help']);
+  assert.equal(checkpoint.status, 0, checkpoint.stderr);
+  assert.match(checkpoint.stdout, /bean checkpoint save/);
+  const list = run('bean', ['job', 'list', '--json']);
+  assert.equal(list.status, 0, list.stderr);
+  assert.deepEqual(JSON.parse(list.stdout).managed, []);
   const job = run('bean', ['job', '--help']);
   assert.equal(job.status, 0, job.stderr);
   assert.match(job.stdout, /bean job start/);
   const missing = run('bean', ['board', '--scope', 'missing group', '--thread', 'om_missing']);
   assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /optional Lark plugin/);
   assert.equal(existsSync(join(caller, 'missing group')), false);
 });
 

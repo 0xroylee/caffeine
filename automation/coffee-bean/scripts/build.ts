@@ -5,12 +5,15 @@ import { dirname, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
 const entries = [
+  ["src/cli/board-main.ts", "workflow/board.mjs"],
+  ["src/cli/checkpoint-main.ts", "workflow/checkpoint.mjs"],
+  ["src/lark/views.ts", "lark/views.mjs"],
   ["src/lark/cli-main.ts", "lark/cli.mjs"],
   ["src/lark/board-main.ts", "lark/board.mjs"],
   ["src/lark/checkpoint-main.ts", "lark/checkpoint.mjs"],
   ["src/workflow/blueprint-main.ts", "workflow/blueprint.mjs"],
   ["src/workflow/paseo-main.ts", "workflow/paseo.mjs"],
-  ["src/workers/job-main.ts", "workers/job.mjs"],
+  ["src/cli/job-main.ts", "workers/job.mjs"],
   ["src/workers/delivery-main.ts", "workers/delivery.mjs"],
   ["src/workers/runtime-main.ts", "workers/runtime.mjs"],
   ["src/lark/delivery-worker-main.ts", "lark/delivery-worker.mjs"],
@@ -26,7 +29,9 @@ const check = process.argv.includes("--check");
 const manifest = resolve(root, ".node-runtime");
 if (!check) rmSync(manifest, { force: true });
 const stale: string[] = [];
-for (const [source, destination] of entries) {
+const coreOnly = process.argv.includes("--core-only");
+const outputs = entries.filter(([, name]) => !coreOnly || !name.startsWith("lark/"));
+for (const [source, destination] of outputs) {
   if (!existsSync(resolve(root, source))) throw new Error(`Missing build source: ${source}`);
   const result = await Bun.build({ entrypoints: [resolve(root, source)], target: "node", format: "esm", minify: false, splitting: false, sourcemap: "none", external: ["chat", "@chat-adapter/state-memory", "@larksuite/channel", "@larksuite/vercel-chat-adapter", "@vercel/board", "@vercel/board/*", ...builtinModules, ...builtinModules.map(name => `node:${name}`)] });
   if (!result.success || !result.outputs[0]) throw new Error(`Build failed: ${source}: ${result.logs.join("\n")}`);
@@ -57,6 +62,6 @@ if (!check) {
   }
   writeFileSync(
     manifest,
-    [revision, ...entries.map(([, destination]) => destination)].join("\n") + "\n",
+    [revision, ...outputs.map(([, destination]) => destination)].join("\n") + "\n",
   );
 }

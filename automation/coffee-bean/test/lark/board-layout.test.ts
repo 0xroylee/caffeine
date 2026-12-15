@@ -7,8 +7,8 @@ import { stripVTControlCharacters } from "node:util";
 import { test } from "bun:test";
 import stringWidth from "string-width";
 import { Chalk } from "chalk";
-import { boardFrame, pages } from "../../src/lark/board-layout.ts";
-import { emptyBoard, type Thread } from "../../src/lark/board-view.ts";
+import { boardFrame, pages } from "../../src/board/board-layout.ts";
+import { emptyBoard, type Thread } from "../../src/board/board-view.ts";
 
 test("the Node bundle displays the skill policy installed beside it", () => {
   const root = mkdtempSync(join(tmpdir(), "board-policy-"));

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import * as Schema from "effect/Schema";
 import { parseDocument } from "yaml";
-import bundled from "../../lark/blueprint.yaml" with { type: "text" };
+import { defaultBlueprint as workflow } from "../workflow/blueprint.ts";
 
 const Id = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/));
 const Label = Schema.String.check(Schema.isPattern(/\S/u));
@@ -21,7 +21,7 @@ const Config = Schema.Struct({
 });
 const decode = Schema.decodeUnknownSync(Config, { onExcessProperty: "error" });
 
-function parseBlueprint(text: string, source: string) {
+export function parseBlueprint(text: string, source: string) {
   try {
     const document = parseDocument(text, { stringKeys: true, prettyErrors: false });
     const [error] = [...document.errors, ...document.warnings];
@@ -46,8 +46,41 @@ function parseBlueprint(text: string, source: string) {
 }
 
 export type Blueprint = typeof Config.Type;
-export const defaultBlueprint = parseBlueprint(bundled, "lark/blueprint.yaml");
+// The standalone board follows the same graph as a new delivery.
+export const defaultBlueprint = decode({
+  schemaVersion: 1,
+  roles: {
+    plan: "Planner",
+    build: "Implementer",
+    review: "Independent reviewers",
+    "coordinator-long": "Coordinator",
+  },
+  stages: Object.fromEntries(
+    Object.entries(workflow.stages).map(([id, stage]) => {
+      const next = Object.fromEntries(
+        Object.entries(stage.next)
+          .filter(([, target]) => target !== "end")
+          .map(([outcome, target]) => [
+            target,
+            stage.action === "review" && outcome === "pass" ? "Final pass" : outcome,
+          ]),
+      );
+      if (stage.action === "review") next.build = "Next checkpoint";
+      return [
+        id,
+        {
+          label: stage.label,
+          roles: [stage.worker],
+          next,
+          ...(stage.action === "deliver"
+            ? { summary: "Reviewed local change or authorized PR" }
+            : {}),
+        },
+      ];
+    }),
+  ),
+});
 
-export function readBlueprint(path?: string): Blueprint {
-  return path ? parseBlueprint(readFileSync(path, "utf8"), path) : defaultBlueprint;
+export function readBlueprint(path?: string, fallback: Blueprint = defaultBlueprint): Blueprint {
+  return path ? parseBlueprint(readFileSync(path, "utf8"), path) : fallback;
 }
