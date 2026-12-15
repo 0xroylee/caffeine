@@ -163,6 +163,8 @@ export function workerAssets() {
   return resolve(process.env.COFFEE_WORKER_ASSETS ?? import.meta.dirname);
 }
 
+export const maxPromptBytes = 12_000;
+
 export function operationPrompt(marker: string, text: string) {
   return marker + "\n\n" + text;
 }

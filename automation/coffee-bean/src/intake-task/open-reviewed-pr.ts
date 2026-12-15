@@ -41,6 +41,7 @@ type PublicationInput = GateInput & {
   body: string;
   draft?: boolean | undefined;
   reviewBytes?: Uint8Array | undefined;
+  validateEvidence?: (() => void) | undefined;
 };
 type Pull = {
   number?: number;
@@ -193,6 +194,7 @@ export function openReviewedPrEffect(
     title,
     body,
     draft,
+    validateEvidence,
   }: PublicationInput,
   api?: Api,
   {
@@ -235,6 +237,9 @@ export function openReviewedPrEffect(
           ? new NeedsChanges({ message, cause })
           : new InsufficientEvidence({ message, cause }),
       );
+    }
+    if (validateEvidence) {
+      yield* Effect.try({ try: validateEvidence, catch: failure });
     }
     const key = (name: string | undefined) => name?.toLowerCase();
     if (key(repo) === key(headRepo) && base === head) {

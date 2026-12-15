@@ -1,13 +1,16 @@
+import { isAbsolute } from "node:path";
+import { createSpoolChannelFactory, SpoolUsageError } from "./spool-channel.ts";
 import { Cause, Data, Effect, Exit } from "effect";
 import { productClient } from "./product-action.ts";
 import { openBridge } from "./bridge.ts";
 import { githubTracker } from "./github.ts";
 import { createGrill } from "./grill-model.ts";
 
-class CliError extends Data.TaggedError("CliError")<{ message: string }> {}
+class CliError extends Data.TaggedError("CliError")<{ message: string; usage: boolean }> {}
 
 const failure = (error: unknown) => new CliError({
   message: error instanceof Error ? error.message : String(error),
+  usage: error instanceof SpoolUsageError,
 });
 const [command, ...args] = process.argv.slice(2);
 const arities: Record<string, number> = {
@@ -18,10 +21,14 @@ const arities: Record<string, number> = {
   deliver: 1,
   reconcile: 0,
 };
+const source = process.env.COFFEE_LARK_SOURCE;
+const spoolDir = source?.startsWith("spool:") ? source.slice(6) : undefined;
+const invalidSource = source !== undefined && source !== "websocket" && !(spoolDir && isAbsolute(spoolDir));
+const spool = command === "listen" && spoolDir && !invalidSource ? createSpoolChannelFactory({ dir: spoolDir }) : undefined;
 const usage = 'Usage: node cli.mjs listen | list | reply ROOT_MESSAGE_ID EVENT_KEY "status text"' +
   ' | status ROOT_MESSAGE_ID | deliver ROOT_MESSAGE_ID | reconcile';
 
-if (!command || !(command in arities) || args.length !== arities[command]) {
+if (invalidSource || !command || !(command in arities) || args.length !== arities[command]) {
   console.error(usage);
   process.exit(2);
 } else {
@@ -35,6 +42,8 @@ if (!command || !(command in arities) || args.length !== arities[command]) {
           appSecret: process.env.LARK_APP_SECRET,
           chatId: process.env.COFFEE_LARK_CHAT_ID,
           stateDir: process.env.COFFEE_LARK_STATE,
+          channelFactory: spool,
+          onDisposition: spool?.ack,
           tracker: process.env.COFFEE_GITHUB_REPO
             ? githubTracker(process.env.COFFEE_GITHUB_REPO)
             : undefined,
@@ -55,13 +64,14 @@ if (!command || !(command in arities) || args.length !== arities[command]) {
       }),
       (value) => Effect.promise(() => value.close()),
     );
+    if (spool) spool.bind({ click: bridge.clickCard, lookup: bridge.lookup, readsWithoutRoot: bridge.readsWithoutRoot, discardClaim: bridge.discardClaim, claim: bridge.claimDisposition, wait: bridge.waitDisposition, read: bridge.readDisposition, record: bridge.recordDisposition });
     if (command === "listen") {
       yield* Effect.acquireRelease(
         Effect.tryPromise({ try: () => bridge.chat.initialize(), catch: failure }),
         () => Effect.promise(() => bridge.chat.shutdown()),
       );
       bridge.startReconciliation();
-      console.log("Listening for mentions in the configured Lark group.");
+      console.log(spool ? `Listening for mentions (spool: ${spoolDir})…` : "Listening for mentions in the configured Lark group.");
       yield* Effect.callback<void>((resume) => {
         const stop = () => resume(Effect.interrupt);
         process.once("SIGTERM", stop);
@@ -104,6 +114,7 @@ if (!command || !(command in arities) || args.length !== arities[command]) {
       await Effect.runPromise(Effect.failCause(exit.cause));
     }
   } else if (!exit.value.ok) {
-    throw new Error(exit.value.error.message);
+    if (exit.value.error.usage) { console.error(exit.value.error.message); process.exitCode = 2; }
+    else throw new Error(exit.value.error.message);
   }
 }

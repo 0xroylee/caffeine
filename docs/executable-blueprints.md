@@ -1,0 +1,105 @@
+# Executable blueprints
+
+A project can add a QA stage, choose review concurrency and change recovery limits in its committed `.coffee-bean/factory.yaml`. Coffee Bean resolves the settings against the baseline commit. The coordinator and board read the resulting graph. An existing run keeps its original graph, checkpoint list and policy.
+
+## Try it
+
+From a product checkout run the following commands. Preview reads committed files, requires no running host and starts no worker.
+
+```sh
+bean blueprint preview --repo .
+bean blueprint preview --repo . --base HEAD --task /path/to/task.json --json
+bean board --run /path/to/run --view blueprint --snapshot
+```
+
+Use [the complete greeting example](../automation/coffee-bean/test/workers/qa-factory.yaml) with the [project worker files](../automation/coffee-bean/skills/intake-task/references/repo-config.md). The example uses `coordinator-long` as foreman and needs `plan`, `build` and `review` workers. Commit the files before previewing. It moves the trusted `greeting` check into its own stage between checks and review. A failed greeting goes to repair and then back through checks.
+
+```mermaid
+flowchart LR
+    Plan --> Build --> Checks
+    Checks -->|pass| QA[Optional QA stages]
+    QA -->|pass| Review
+    Review -->|missing| Review
+    Checks -->|fail| Fix
+    QA -->|fail| Fix
+    Review -->|fail| Fix
+    Fix --> Checks
+    Review -->|next checkpoint| Build
+    Review -->|final pass| Deliver
+```
+
+The default graph runs without a QA stage. Optional planning runs once. Each checkpoint starts at build, freezes a Git tree, runs its checks and obtains independent review. A correction replaces the candidate and requires fresh verification. Supplementing incomplete evidence on an unchanged tree retains the round. Only a review failure advances the review round. An earlier check failure consumes an implementation attempt. The final checkpoint covers the integrated tree.
+
+## What the project controls
+
+The supported Open Factory 0.1 subset uses a root `worker`, `start.to` and flat `stages`. A stage declares its worker, prompt, optional display name, typed action in `x-coffee-bean.action` and outgoing `to`. Use a single destination for unconditional success, or a list of `{when, stage}` entries. Conditions are the exact outcomes `pass`, `fail` and `missing`. Free text in a prompt is guidance. It cannot grant permissions or add commands.
+
+| Action | Worker role | Required transitions |
+| --- | --- | --- |
+| Optional `plan` | `plan` or `plan-specialist` | Pass to build |
+| `build` | `build` or `build-mechanical` | Pass to checks |
+| `checks` | `coordinator-long` | Pass to QA or review, fail to fix |
+| Optional `qa` | `coordinator-long` | Pass to the next QA or review, fail to fix |
+| `review` | `review` | Pass to delivery after the final checkpoint, fail to fix, missing back to this review |
+| `fix` | `build` or `build-mechanical` | Pass to checks |
+| `deliver` | `coordinator-long` | Pass to `end` |
+
+Use one stage of each mandatory kind. Add or reorder QA stages by connecting their edges. Each QA stage names an effective required check in `x-coffee-bean.check`. Coffee Bean excludes those IDs from the general checks stage. Evidence still covers every required ID. Unknown actions, missing workers, unreachable stages, unbounded success loops, arbitrary runners and paths around required checks or review are refused. Nested scopes and free-text conditions are outside this version.
+
+For opt-in model selection by workload, see [adaptive routing and performance](model-performance.md#opt-in-to-adaptive-routing-on-paseo).
+
+For new runs at a planning stage, `bean workflow paseo current` returns `planningGuidance` alongside the project prompt. A new Herdr run saves the same guidance for its planner. The planner includes its reasoning before the success line. The controller forwards it to independent reviewers as data. A bare success line leaves the evidence incomplete. Older pending prompts stay intact. The coordinator [evaluates the design choice](../automation/coffee-bean/skills/deliver-task/references/plan.md#compare-approaches). This guidance adds no stage or separate approval.
+
+### Policy
+
+Add the following inside the factory's existing `x-coffee-bean` mapping. A task can override individual fields under its own `workflowPolicy`. A task acceptance block replaces the complete repository acceptance block so old exclusions do not carry over. Task settings win over repository settings, then defaults apply. A setting never authorizes a PR or overrides host capabilities.
+
+```yaml
+workflowPolicy:
+  acceptance:
+    supported: ["Local CSV imports, including repeated product codes"]
+    invariants: ["A rejected batch leaves every saved count unchanged"]
+    excluded: ["Concurrent imports from different machines"]
+  checkpoints:
+    strategy: adaptive
+  review:
+    parallel: true
+    maxReviewers: 3
+  recovery:
+    maxAttempts: 8
+    maxReviewRounds: 3
+    reviewRoundsBeforeInvestigation: 3
+    repeatedFailure: replan
+  delivery:
+    target: local
+```
+
+- [Acceptance criteria](../automation/coffee-bean/skills/intake-task/references/repo-config.md#acceptance-boundaries) describe supported conditions and what must always hold. Keep checkpoint-specific details in the brief. These are instructions for test generation and independent assessment. Required checks and reviewer verdicts still establish acceptance.
+- `maxReviewRounds` optionally limits completed review rounds per checkpoint to 1–1000. One parallel group counts once. Failed checks, incomplete reports and a pending adjudication consume no additional review rounds. A final pass advances. At the last allowed rejection the board shows the limit and the controller prevents another fix. Save the failed tree and outstanding findings. Omitting this option retains the existing budget rules.
+- With `adaptive`, the coordinator chooses testable checkpoint goals based on the task. Local Herdr defaults to a single goal. With `explicit`, supply the goals with `--checkpoints`. Paseo always takes the coordinator's ordered checkpoint IDs.
+- Choose one to three reviewers. Keep correctness required. Use [review scopes](../automation/coffee-bean/skills/intake-task/references/repo-config.md#review-scopes) for focus and mode. Herdr uses dedicated Pi panes and can group compatible required scopes. Sequential local review prioritizes mandatory work and records skipped advisory scopes. Paseo coordinators follow the pinned parallel setting and reviewer limit.
+- `maxAttempts` sets an optional per-checkpoint implementation limit from 1 to 1000. The local CLI defaults to 20, and its flag can lower a configured limit. Investigate after two failed attempts on a checkpoint, even across different stages, or earlier if the failed-review threshold is reached. See [checkpoint recovery](model-performance.md#recover-a-failed-checkpoint). The coordinator still owns diagnosis, permission, time and token accounting across checkpoints.
+- `local` excludes publication. The `pr` target requires Paseo. Omit the target to reuse one graph on both routes. Only a separately authorized publication can open a PR.
+
+## Execution and migration
+
+| Route | Where work happens | Evidence |
+| --- | --- | --- |
+| [Local Herdr](runtime-adapter-plan.md#deliver-a-local-change-with-herdr) | A Pi implementer and one to three independent Pi reviewers. Host-approved commands run locally. | Private controller state, native session receipts and per-checkpoint artifacts |
+| [Paseo](../automation/coffee-bean/skills/deliver-task/references/runtime.md#paseo-workflow) | The managed coordinator dispatches workers, verifies their results and submits each decision to the shared engine. | Pinned settings, serialized decisions, reviewer reports and the existing PR gate |
+
+Use `bean board --run DIR --view blueprint` for the saved graph. The board reads `workflow.json`, a projection of execution. Editing it cannot advance the authoritative state. The separate `bean board --blueprint FILE` option still previews a display-only diagram. The run takes precedence.
+
+Old Herdr rows without workflow state keep the legacy path. Old Paseo handoffs without a workflow marker retain their publication and resume rules. Start a new run to adopt a changed graph. Keep the original run directory and worker state through recovery. Never change runtime on an in-flight run.
+
+## Reproduce the checks
+
+From a built checkout, run `cd automation/coffee-bean` and run these checks.
+
+```sh
+bun test ./test/workflow/ ./test/workers/delivery.test.ts
+python3 test/workers/herdr-delivery.py
+python3 test/workers/herdr-delivery.py --multi
+```
+
+The CLI tests exercise the Paseo coordinator commands with fixture decisions in separate processes. They do not send Lark messages or create a PR. The Herdr probes start actual Pi sessions with a deterministic loopback model. The multi-pane probe uses the same greeting blueprint, two checkpoints, two required reviewers, a correction, reviewer restart and a stale report. It verifies that recovery preserves the other review and the checks.

@@ -10,17 +10,31 @@ For changes to money or saved data, put the data rules before the implementation
 
 If the stored format changes, check release or deployment evidence for whether the old format reached production. Resolve an unknown deployment history before choosing the transition. For a pre-production format, use a one-time migration for data that must survive. Reset disposable staging data only with explicit authorization. Keep the application reader on the new format. For a shipped format, plan the production migration and how readers behave during the transition.
 
+### Define the acceptance boundary
+
+Before assigning implementation, state the supported environments and inputs, the outcomes that must always hold, and known exclusions. Use the confirmed brief, pinned project policy, existing behavior and mandatory checks. Give every role the same wording. Keep a simple case in the checkpoint goal. For a reusable boundary, use [workflow settings](../../intake-task/references/repo-config.md#acceptance-boundaries). Record the source of any exclusion. Silence about a particular input does not exclude it from a broader promise.
+
+Resolve technical uncertainty from evidence. Ask only when a product decision or permission blocks the work. Preserve the original boundary through corrections. A newly discovered failure cannot justify narrowing a confirmed requirement. Record a genuine scope change separately with its authorization, then recheck affected evidence.
+
+### Compare approaches
+
+Before accepting a plan, compare two viable approaches to each consequential decision. Include the simplest change that could meet the requirement. Judge both against the same supported cases, failure effects, existing interfaces and cost of verifying and maintaining them. Ask whether either design can remove an operation that might fail. Keep the choice, the deciding evidence and one observation that would change it with the checkpoint. Give the builder and reviewer that reasoning.
+
+Use the existing plan and budget. A known fix with one credible path needs only the constraint that settles it and its direct check. Reuse a comparison while its assumptions hold. On correction revisit the choice if the failure invalidated an assumption. Resolve technical choices without another approval.
+
+For a read-only preview, compare copying the store with reading a stable snapshot in place. A copy needs a safe scratch location. An in-place read needs evidence that it sees committed data without modifying the store. Both must handle a destination the real operation cannot write. Pass the [filesystem cases](acceptance.md#test-filesystem-effects) to the coordinator.
+
 ### Test a decision before building
 
 When an uncertainty could change the implementation, keep one worked example with the accepted plan. Give the input or user action, the expected observable result, and a plausible wrong result the check must distinguish. If the brief and project evidence leave the product outcome open, take the example to the requester when that choice blocks work. A demo cannot decide the user's preference.
 
-For a technical uncertainty, use the cheapest observation that settles it. Reuse an existing check or run a disposable [prototype](https://github.com/cursor/plugins/blob/eb55343ae3a4756eb49fee9367d1e870992414b4/pstack/skills/poteto-mode/playbooks/prototype.md) within the authorized scope. For a rejected write, for example, reopen the store and inspect the affected records. Record the observation or remaining uncertainty and which work can proceed. A known change with a direct acceptance check proceeds directly.
+For a technical uncertainty, use the cheapest observation that settles it. Reuse an existing check or run a disposable [prototype](https://github.com/cursor/plugins/blob/eb55343ae3a4756eb49fee9367d1e870992414b4/pstack/skills/poteto-mode/playbooks/prototype.md) within the authorized scope. For a rejected write, for example, reopen the store and inspect the affected records. Record the observation or remaining uncertainty and which work can proceed. A known change with a direct acceptance check proceeds directly. Flag gaps where a plausible wrong result would pass. Hand those gaps to the coordinator for [acceptance tests](acceptance.md#write-the-test) after planning.
 
 ### Accept the plan
 
 When a product map exists (usually `docs/feature-map.md`), name the affected feature IDs, their user outcomes and any shared flow at risk. Open the relevant rows and confirm their entry points against the candidate. For a new feature propose an ID. A missing or stale map does not block planning; record the gap and continue from source.
 
-Planning is read-only. A delegated planner receives the objective, its reason, constraints and a report destination. Require a concrete plan with relevant files, assumptions, risks, acceptance criteria, any independent units with explicit ownership, and a `## Module design` section or the line `Module design: N/A — <reason>`. For each unit, name the implementation approach, its acceptance check and any open correctness question. Before accepting, compare the planned actions with the confirmed scope and permissions. Check which work can start after a failed acceptance check. Return a plan for revision if an action conflicts with a limit. Name both. Resolve material gaps before acceptance. Optional improvements do not block acceptance.
+Planning is read-only. A delegated planner receives the objective, its reason, constraints, the [comparison rule](#compare-approaches) and a report destination. Check that the choice follows from the evidence before accepting it. Require a concrete plan with relevant files, assumptions, risks, acceptance criteria, any independent units with explicit ownership, and a `## Module design` section or the line `Module design: N/A — <reason>`. For each unit, name the implementation approach, its acceptance check and any open correctness question. Before accepting, compare the planned actions with the confirmed scope and permissions. Check which work can start after a failed acceptance check. Return a plan for revision if an action conflicts with a limit. Name both. Resolve material gaps before acceptance. Optional improvements do not block acceptance.
 
 **Define success for the requested change before splitting it into tasks.** Name who it serves, what they should be able to do, and the rule or scope limit that matters. If the goal is a product outcome such as fewer abandoned bookings, record the agreed measure, target and time window. Use the agreed outcome to recommend a technical approach and explain how to verify it. If a technical constraint changes what the user gets, bring that product choice back to intake.
 

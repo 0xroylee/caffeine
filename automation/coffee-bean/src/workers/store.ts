@@ -74,6 +74,7 @@ export type JobView = {
   id: string;
   checkout: string;
   owner: Runtime["backend"];
+  delivery?: {id:string; role:string};
   target: string | null;
   status: string;
   observedAt: string | null;
@@ -113,6 +114,8 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
     id: job.id,
     checkout: job.checkout,
     owner: job.runtime.backend,
+    ...(job.runtime.backend === "herdr" && job.runtime.delivery
+      ? {delivery:{id:job.runtime.delivery.id,role:job.runtime.delivery.role}} : {}),
     target: job.binding?.target ?? job.pane,
     status,
     observedAt: job.observation?.at ?? null,
@@ -137,6 +140,20 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
       : null,
     reason: job.failure,
   };
+}
+
+// A saved assignment precedes the durable send claim. A crash after that
+// claim must reconcile the original attempt instead of starting another one.
+export function operationSubmitted(state: string, job: string, key: string): boolean {
+  const db = new DatabaseSync(join(state, "jobs.sqlite"), { readOnly: true, timeout: 1000 });
+  try {
+    const row = db
+      .prepare("SELECT state FROM operations WHERE job_id=? AND request_key=?")
+      .get(job, key);
+    return !!row && ["submitting", "accepted", "completed"].includes(String(row.state));
+  } finally {
+    db.close();
+  }
 }
 
 export function readJobs(state: string): { jobs: JobView[]; notices: string[] } {

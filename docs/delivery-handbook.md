@@ -1,8 +1,116 @@
-# Deliver your first change with Coffee Bean
+# Deliver your first change with Coffee Bean Factory
 
 Start with a small GitHub issue. In this walkthrough, you will fix a broken installation link, verify the result, and read the independent review on the pull request (PR).
 
+[Set up a Paseo host](#set-up-a-paseo-host) · [Try a small issue](#try-a-small-issue) · [Check progress](#check-progress) · [Detailed workflow](#from-request-to-pr)
+
+## Set up a Paseo host
+
+A host is the computer that runs your coding agents. You can use your own computer. This walkthrough uses one machine and one user account for Coffee Bean Factory, Paseo, the agents, and GitHub. Keep the host running during delivery.
+
+### Prepare the project and GitHub access
+
+1. Follow the [Coffee Bean Factory quick start](../README.md#quick-start) on the host. Check that `bean where` prints the installation path.
+2. Install the [GitHub CLI](https://cli.github.com/) and open a terminal in the Git checkout you want to change.
+3. Run `gh auth status`. If you're signed out, run [`gh auth login`](https://cli.github.com/manual/gh_auth_login). Choose your GitHub host and follow the prompts. For HTTPS, accept the option to authenticate Git. For SSH, use a key with access to the repository.
+4. Check the repository and account before you give Bean a task.
+
+```sh
+git rev-parse --show-toplevel
+gh repo view --json nameWithOwner,viewerPermission
+```
+
+Expect the project path and the correct GitHub owner and name. For this walkthrough, use an account with `WRITE`, `MAINTAIN`, or `ADMIN` access. It needs to read the issue, push a task branch, and open a PR. If you ask Bean to file an issue, the account also needs permission to create issues. Repository rules can still restrict writes.
+
+### Sign in to the coding agents
+
+The assistant where you type a request can differ from the agents that deliver it. For the [default routes](../README.md#supported-runtimes-and-models), set up all three tools on the host. Open each tool separately. Send a short question to check that it responds, then exit before starting the next tool. These checks can use your plan allowance.
+
+| Role | Install and open | Sign in |
+| --- | --- | --- |
+| Coordinator | Install [Claude Code](https://code.claude.com/docs/en/quickstart) and run `claude`. | Follow the sign-in prompt or use `/login` with an account that can use the selected Claude models. |
+| Builder | Install [Codex](https://developers.openai.com/codex/cli/) and run `codex`. | Choose **Sign in with ChatGPT** with an account that has Codex access. |
+| Reviewer | Install [Pi](https://pi.dev/) and run `pi`. | In Pi, run `/login openai-codex` and sign in with your ChatGPT account. Use `/model` to check for the selected review model. |
+
+### Start Paseo
+
+Paseo runs a background process called a daemon. If `paseo daemon status` already reports a running daemon, continue to [check the delivery routes](#check-the-delivery-routes).
+
+Run these commands on the host. Skip the first line if you already installed the [Paseo CLI](https://paseo.sh/docs).
+
+```sh
+npm install -g @getpaseo/cli
+paseo daemon start
+paseo daemon status
+```
+
+Expect a running local daemon. If startup fails, check the [Paseo troubleshooting guide](https://paseo.sh/docs/troubleshooting) before continuing.
+
+### Check the delivery routes
+
+From the project checkout, run these checks in order.
+
+```sh
+bean runtime check --repo .
+bean route ls --repo . --check
+```
+
+1. Look for `paseo supports managed delivery.` The runtime check reads the settings committed at `HEAD`. It checks whether Bean supports the operation without contacting Paseo. If your project selects Herdr, agree on Paseo for the PR or [deliver locally](runtime-adapter-plan.md#deliver-a-local-change-with-herdr).
+2. Look for `"status":"ok"` on each role you plan to use. The route check queries the local daemon for providers, models, and supported reasoning effort. It lists optional roles too. Exit code 3 means at least one row failed. An available model can still fail at launch because of account access or usage limits.
+
+If a role fails, use its `provider` value in these [Paseo CLI commands](https://paseo.sh/docs/cli). This example checks the reviewer.
+
+```sh
+paseo provider diagnostic pi
+paseo provider models pi --thinking
+```
+
+- **`provider-unavailable`** — Check that the daemon can find the agent executable and that you signed in on the host.
+- **`model-not-in-catalog`** — Compare the requested model ID with the provider's model list.
+- **`effort-unsupported`** — Check the effort levels listed for that model.
+
+If a required role is unavailable, restore access or [choose an available route](../automation/coffee-bean/skills/intake-task/references/routes.md) and repeat the checks. Neither check starts a worker or tests GitHub write access.
+
+## Try a small issue
+
+**Start in the product repository.** On your [configured Paseo host](#set-up-a-paseo-host), open Codex or Claude Code in the repository that needs the fix. Choose an existing issue and adapt the example paths and link label to your project.
+
+**Describe the change in chat.** Replace `<issue URL>` with the issue link. In Claude Code, replace `$intake-task` with `/intake-task`.
+
+```text
+$intake-task Help me with <issue URL>. The Installation link in README.md goes to the old page. Point it to docs/install.md so a new teammate reaches the setup guide. Keep the link label. Verify that the new path resolves from README.md. Show me the brief before starting.
+```
+
+**Check the brief before confirming.** Look for the correct repository and issue, the intended link target and label, a check that resolves the new path, and the permissions you want to grant. If the plan depends on an open decision, answer in the same chat. If you want a PR, send this confirmation when the brief is right.
+
+```text
+I confirm this brief. Implement it, run the checks, and get an independent review. After it passes, commit and push to the task branch, open the PR, and send me the verified URL.
+```
+
+For a reviewed change that stays local, say “I confirm this brief. Implement, test, and review locally. Deliver the reviewed diff.” To stop at the brief, include `intake-only` in the first message. To get a plan or review an existing candidate, ask for **design only** or **review only**. [Delivery routes](../automation/coffee-bean/skills/deliver-task/SKILL.md#route-the-request)
+
+If two outcomes would make sense to the user, a concrete example helps settle the choice. For example, when stock is 5 and a file says 3, should import leave 3 or 8? Once the outcome is clear, the coordinator can test a technical uncertainty locally. The builder and reviewer use the same example on the delivered change. A known link fix can go straight to the destination and label check. [Pre-build examples](../automation/coffee-bean/skills/deliver-task/references/plan.md#test-a-decision-before-building)
+
+**Read the result.** Expect a completion window when the implementation plan is accepted. The coordinator decides whether to do the work directly or bring in a worker. For a PR, independent review and the required checks must cover the version that gets published. Open the returned PR link and check the target branch, diff, review, and test results. [Plan and ETA](../automation/coffee-bean/skills/deliver-task/references/plan.md#delivery-eta) · [PR delivery](../automation/coffee-bean/skills/intake-task/references/review-to-pr.md)
+
+**Know when a PR can merge.** You can authorize a merge after review in the brief. A separate exception allows a low-risk PR into `integration` without explicit merge approval when all [authorization conditions](../automation/coffee-bean/skills/deliver-task/references/safety-boundaries.md#1-authorization) hold. Deployment requires separate permission each time.
+
+## Start from Lark
+
+Mention Coffee Bean Factory in the configured group. For an existing issue, send `釐清 #123` with the real issue number. For a new issue, describe the requested outcome and answer the bot in its thread. Team members can send `確認需求` to save a brief on the Board. The configured requester can send `確認，只建 Issue` to file their own new issue. When the bot invites the requester to start delivery, mention Coffee Bean Factory and send `開始實作` in the same thread. The PR link or the reason delivery stopped appears there. For an existing issue, respond to the bot’s latest brief before starting delivery. [Lark setup and delivery](../automation/coffee-bean/lark/README.md#take-the-issue-to-a-reviewable-pr)
+
+## Check progress
+
+- To explore the blueprint, run `bean board` after installation. On the Lark listener host, open a second terminal and run `bun --env-file="$HOME/.config/coffee-bean/lark.env" run board` from `automation/coffee-bean`. Press `2` to select your thread, `1` for the flow, `3` for its history or `4` to see which agents worked on it. [Terminal board](../automation/coffee-bean/lark/README.md#open-the-terminal-board)
+- In chat, say “Check the status of the same issue and continue the existing run.” In Lark, mention Coffee Bean Factory and send `進度` or `進度 #123`. If you see `pending`, check the original run before starting another. [Progress in Lark](../automation/coffee-bean/lark/README.md#check-progress-and-reports)
+- Run records live under `~/.local/state/paseo-plan-build-review/` on the Paseo host. To trace a worker, run `paseo agent logs <agent-id>`. [Launch and verification guide](../automation/coffee-bean/skills/deliver-task/references/launch-gate.md)
+- The coordinator continues ready work under your confirmed brief. Expect a question when delivery depends on a decision from you or needs additional permission. A verified PR link completes a request to open a PR. [Continue the confirmed work](../automation/coffee-bean/skills/deliver-task/references/kickoff.md#consume-the-confirmed-intake) · [PR completion](../automation/coffee-bean/skills/intake-task/references/review-to-pr.md)
+- All parallel reviews of one checkpoint count as one round. The coordinator investigates blockers in depth from round three and continues within budget unless you set [a checkpoint review limit](executable-blueprints.md#policy). Set `workflowPolicy.recovery.maxReviewRounds` to bound retries independently of failed builds. An exhausted checkpoint keeps its evidence and cannot publish. Missing required evidence keeps the same round on the same freeze. The coordinator diagnoses recurring failures and implements revised fixes within the original scope and budget. [Review decisions](../automation/coffee-bean/skills/deliver-task/references/review.md#decide-and-act)
+- The coordinator records a token and time budget for each unit. It applies one eligible token extension of 50% automatically and reports where work stopped if the limit is reached. [Budget conditions](../automation/coffee-bean/skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
+
 ## From request to PR
+
+This diagram follows a Paseo delivery. A checkpoint is a point where Bean checks a piece of work before continuing. To freeze a version, Bean records exactly which files the reviewer will see.
 
 ```mermaid
 flowchart TD
@@ -34,46 +142,13 @@ flowchart TD
     Review -->|"Budget exhausted"| Stop["Save evidence and report unresolved work"]
 ```
 
-## Try a small issue
-
-**Start in the product repository.** Use a configured Paseo host with the skills installed, model providers signed in, and GitHub access for the selected repository. Open Codex or Claude Code in the repository that needs the fix. [Set up the host](../README.md#install-on-a-paseo-host)
-
-**Give intake one observable result.** Paste the prompt below, replacing the placeholder with an existing issue URL. In Claude Code, use `/intake-task`.
-
-```text
-$intake-task Help me with <issue URL>. The Installation link in README.md goes to the old page. Point it to docs/install.md so a new teammate reaches the setup guide. Keep the link label. Verify that the new path resolves from README.md. Show me the brief before starting.
-```
-
-**Check the brief before confirming.** Look for the correct repository and issue, the intended link target and label, a check that resolves the new path, and the permissions you want to grant. If the plan depends on an open decision, answer in the same chat. If you want a PR, send this confirmation when the brief is right.
-
-```text
-I confirm this brief. Implement it, run the checks, and get an independent review. After it passes, commit and push to the task branch, open the PR, and send me the verified URL.
-```
-
-For a reviewed change that stays local, say “I confirm this brief. Implement, test, and review locally. Deliver the reviewed diff.” To stop at the brief, include `intake-only` in the first message. To get a plan or review an existing candidate, ask for **design only** or **review only**. [Delivery routes](../automation/coffee-bean/skills/deliver-task/SKILL.md#route-the-request)
-
-If two outcomes would make sense to the user, a concrete example helps settle the choice. For example, when stock is 5 and a file says 3, should import leave 3 or 8? Once the outcome is clear, the coordinator can test a technical uncertainty locally. The builder and reviewer use the same example on the delivered change. A known link fix can go straight to the destination and label check. [Pre-build examples](../automation/coffee-bean/skills/deliver-task/references/plan.md#test-a-decision-before-building)
-
-**Read the result.** Expect a completion window when the implementation plan is accepted. The coordinator decides whether to do the work directly or bring in a worker. For a PR, independent review and the required checks must cover the version that gets published. Read the diff and check results in the PR. For merge or deployment, follow your project's authorization rules. [Plan and ETA](../automation/coffee-bean/skills/deliver-task/references/plan.md#delivery-eta) · [PR delivery](../automation/coffee-bean/skills/intake-task/references/review-to-pr.md)
-
-## Start from Lark
-
-Mention Coffee Bean in the configured group. For an existing issue, send `釐清 #123` with the real issue number. For a new issue, describe the requested outcome and answer the bot in its thread. Team members can send `確認需求` to save a brief on the Board. The configured requester can send `確認，只建 Issue` to file their own new issue. When the bot invites the requester to start delivery, mention Coffee Bean and send `開始實作` in the same thread. The PR link or the reason delivery stopped appears there. For an existing issue, respond to the bot’s latest brief before starting delivery. [Lark setup and delivery](../automation/coffee-bean/lark/README.md#take-the-issue-to-a-reviewable-pr)
-
-## Check progress
-
-- To explore the blueprint, run `bean board` after installation. On the Lark listener host, open a second terminal and run `bun --env-file="$HOME/.config/coffee-bean/lark.env" run board` from `automation/coffee-bean`. Press `2` to select your thread, `1` for the flow, `3` for its history or `4` to see which agents worked on it. [Terminal board](../automation/coffee-bean/lark/README.md#open-the-terminal-board)
-- In chat, say “Check the status of the same issue and continue the existing run.” In Lark, mention Coffee Bean and send `進度` or `進度 #123`. If you see `pending`, check the original run before starting another. [Progress in Lark](../automation/coffee-bean/lark/README.md#check-progress-and-reports)
-- Run records live under `~/.local/state/paseo-plan-build-review/` on the Paseo host. To trace a worker, run `paseo agent logs <agent-id>`. [Launch and verification guide](../automation/coffee-bean/skills/deliver-task/references/launch-gate.md)
-- The coordinator continues ready work under your confirmed brief. Expect a question when delivery depends on a decision from you or needs additional permission. A verified PR link completes a request to open a PR. [Continue the confirmed work](../automation/coffee-bean/skills/deliver-task/references/kickoff.md#consume-the-confirmed-intake) · [PR completion](../automation/coffee-bean/skills/intake-task/references/review-to-pr.md)
-- All parallel reviews of one checkpoint count as one round. The coordinator investigates blockers in depth from round three and continues within budget unless you set a round cap. Missing required evidence keeps the same round on the same freeze. The coordinator diagnoses recurring failures and implements revised fixes within the original scope and budget. [Review decisions](../automation/coffee-bean/skills/deliver-task/references/review.md#decide-and-act)
-- The coordinator records a token and time budget for each unit. It applies one eligible token extension of 50% automatically and reports where work stopped if the limit is reached. [Budget conditions](../automation/coffee-bean/skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
-
 ## What gets tested
+
+For a consequential design choice, [compare two approaches](../automation/coffee-bean/skills/deliver-task/references/plan.md#compare-approaches) on the same examples. For a known fix, use its direct check. Before a file change, the coordinator [tests relevant failures](../automation/coffee-bean/skills/deliver-task/references/acceptance.md#test-filesystem-effects) such as a missing parent or a denied write. A confirmed failure becomes a regression example for later work on that behavior.
 
 During development the implementer checks the changed behavior. At a checkpoint the coordinator verifies its acceptance cases and any affected earlier cases. Reviewers share those results on the same frozen version and investigate gaps independently. Before publication the coordinator verifies the complete required suite on the integrated version. A passing result can be reused on that version when its inputs and environment still match. Project-specific check requirements still apply.
 
-For changes that cross components, test the user action through the relevant entry point. The [local checkpoint exercise](../examples/benchmarks/planning/README.md#exercise-checkpoint-delivery-locally) shows which parts of Coffee Bean run locally and which external effects are simulated.
+For changes that cross components, test the user action through the relevant entry point. The [local checkpoint exercise](../examples/benchmarks/planning/README.md#exercise-checkpoint-delivery-locally) shows which parts of Coffee Bean Factory run locally and which external effects are simulated.
 
 ## Read review priorities
 

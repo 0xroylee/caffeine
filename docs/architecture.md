@@ -1,6 +1,6 @@
-# How Coffee Bean works
+# How Coffee Bean Factory works
 
-Coffee Bean turns a request into a reviewed pull request. It has no agent loop, no model client and no process host of its own. Claude Code, Codex, Pi and OpenCode write the code. Paseo and Herdr host the agents. Bean decides what gets built, who checks it, when to stop and what may leave the machine.
+Coffee Bean Factory turns a request into a reviewed pull request. It has no agent loop, no model client and no process host of its own. Claude Code, Codex, Pi and OpenCode write the code. Paseo and Herdr host the agents. Bean decides what gets built, who checks it, when to stop and what may leave the machine.
 
 This page walks through that split one layer at a time. It uses the vocabulary of akari's article [Harness, Loop and Graph](https://x.com/akarixbt/status/2129927765109416007). A harness is the space an agent works in. A loop is how long it keeps trying and when it stops. A graph is the order of steps and who picks the next one.
 
@@ -11,7 +11,7 @@ OpenAI described the split that most agent products now make. Applications "cont
 ```mermaid
 flowchart TB
     L5["5. Entry and output<br>In: Claude Code or Codex chat, Lark, GitHub issue<br>Out: GitHub pull request"]
-    L4["4. Coffee Bean: the delivery process<br>Brief, confirmation, routes, one handoff,<br>frozen review, round limits, budgets, publish gate"]
+    L4["4. Coffee Bean Factory: the delivery process<br>Brief, confirmation, routes, one handoff,<br>frozen review, round limits, budgets, publish gate"]
     L3["3. Runtime<br>Paseo: hosts, workspaces, worktrees, agent sessions, timelines<br>Herdr: local Pi jobs and reviewed diffs"]
     L2["2. Harness<br>Claude Code, Codex, Pi, OpenCode"]
     L1["1. Model<br>Claude, GPT through Codex or Pi, DeepSeek and GLM through OpenCode"]
@@ -43,15 +43,21 @@ Bean also keeps worker context small. Ordinary planner, builder, fixer and revie
 
 When a harness improves, Bean gets the improvement without a code change. Change a role's model or provider in the route file and the next run uses it.
 
+## Shared execution
+
+The [executable blueprint](executable-blueprints.md) defines the stages for both runtimes. A deterministic [engine](../automation/coffee-bean/src/workflow/engine.ts) consumes verified outcomes and checks the candidate tree, transition, checkpoint and round. The [Herdr controller](../automation/coffee-bean/src/workers/delivery.ts) and [Paseo coordinator commands](../automation/coffee-bean/src/workflow/paseo.ts) own effect receipts and recovery. Each adapter saves a projection for the board. Publication remains a separate guarded operation.
+
 ## Layer 3: runtimes
 
-Coffee Bean [checks compatibility](runtime-adapter-plan.md#check-runtime-compatibility) for the requested operation before dispatch. Paseo hosts Lark and PR delivery. It runs hosts, workspaces, Git worktrees and agent sessions for each supported provider, and it keeps every agent's timeline. Bean starts the coordinator with `paseo run`, passing the provider, model, effort and workspace. It queues the brief with `paseo send` and reads `paseo logs` to prove the brief arrived. [Dispatch helper](../automation/coffee-bean/src/intake-task/dispatch-once.ts)
+Coffee Bean Factory [checks compatibility](runtime-adapter-plan.md#check-runtime-compatibility) for the requested operation before dispatch. Paseo hosts Lark and PR delivery. It runs hosts, workspaces, Git worktrees and agent sessions for each supported provider, and it keeps every agent's timeline. Bean starts the coordinator with `paseo run`, passing the provider, model, effort and workspace. It queues the brief with `paseo send` and reads `paseo logs` to prove the brief arrived. [Dispatch helper](../automation/coffee-bean/src/intake-task/dispatch-once.ts)
 
-Herdr runs agents in terminal sessions. `bean job` can start a local job on Paseo or on Herdr, and each job keeps one backend for its whole life. Follow-ups go to the worker recorded on the job, never to whichever pane shares the checkout. Herdr jobs are off by default and run Pi only. For local delivery, `bean delivery` binds two Pi sessions to one checkpoint. The controller stores the brief, role assignments and check commands in local worker state. It freezes the checkout with a temporary Git index, verifies checks and reads the independent report from the reviewer's native session. Lark delivery always runs on Paseo. [Runtime adapter plan](runtime-adapter-plan.md)
+Herdr runs agents in terminal sessions. `bean job` can start a local job on Paseo or on Herdr, and each job keeps one backend for its whole life. Follow-ups go to the worker recorded on the job, never to whichever pane shares the checkout. Herdr jobs are off by default and run Pi only. For local delivery, `bean delivery` binds a Pi implementer and independent reviewers to the same checkpoint plan. The controller stores the brief, role assignments and check commands in local worker state. It freezes the checkout with a temporary Git index, verifies checks and reads the independent report from the reviewer's native session. Lark delivery always runs on Paseo. [Runtime adapter plan](runtime-adapter-plan.md)
 
 Bean doesn't schedule processes, manage sandboxes or store transcripts. It treats the runtime's timeline as evidence. akari borrows Anthropic's split of an agent into brain, hands and session. In a Bean run the harness is the brain and Paseo or Herdr are the hands. The session record lives in three places Bean can reread after a crash: the Paseo timeline, Bean's run record and the GitHub issue.
 
-## Layer 4: Coffee Bean
+<a id="layer-4-coffee-bean"></a>
+
+## Layer 4: Coffee Bean Factory
 
 This is the layer Bean owns. It is mostly Markdown skills, plus a few small TypeScript helpers for the steps that must happen exactly once.
 
@@ -65,7 +71,7 @@ The task record is a GitHub issue in the product repo. It outlives every agent s
 
 The delivery path is a graph you can open in a text editor. The [board blueprint](../automation/coffee-bean/lark/blueprint.yaml) lists its stages: intake, kickoff, plan, build, review, fix, stop and publish. A checkpoint pass starts the next eligible behavior, and the final integrated pass allows publication. Missing required evidence stays in the same round. A blocker triggers a correction within budget. On recurrence the coordinator tests the cause and revises the approach.
 
-Bean fixes structure only at gates and at places where state must survive. The gates are your confirmation, the frozen candidate, the independent verdict, and your authorization to publish or merge. Between gates the coordinator decides. It does the work itself or delegates, chooses a planner, splits units and picks the checks that prove the result. akari reaches the same rule for their example agent: "put structure where it carries state or a gate, and leave the rest to the model."
+Bean checks your confirmation, the exact version under review, the independent verdict, and permission to publish. A merge requires your authorization unless the PR meets every condition for the [low-risk integration exception](../automation/coffee-bean/skills/deliver-task/references/safety-boundaries.md#1-authorization). Deployment needs separate permission each time. Between these decisions the coordinator can do the work itself or delegate, choose a planner, split units, and pick the checks that prove the result.
 
 You can stop the graph early. Delivery can end at the brief, a design, a review verdict, or a reviewed local diff with no PR. [Delivery routes](../automation/coffee-bean/skills/deliver-task/SKILL.md#route-the-request)
 
@@ -100,7 +106,7 @@ Requests come from Claude Code or Codex (`/intake-task` or `$intake-task`), a Gi
 
 **Project knowledge.** A product repo can carry an `AGENTS.md`, a feature map linking each outcome to its entry point and checks, a bug FAQ and optional settings under `.coffee-bean/`. Intake, planners and reviewers read them. In akari's terms these files are the map: short pointers to where things live.
 
-**Settings format.** Today Bean reads `.coffee-bean/config.json`. A change that isn't on `main` yet moves repo settings to `.coffee-bean/factory.yaml` and `workers/<role>/worker.md` from Warp's [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec). Adopting an open format beats inventing another one.
+**Settings format.** Bean reads optional [project settings](../automation/coffee-bean/skills/intake-task/references/repo-config.md) from `.coffee-bean/factory.yaml` and role settings from `.coffee-bean/workers/<role>/worker.md` at the confirmed Git revision. An old `.coffee-bean/config.json` blocks intake. Move its settings to the supported files and remove the old file before committing the migration.
 
 **Borrowed skills.** Intake can use Matt Pocock's `grilling` skill for the interview, and planners and reviewers use his `codebase-design` when a module interface changes. Cursor's pstack supplies idempotency, prototype and state chart methods for planning and a blast-radius check for review. Bean links both collections at tested revisions instead of copying them. The Codex Capture plugin records screenshots and videos for UI review. [Allowlisted sources](../automation/coffee-bean/README.md#worker-context)
 
@@ -108,7 +114,7 @@ Requests come from Claude Code or Codex (`/intake-task` or `$intake-task`), a Gi
 
 ## One request through the layers
 
-Take the README example: `/intake-task Add a "Cancel order" button that refunds orders cancelled before shipment.`
+Consider a request in Claude Code to add a “Cancel order” button that refunds orders cancelled before shipment.
 
 | Step | Bean decides | Runs on |
 | --- | --- | --- |
@@ -132,7 +138,7 @@ A corrected candidate needs a new freeze. Concurrent reviewers share a round. An
 | Issues, branches, PRs | GitHub | Uses the issue as the task record and the PR as the output |
 | Chat | Claude Code, Codex, Lark | Runs intake where the request arrives |
 | Interview method | `grilling` | Loads it when a decision is open |
-| Repo settings format | Open Factory Spec, once the change lands | Reads it from the product repo |
+| Repo settings format | [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) | Reads supported fields and Coffee Bean Factory extensions from the product repo |
 
 ## Why keep the layers apart
 
@@ -144,4 +150,4 @@ What stays in Bean is what no single harness or runtime can see. A harness sees 
 
 - A fully unattended issue-to-PR run hasn't been verified. Supervised runs went from issue #17 to PR #21 and from a Lark request to PR #41. [Test record](../automation/coffee-bean/README.md#what-has-been-tested)
 - OpenCode routes are tested on fixtures only.
-- The Open Factory Spec change isn't merged, and compatibility with Warp's own product hasn't been tested.
+- Compatibility with Warp's own product hasn't been tested.

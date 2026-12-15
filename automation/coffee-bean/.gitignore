@@ -21,3 +21,5 @@ node_modules/
 /bench/cli.mjs
 
 /score/cli.mjs
+/workflow/*.mjs
+/performance/cli.mjs

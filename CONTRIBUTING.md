@@ -1,4 +1,4 @@
-# Contributing to Coffee Bean
+# Contributing to Coffee Bean Factory
 
 Agents working in this repo should start from [AGENTS.md](AGENTS.md). This page covers the maintainer tasks that don't belong in the user README.
 
@@ -34,3 +34,17 @@ To exercise local delivery with real workers in a throwaway repo:
 Scoring rules are in the [comparison procedure](automation/coffee-bean/skills/deliver-task/references/compare-runs.md).
 
 The [tool output trial](examples/benchmarks/tool-output/README.md) compares a full evidence read, a 2,000-token preview and local context-mode search on five fixed verification tasks.
+
+## Harvest a benchmark task
+
+Use a merged PR to turn its issue brief into a draft benchmark. Run `bean bench init` once in the project. Replace `N` with the PR number.
+
+```sh
+bean bench harvest --pr N [--suite slug] [--issue M] [--slug task-slug] [--prompt-file FILE] [--criteria-file FILE] [--repo DIR]
+```
+
+Harvest reads GitHub and writes a draft under `.coffee-bean/benchmarks/`. Read the task before committing it. When a PR closes several issues, select the task issue with `--issue`. Run `bean bench check` to validate the files.
+
+Harvest never overwrites an existing task. In an existing suite, write each `tasks` entry on its own line.
+
+The brief's success criteria section can be headed `How will we know it worked`, `How we'll know it worked`, `Acceptance`, or `Acceptance criteria`. Harvest omits those criteria and delivery-only sections from the prompt. The delivery-only headings are `Checks for the PR`, `Checks for the pull request`, `Routes`, `Coordinator`, `Delivery`, `Authorization`, `Pointers`, and `Left to the planner`. Headings can be Markdown headings or bold labels. Use the file options to supply either field directly.

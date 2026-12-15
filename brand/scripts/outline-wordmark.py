@@ -1,4 +1,4 @@
-"""Outline wordmark text into SVG paths so logos render without the font.
+"""Outline tagline into SVG paths so logos render without the font.
 
 Usage: python3 -I brand/scripts/outline-wordmark.py <BricolageGrotesque[opsz,wdth,wght].ttf> > brand/scripts/wordmark.json
 Font: Bricolage Grotesque (SIL OFL 1.1), https://github.com/google/fonts/tree/main/ofl/bricolagegrotesque
@@ -11,12 +11,10 @@ from fontTools.pens.transformPen import TransformPen
 from fontTools.pens.boundsPen import BoundsPen
 
 STYLES = {
-    "display": {"wght": 800, "wdth": 88, "opsz": 96},
     "text": {"wght": 600, "wdth": 100, "opsz": 24},
 }
 TEXTS = {
-    "display": ["coffee bean", "bean"],
-    "text": ["coffee bean", "Requests in. Reviewed pull requests out.", "One-command agent factory for Claude Code and Codex."],
+    "text": ["Requests in. Reviewed pull requests out."],
 }
 
 def outline(font, text, tracking):
@@ -36,5 +34,5 @@ def outline(font, text, tracking):
 out = {}
 for name, axes in STYLES.items():
     font = instantiateVariableFont(TTFont(sys.argv[1]), axes)
-    out[name] = {t: outline(font, t, -0.02 if name == "display" else 0) for t in TEXTS[name]}
+    out[name] = {t: outline(font, t, 0) for t in TEXTS[name]}
 json.dump(out, sys.stdout)

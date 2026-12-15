@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
@@ -86,6 +87,7 @@ const event = Schema.decodeUnknownSync(
         toolCallId: Schema.optionalKey(Schema.String),
         toolName: Schema.optionalKey(Schema.String),
         isError: Schema.optionalKey(Schema.Boolean),
+        usage: Schema.optionalKey(Schema.Unknown),
         stopReason: Schema.optionalKey(Schema.String),
         provider: Schema.optionalKey(Schema.String),
         model: Schema.optionalKey(Schema.String),
@@ -447,37 +449,56 @@ export async function deliveryReply(job: SavedJob, operation: Operation) {
   )
     throw new Refused("Expected one final Pi reply on the pinned model.");
   let missingRead = false;
-  if (runtime.delivery.role === "reviewer" && operation.seq > 1) {
+  const review = runtime.delivery.role === "reviewer" && operation.seq > 1;
+  const assignment = operation.prompt.match(
+    /^[^\n]+ Read the full assignment with the read tool before acting\.\nAssignment file: (.+)\n/,
+  )?.[1];
+  if (review || assignment) {
     const byId = new Map(items?.map((item) => [item.id, item]));
     let parent = matches[0]!.parentId;
     const diff = operation.prompt.match(/^Diff: (.*)$/m)?.[1];
-    const successful = new Set<string>();
-    let read = false;
+    const successful = new Map<string, string>();
+    const reads = new Map<string, string[]>();
     const visited = new Set<string>();
     while (parent && parent !== operation.input && !visited.has(parent)) {
       visited.add(parent);
       const item = byId.get(parent);
       const msg = item?.message;
       if (msg?.role === "toolResult" && msg.toolName === "read" && !msg.isError && msg.toolCallId)
-        successful.add(msg.toolCallId);
-      if (
-        msg?.role === "assistant" &&
-        Array.isArray(msg.content) &&
-        msg.content.some(
-          (p) =>
-            p.type === "toolCall" &&
-            p.name === "read" &&
-            p.id &&
-            successful.has(p.id) &&
-            diff &&
-            (p.arguments as { path?: string } | undefined)?.path === diff,
-        )
-      )
-        read = true;
+        successful.set(
+          msg.toolCallId,
+          typeof msg.content === "string"
+            ? msg.content
+            : msg.content.map((p) => p.text ?? "").join(""),
+        );
+      if (msg?.role === "assistant" && Array.isArray(msg.content))
+        for (const p of msg.content) {
+          const path = (p.arguments as { path?: string } | undefined)?.path;
+          if (p.type === "toolCall" && p.name === "read" && p.id && successful.has(p.id) && path)
+            reads.set(path, [...(reads.get(path) ?? []), successful.get(p.id)!]);
+        }
       parent = item?.parentId;
     }
     if (parent !== operation.input) throw new Refused("The review branch changed.");
-    missingRead = !read;
+    missingRead = review && (!diff || !reads.has(diff));
+    if (assignment) {
+      const count = Number(operation.prompt.match(/^Assignment parts: (\d+)$/m)?.[1]);
+      const hash = createHash("sha256");
+      if (!count) missingRead = true;
+      for (let i = 1; i <= count; i++) {
+        const path = assignment.replace(/-1\.txt$/, "-" + i + ".txt");
+        const part = readFileSync(path, "utf8");
+        hash.update(part);
+        if (
+          !reads
+            .get(path)
+            ?.some((text) => text.replaceAll("\r\n", "\n").includes(part.replaceAll("\r\n", "\n")))
+        )
+          missingRead = true;
+      }
+      if (!assignment.endsWith("assignment-" + hash.digest("hex") + "-1.txt"))
+        throw new Refused("The saved assignment changed.");
+    }
   }
   const text =
     typeof reply.content === "string"
@@ -486,5 +507,33 @@ export async function deliveryReply(job: SavedJob, operation: Operation) {
           .filter((p) => p.type === "text")
           .map((p) => p.text)
           .join("");
-  return { reply: text, ...(missingRead ? { missingRead: true } : {}) };
+  // Sum only assistant messages on the verified turn, including tool calls.
+  // Some providers omit counters. Leave the entire turn unmeasured in that case.
+  const byId = new Map(items?.map((row) => [row.id, row]));
+  let id: string | null | undefined = operation.output;
+  let freshTokens = 0,
+    cacheRead = 0;
+  const seen = new Set<string>();
+  while (id && id !== operation.input && !seen.has(id)) {
+    seen.add(id);
+    const row = byId.get(id);
+    if (row?.message?.role === "assistant") {
+      const u = row.message.usage as Record<string, number> | undefined;
+      if (
+        !u ||
+        ![u.input, u.output, u.cacheRead, u.cacheWrite].every(
+          (n) => Number.isSafeInteger(n) && n! >= 0,
+        )
+      )
+        break;
+      freshTokens += u.input! + u.output! + u.cacheWrite!;
+      cacheRead += u.cacheRead!;
+    }
+    id = row?.parentId;
+  }
+  return {
+    reply: text,
+    ...(missingRead ? { missingRead: true } : {}),
+    ...(id === operation.input && freshTokens > 0 ? { usage: { freshTokens, cacheRead } } : {}),
+  };
 }

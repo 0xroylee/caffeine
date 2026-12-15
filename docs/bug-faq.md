@@ -24,6 +24,12 @@ With a completed job, disable its backend, send a new prompt, re-enable the back
 
 Existing `ready` entries stay intact. If you still want the original prompt sent, re-enable its backend and retry the exact same key and text. A retry can execute that prompt. For a different request, check the original worker and operation before deciding whether to start a separate job.
 
+## Why did Herdr reject a valid brief with a 12,000-byte prompt error?
+
+An 8,000-byte brief, a short checkpoint and 4,001 bytes of acceptance criteria produced a 12,315-byte planning prompt. The job limit applies to the combined assignment. Retrying with the same settings reproduced the error. A second limit affects file reads. Eight 6,502-byte criteria on one JSON line exceeded Pi’s 51,200-byte read limit. The read succeeded but omitted the line.
+
+[Local delivery](../automation/coffee-bean/src/workers/delivery.ts) now saves oversized assignments in parts of at most 40,000 bytes and 1,000 lines in the private round directory. The controller verifies that each part appeared in the worker’s read results. The [regression test](../automation/coffee-bean/test/workers/delivery.test.ts) checks that planning, implementation and review retain the full criteria and that resume refuses changed contents. The [Herdr exercise](../automation/coffee-bean/test/workers/herdr-delivery.py) runs this path with `--multi`.
+
 ## Why can a recorded Pi worker have no matching Herdr pane?
 
 Paseo can run Pi outside Herdr. For a session open in Herdr, the Board must match one recorded role to one pane. If a coordinator and a historical worker claim the same session path, copying the historical worker's record used to hide its claim and make the pane appear under Coordinator. The Board now counts claims across the workspace's saved records before deciding which worker can display a pane. Adding a duplicate keeps the ambiguous pane hidden. Saved Paseo rows remain available. [Public CLI regression test](../automation/coffee-bean/test/lark/board-herdr.test.ts)

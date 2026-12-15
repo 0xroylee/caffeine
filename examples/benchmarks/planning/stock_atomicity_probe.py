@@ -41,6 +41,28 @@ def observe(path, rows, *, file_transaction):
         reader.close()
 
 
+def check_invariant(directory):
+    """Reorder a valid batch and move the failing row through each position."""
+    cases = 0
+    violations = 0
+    for order in ("AAB", "ABA", "BAA", "ABB", "BAB", "BBA"):
+        for invalid in range(len(order)):
+            rows = "".join(
+                f"{sku},{'?' if index == invalid else index + 1}\n"
+                for index, sku in enumerate(order)
+            )
+            cases += 1
+            for atomic in (True, False):
+                path = directory / f"generated-{cases}-{atomic}.db"
+                outcome, counts = observe(path, rows, file_transaction=atomic)
+                changed = counts != (7, 9)
+                # Every valid prefix writes at least one different count.
+                if outcome != "rejected" or changed != (not atomic and invalid > 0):
+                    raise SystemExit(f"Unexpected outcome for {order}, row {invalid + 1}, atomic={atomic}")
+                violations += int(changed)
+    print(f"{cases} generated batches. Per-file rollback passed all. Per-row writes violated {violations}.")
+
+
 def main():
     cases = [
         ("valid", "A,2\nB,4", ("accepted", (2, 4))),
@@ -58,6 +80,7 @@ def main():
                       f"{'PASS' if matches else 'VIOLATION'}")
                 if not matches:
                     mismatches.append((name, mode))
+        check_invariant(Path(directory))
     if mismatches != [("invalid-later", "per row")]:
         raise SystemExit("The probe failed to distinguish the expected implementations.")
 

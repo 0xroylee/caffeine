@@ -1,8 +1,8 @@
 import { generateKeyPairSync, verify } from "node:crypto";
 import { productClient, type ProductClient, type Draft } from "../../src/lark/product-action.ts";
-import { test, expect } from "bun:test";
+import { test, expect, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { openBridge } from "../../src/lark/bridge.ts";
@@ -54,8 +54,11 @@ const group = "oc_test",
   root = "om_request",
   owner = "ou_owner";
 function fixture(grill: Grill, github = false, products?: ProductClient) {
-  const tmp = mkdtempSync(join(tmpdir(), "bean-cards-"));
+  const tmp = mkdtempSync(join(process.cwd(), "bean-cards-"));
   const sent: any[] = [];
+  const patches: any[] = [];
+  const events: string[] = [];
+  let patchFailure = false;
   let stamp = Date.now();
   let created = 0;
   let failure: "reject" | "lost" | undefined;
@@ -99,10 +102,18 @@ function fixture(grill: Grill, github = false, products?: ProductClient) {
       request: async (req) => {
         if (req.url.includes("tenant_access_token"))
           return Response.json({ code: 0, tenant_access_token: "test" });
+        if (req.method === "PATCH") {
+          const body = await req.json();
+          expect(body.content).not.toContain('"button"');
+          patches.push({ url: req.url, content: JSON.parse(body.content) });
+          events.push("patch");
+          return Response.json({ code: patchFailure ? 99991672 : 0 }, { status: patchFailure ? 400 : 200 });
+        }
         expect(req.url.endsWith("/messages/" + root + "/reply")).toBe(true);
         const body = await req.json();
         expect(body.reply_in_thread).toBe(true);
         const id = "om_card_" + sent.length;
+        events.push("reply");
         sent.push({ id, type: body.msg_type, content: JSON.parse(body.content) });
         if (failure) {
           const problem = failure;
@@ -157,6 +168,9 @@ function fixture(grill: Grill, github = false, products?: ProductClient) {
   }
   return {
     sent,
+    patches,
+    events,
+    failPatch: () => { patchFailure = true; },
     emit,
     click,
     db,
@@ -197,7 +211,7 @@ test("native actions acknowledge without waiting for the model, persist across r
     expect(f.click(0, 0, owner, "oc_other").toast.type).toBe("warning");
     const result = f.click(0, 1);
     expect(result.toast.type).toBe("success");
-    expect(JSON.stringify(result.card)).toContain("已選擇 · 新增功能");
+    expect(JSON.stringify(result.card)).toContain("✅ 已選：新增功能");
     expect(JSON.stringify(result.card)).not.toContain('"button"');
     expect(f.click(0, 0).toast.type).toBe("warning");
     gate.resolve();
@@ -343,7 +357,7 @@ const storeGuide = {
   custom: "https://creator.example.org/products/new/custom",
 };
 function guidedModel(generate: (answer: string | null) => object, products = false) {
-  const tmp = mkdtempSync(join(tmpdir(), "store-guidance-"));
+  const tmp = mkdtempSync(join(process.cwd(), "store-guidance-"));
   try {
     const path = join(tmp, "grill.json");
     writeFileSync(path, JSON.stringify({ storeGuide }));
@@ -594,7 +608,7 @@ test("no write button on denied preview, expired card or malformed inventory", a
   }
 });
 test("product adapter signs the exact OSU request and treats lost receipts as unknown", async () => {
-  const tmp = mkdtempSync(join(tmpdir(), "bean-sign-"));
+  const tmp = mkdtempSync(join(process.cwd(), "bean-sign-"));
   try {
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
     const keyFile = join(tmp, "key");
@@ -665,4 +679,107 @@ test("a shirt missing only its collection stays in Lark until the requester supp
   } finally {
     await f.stop();
   }
+});
+
+test("a click closes the card for everyone once", async () => {
+  const f = fixture(({ answer }) => answer ? { questions: [design] } : { questions: [intent] });
+  await f.start();
+  try {
+    await f.emit();
+    const response = f.click(0, 1);
+    expect(JSON.stringify(response.card)).toContain("✅ 已選：新增功能");
+    await f.restart();
+    expect(f.patches).toHaveLength(1);
+    expect(f.events.slice(0, 3)).toEqual(["reply", "patch", "reply"]);
+    expect(f.patches[0].url).toEndWith("/messages/om_card_0");
+    expect(JSON.stringify(f.patches[0].content)).toContain("✅ 已選：新增功能");
+    expect(JSON.stringify(f.patches[0].content)).not.toContain('"button"');
+    expect(f.patches[0].content.config.update_multi).toBe(true);
+    expect(f.click(0, 0).toast.type).toBe("warning");
+    await f.restart();
+    expect(f.patches).toHaveLength(1);
+  } finally { await f.stop(); }
+});
+
+test("rejected clicks leave the card unchanged", async () => {
+  const f = fixture(() => ({ questions: [intent] }));
+  await f.start();
+  try {
+    await f.emit();
+    expect(f.click(0, 0, "ou_other").toast.type).toBe("warning");
+    expect(f.click(0, 0, owner, "oc_other").toast.type).toBe("warning");
+    expect(f.patches).toHaveLength(0);
+    expect(f.click(0, 0).toast.type).toBe("success");
+    await f.restart();
+    expect(f.patches).toHaveLength(1);
+  } finally { await f.stop(); }
+});
+
+test("a typed answer closes the superseded card and never patches a text fallback", async () => {
+  const f = fixture(() => ({ questions: [intent] }));
+  await f.start();
+  try {
+    await f.emit();
+    await f.emit("A", "om_typed");
+    expect(f.patches).toHaveLength(1);
+    expect(JSON.stringify(f.patches[0].content)).toContain("已關閉 · 請查看最新回覆");
+    expect(JSON.stringify(f.patches[0].content)).not.toContain('"button"');
+    expect(f.click(0, 0).toast.type).toBe("warning");
+    expect(f.patches).toHaveLength(1);
+    f.fail("reject");
+    await f.emit("B", "om_fallback");
+    const textId = f.sent.at(-1).id;
+    expect(f.sent.at(-1).type).toBe("text");
+    await f.emit("A", "om_after_fallback");
+    expect(f.patches.some(p => p.url.endsWith("/" + textId))).toBe(false);
+  } finally { await f.stop(); }
+});
+
+test("a malformed persisted card is latched without exposing its spec in logs", async () => {
+  const marker = "SYNTH_PRIVATE_CARD_SENTINEL";
+  const f = fixture(({ answer }) => answer ? { questions: [design] } : { questions: [intent] });
+  await f.start();
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const logs = () => [...error.mock.calls, ...warn.mock.calls].map(args => args.map(String).join(" "));
+  const db = f.db();
+  try {
+    await f.emit();
+    db.prepare("UPDATE intake_cards SET spec=?").run(marker);
+
+    await f.emit("A", "om_typed");
+    expect(f.sent).toHaveLength(2);
+    expect(JSON.stringify(f.sent[1].content)).toContain(design.question);
+    const firstLogs = logs();
+    expect(firstLogs.join("\n")).not.toContain(marker);
+    expect(db.prepare("SELECT closed FROM intake_cards WHERE spec=?").get(marker)?.closed).toBe("failed");
+
+    await f.emit("B", "om_after_malformed");
+    expect(f.sent).toHaveLength(3);
+    expect(f.patches.map(patch => patch.url)).toEqual([expect.stringMatching(/\/messages\/om_card_1$/)]);
+    expect(logs()).toEqual(firstLogs);
+  } finally {
+    db.close();
+    error.mockRestore();
+    warn.mockRestore();
+    await f.stop();
+  }
+});
+
+test("missing scope fails soft and is latched", async () => {
+  const f = fixture(({ answer }) => answer ? { questions: [design] } : { questions: [intent] });
+  await f.start();
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await f.emit();
+    f.failPatch();
+    expect(f.click(0, 1).toast.type).toBe("success");
+    await f.restart();
+    expect(f.sent).toHaveLength(2);
+    expect(f.patches).toHaveLength(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith("Lark card could not be closed:", 99991672, "om_card_0");
+    await f.restart();
+    expect(f.patches).toHaveLength(1);
+  } finally { warn.mockRestore(); await f.stop(); }
 });

@@ -1,4 +1,7 @@
+import { validateRouting, type Routing } from "../routes/adaptive.ts";
 import { IncompatibleRuntime, runtimeName, type RuntimeName } from "../shared/runtime-selection.ts";
+import { parseWorkflowPolicy, type WorkflowPolicy } from "../workflow/policy.ts";
+import { resolveBlueprint } from "../workflow/blueprint.ts";
 import type { ReviewScope } from "./repo-config.ts";
 import { CST, Lexer, Parser, isAlias, isMap, isPair, isScalar, isSeq, parseDocument, visit } from "yaml";
 import { Effect } from "effect";
@@ -180,10 +183,10 @@ export function yaml(text: string, path: string): Obj {
   jsonTree(value, path);
   return object(value, path);
 }
-function factory(text: string, p: string): {requiredChecks: string[]; reviewScopes?: ReviewScope[]; runtime?: RuntimeName} {
+function factory(text: string, p: string): {requiredChecks: string[]; reviewScopes?: ReviewScope[]; runtime?: RuntimeName; blueprint?: unknown; routing?: Routing; workflowPolicy?: WorkflowPolicy} {
   const f = yaml(canonicalYamlFile(text, p), p);
-  for (const [k, value] of Object.entries(f)) if (k !== "x-coffee-bean") noNestedNamespace(value, p);
-  fields(f, ["schemaVersion", "name", "description", "repositories", "codeForges", "workerDefaults", "x-coffee-bean"], ["secrets", "mcpServers", "networkPolicy", "cloudProviders", "integrations", "blueprint", "scorerDefaults"], p);
+  for (const [k, value] of Object.entries(f)) if (k !== "x-coffee-bean" && k !== "blueprint") noNestedNamespace(value, p);
+  fields(f, ["schemaVersion", "name", "description", "repositories", "codeForges", "workerDefaults", "x-coffee-bean", "blueprint"], ["secrets", "mcpServers", "networkPolicy", "cloudProviders", "integrations", "scorerDefaults"], p);
   if (f.schemaVersion !== "0.1") fail(p, 'schemaVersion must be the string "0.1".');
   string(f.name, p);
   if (f.description != null && typeof f.description !== "string") fail(p, "invalid description.");
@@ -203,11 +206,14 @@ function factory(text: string, p: string): {requiredChecks: string[]; reviewScop
   const d = object(f.workerDefaults, p);
   if (d.model !== "auto" || Object.keys(d).some(k => k === "x-coffee-bean" || (k !== "model" && !k.startsWith("x-")))) fail(p, "workerDefaults must be {model: auto}; a literal default would move every unlisted role onto one model.");
   const ext = f["x-coffee-bean"] === undefined ? {} : object(f["x-coffee-bean"], p);
-  if (Object.keys(ext).some(k => k !== "requiredChecks" && k !== "reviewScopes" && k !== "runtime")) fail(p, "unknown field x-coffee-bean.");
+  if (Object.keys(ext).some(k => k !== "requiredChecks" && k !== "reviewScopes" && k !== "runtime" && k !== "workflowPolicy" && k !== "routing")) fail(p, "unknown field x-coffee-bean.");
   const checks = ext.requiredChecks ?? [];
   if (!Array.isArray(checks) || new Set(checks).size !== checks.length || checks.some(x => typeof x !== "string" || !/^\S(?:[\s\S]*\S)?(?![\s\S])/u.test(x))) fail(p, "invalid x-coffee-bean.requiredChecks.");
   const settings = {
     requiredChecks: checks as string[],
+    ...(Object.hasOwn(f, "blueprint") ? { blueprint: f.blueprint } : {}),
+    ...(Object.hasOwn(ext,"routing") ? {routing:validateRouting(ext.routing)} : {}),
+    ...(ext.workflowPolicy === undefined && !Object.hasOwn(ext, "workflowPolicy") ? {} : { workflowPolicy: parseWorkflowPolicy(ext.workflowPolicy, p + " x-coffee-bean.workflowPolicy") }),
     ...(ext.runtime === undefined ? {} : { runtime: runtimeName(ext.runtime) }),
   };
   if (ext.reviewScopes === undefined) return settings;
@@ -329,5 +335,13 @@ export const readFactorySettings = <E>(listTree: Effect.Effect<string, E>, readB
     const route = yield* Effect.try({ try: () => worker(text, f.path, f.role), catch: e => contextual(f.path, e) });
     if (route) routes[f.role] = route;
   }
-  return { settingsTree: checked.parent.id, ...settings, routes };
+  const { blueprint: rawBlueprint, ...otherSettings } = settings;
+  let blueprint;
+  if (rawBlueprint !== undefined) {
+    // Check membership is resolved against the combined factory and task checks later.
+    const rawStages = (rawBlueprint as { stages?: Record<string, { "x-coffee-bean"?: { check?: unknown } }> })?.stages;
+    const checks = rawStages && typeof rawStages === "object" ? Object.values(rawStages).map(stage => stage?.["x-coffee-bean"]?.check).filter((check): check is string => typeof check === "string") : [];
+    blueprint = yield* Effect.try({ try: () => resolveBlueprint(rawBlueprint, checks, checked.files.map(file => file.role)), catch: e => contextual(`${root}/factory.yaml`, e) });
+  }
+  return { settingsTree: checked.parent.id, ...otherSettings, ...(blueprint ? { blueprint } : {}), routes };
 });

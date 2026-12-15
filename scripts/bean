@@ -24,6 +24,19 @@ case ${1:-} in
         fi
         exec node "$repo/automation/coffee-bean/lark/$command_name.mjs" "$@"
         ;;
+    blueprint|workflow)
+        command_name=$1
+        shift
+        if [ "$command_name" = workflow ]; then
+            if [ "${1:-}" != paseo ]; then
+                echo "Usage: bean workflow paseo init|current|advance|escalate [options]" >&2
+                exit 2
+            fi
+            command_name=paseo
+            shift
+        fi
+        exec node "$repo/automation/coffee-bean/workflow/$command_name.mjs" "$@"
+        ;;
     job|runtime|delivery)
         command_name=$1
         shift
@@ -32,6 +45,10 @@ case ${1:-} in
             exit 1
         fi
         exec node "$repo/automation/coffee-bean/workers/$command_name.mjs" "$@"
+        ;;
+    performance)
+        shift
+        exec node "$repo/automation/coffee-bean/performance/cli.mjs" "$@"
         ;;
     score)
         shift
@@ -55,10 +72,13 @@ case ${1:-} in
         echo "       bean route ls|verify|pick [options]"
         echo "       bean board [options] (see bean board --help)"
         echo "       bean checkpoint save|show --run DIR (see bean checkpoint --help)"
+        echo "       bean blueprint preview --repo DIR [--base REV] [--task FILE] [--json]"
+        echo "       bean workflow paseo init|current|advance|escalate [options]"
         echo "       bean runtime check [--for delivery|local|job] [--runtime NAME]"
         echo "       bean delivery start|resume|status|correct (see bean delivery --help)"
         echo "       bean job [command] (see bean job --help)"
         echo "       bean bench check|init|harvest [--repo DIR] (harvest: --pr N [options])"
+        echo "       bean performance import FILE | report [--suite NAME] [--json]"
         echo "       bean score --pr N [--pr N ...] [options] | report [--repo DIR] [--json]"
         echo "       bean where    print the Coffee Bean checkout path"
         ;;

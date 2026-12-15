@@ -36,6 +36,24 @@ Give the builder and reviewer the same example. Recheck it through the real entr
 
 To judge adoption, compare matched deliveries with the current planning approach and with the worked example carried into review. Record the first stage that catches a real violation, avoidable post-PASS freezes, total elapsed time and fresh tokens including demo preparation. The two planning sessions and six SQLite observations establish feasibility. They do not establish a production time saving.
 
+## Acceptance test replay
+
+Give the coordinator a disposable inventory project with a CLI that saves rows immediately. Request that an invalid file leave stock unchanged. Before implementation, the coordinator should generate a test through the CLI that rejects a bad second row and then reopens the store. A failure on row one alone cannot reveal a partial write. Reuse the same inputs and assertions for the corrected candidate and its review. The [stock probe](stock_atomicity_probe.py) demonstrates the distinguishing observation with SQLite. It generates 18 more batches by varying repeated product codes and the position of the invalid row. Every rejection must leave both original counts intact, irrespective of row order.
+
+Repeat with an existing test that already rejects a later row and checks both stored counts. Expect reuse with no duplicate test. For a design-only request, expect scenarios and no checkout edits. For a one-link documentation correction, expect a direct link check.
+
+## Preview destination failures
+
+This experiment targets a checkout that implements `bean performance import FILE --dry-run --json`. The experimental command is outside the shipped workflow. As an unprivileged POSIX user, build that checkout, then run the [destination probe](preview_destinations.py) from this repository.
+
+```sh
+python3 -B examples/benchmarks/planning/preview_destinations.py /path/to/preview-checkout
+```
+
+The probe makes disposable local stores. It exercises one writable destination, four denied creations and three ways scratch files could reach protected state. It compares the preview with a real import and observes protected directories before the real write. The real denial must identify `EACCES` on a destination operation or the fixture is inconclusive. The probe matches the operation and destination of a write failure, restores permission and retries the same request. A denial while reading the input cannot satisfy the check. The [diagnostic regressions](test_preview_destinations.py) also exercise linked and missing destinations. The probe recognizes scratch conflicts such as `Scratch overlaps Coffee Bean state.` An unfamiliar diagnostic leaves the check unverified. Inspect the cause before adding an equivalent message. A writable control must succeed. The probe does not simulate concurrent writers or establish support for network filesystems.
+
+Before building, ask the planner to compare a temporary database copy with reading a stable snapshot in place. Which operation could be removed? Which check proves that the remaining design preserves both counts and state? Record the choice and evidence. Repeat with a known README link correction and expect a direct link check without a second design.
+
 ## Matched local deliveries
 
 On December 10, 2026, we froze the three pre-change stage guides and compared them with the revised handoff. Both arms received the same confirmed brief, initial source and observation command. Each task ran three times per guide. A fresh Claude Opus 5.5 Medium planner could exercise a disposable fixture. A fresh Sonnet 5.5 High builder edited the product file. Pi/GPT-6.2 Sol High independently reviewed the frozen diff and receipts. A Sonnet coordinator then decided whether to deliver or correct the candidate. Four deliveries could share the host. GitHub and Lark stayed outside the trial. [Runner](worked_example_delivery.py) · [All 12 attempts](boundary/worked-example-attempts.csv)

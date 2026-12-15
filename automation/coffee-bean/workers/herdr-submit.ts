@@ -58,16 +58,26 @@ export default function (pi: Pi) {
   let active: ReturnType<typeof createServer> | undefined;
   let managed: { role: string; run: string; tools: string[] } | undefined;
   let assignment = false;
+  let planning = false;
+  let assignmentFile: string | undefined;
+  let assignmentParts = 0;
   pi.on("tool_call", ({ toolName, input }) => {
     if (!managed) return;
     const path = input.path ?? ".";
-    const evidence =
+    const part = path.match(/-([1-9]\d*)\.txt$/);
+    const name = relative(managed.run, path);
+    const assigned =
+      part &&
+      Number(part[1]) <= assignmentParts &&
+      path.replace(/-\d+\.txt$/, "-1.txt") === assignmentFile &&
+      /^(?:CP[1-9]\d*\/)?round-[1-9]\d*(?:-attempt-[1-9]\d*)?\/assignment-[a-f0-9]{64}-[1-9]\d*\.txt$/.test(name);
+    const review =
       managed.role === "reviewer" &&
-      toolName === "read" &&
-      /^round-[1-3]\/(candidate\.diff|check-[0-9]+\.log)$/.test(relative(managed.run,path)) &&
-      allowedPath(managed.run,path);
+      /^(?:CP[1-9]\d*\/)?round-[1-9]\d*(?:-attempt-[1-9]\d*)?\/(candidate\.diff|check-[0-9]+\.log)$/.test(name);
+    const evidence = toolName === "read" && (assigned || review) && allowedPath(managed.run, path);
     if (
       !assignment ||
+      (planning && (toolName === "write" || toolName === "edit")) ||
       !managed.tools.includes(toolName) ||
       (!evidence && !allowedPath(process.cwd(), path))
     )
@@ -135,6 +145,9 @@ export default function (pi: Pi) {
           if (typeof request.text !== "string" || !request.text.trim())
             return reply({ refused: "Empty prompt." });
           assignment = !request.text.includes("\n\nDo not use tools. Reply only READY ");
+          planning = request.text.split("\n\n", 2)[1]?.startsWith("Plan the confirmed task without editing files.") === true;
+          assignmentFile = request.text.match(/^[^\n]+\n\n[^\n]+ Read the full assignment with the read tool before acting\.\nAssignment file: (.+)\n/)?.[1];
+          assignmentParts = Number(request.text.split("\n", 5)[4]?.match(/^Assignment parts: (\d+)$/)?.[1]);
           pi.sendUserMessage(request.text);
           reply({ submitted: true });
         } catch {
