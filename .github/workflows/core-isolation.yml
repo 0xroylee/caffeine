@@ -1,0 +1,31 @@
+name: Core isolation
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  core-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: automation/coffee-bean
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --production --frozen-lockfile --ignore-scripts
+      - name: Build without Lark source and check the dependency boundary
+        run: bun test ./test/core-only.test.ts ./test/lark/dependency-parity.test.ts
+      - name: Exercise the installed CLI with only core bundles
+        run: |
+          bun run build --core-only
+          node --test ../../tests/install-skills.test.mjs
