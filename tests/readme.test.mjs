@@ -42,6 +42,10 @@ test('README command names agree with bean help and the recovery script', () => 
   const commands = [...help.matchAll(/^\s*(?:Usage: )?bean (\w+) (.*)$/gm)];
   for (const [, example] of readme.matchAll(/(?:^|`)bean ([^`\n]+)(?=`|$)/gm)) {
     if (example === '--help') continue;
+    if (example === '--version') {
+      assert.match(help, /^\s*bean --version$/m);
+      continue;
+    }
     const [command, ...args] = example.split(' ');
     const usage = commands.find(([, name]) => name === command)?.[2];
     assert.ok(usage, `Unknown README command: bean ${command}`);

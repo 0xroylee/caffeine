@@ -27,6 +27,12 @@ Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24
 
 [CI](.github/workflows/ci.yml) runs the automation suite on Ubuntu and checks installation and filesystem behavior on macOS. Both jobs must pass for **CI / required**. On pushes to `main`, CI also packages the runtime and [tests a clean installation](scripts/release/smoke.sh). To reproduce the suite, follow the [automation guide](automation/coffee-bean/AGENTS.md) and run `node --test tests/*.test.mjs` at the repository root after building.
 
+## Preview a release
+
+Coffee Bean versions the command, runtime, skills and profiles together. Wait for **CI / required** on the latest push to `main`. Run [Preview release](.github/workflows/release-preview.yml) from `main` in Actions. Choose patch for fixes or minor for new capabilities. Before 1.0, use minor for breaking changes. Choose major to declare 1.0 or for later breaking changes. Include migration instructions for breaking changes. The first version is always `v0.1.0`.
+
+The preview compares published versions with Git tags, lists merged changes and tests a fresh archive installation. Review the summary and download `coffee-bean-preview` within seven days. It contains the archive, SHA-256 checksum, notes and manifest. A preview creates no tag or public release. Start a new preview if main changes or the artifact expires.
+
 ## Publish a release
 
 Push a version tag such as `v1.2.3` on a commit on `main`. GitHub Actions builds and checks the Node package, then creates the Release with `coffee-bean-node.tar.gz` attached.

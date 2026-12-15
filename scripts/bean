@@ -13,6 +13,18 @@ done
 repo=$(CDPATH='' cd "$(dirname "$entry")/.." && pwd -P)
 
 case ${1:-} in
+    --version)
+        version=dev
+        if [ -e "$repo/.git" ]; then
+            revision=$(unset GIT_DIR GIT_WORK_TREE; git -C "$repo" rev-parse HEAD)
+        else
+            IFS= read -r revision < "$repo/automation/coffee-bean/.node-runtime"
+            if [ -f "$repo/.bean-version" ]; then
+                IFS= read -r version < "$repo/.bean-version"
+            fi
+        fi
+        printf 'Coffee Bean %s (%.7s)\n' "$version" "$revision"
+        ;;
     update) shift; exec "$repo/install" --update "$@" ;;
     route) shift; exec node "$repo/automation/coffee-bean/skills/intake-task/scripts/routes.mjs" "$@" ;;
     board|checkpoint)
@@ -81,6 +93,7 @@ case ${1:-} in
         echo "       bean performance import FILE | report [--suite NAME] [--json]"
         echo "       bean score --pr N [--pr N ...] [options] | report [--repo DIR] [--json]"
         echo "       bean where    print the Coffee Bean checkout path"
+        echo "       bean --version"
         ;;
     *) echo "Unknown command: $1. Run bean --help." >&2; exit 2 ;;
 esac

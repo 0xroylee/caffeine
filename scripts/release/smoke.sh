@@ -10,6 +10,9 @@ mkdir -p "$scratch/bin"
 ln -s "$(command -v node)" "$scratch/bin/node"
 env PATH="$scratch/bin:/usr/bin:/bin" ./install all
 bean="$HOME/.local/bin/bean"
+if [ "$#" -eq 3 ]; then
+    test "$("$bean" --version)" = "$(printf 'Coffee Bean %s (%.7s)' "$2" "$3")"
+fi
 "$bean" --help
 "$bean" job --help
 "$bean" board --snapshot

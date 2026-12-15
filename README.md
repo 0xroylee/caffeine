@@ -272,8 +272,10 @@ Run these commands from the project you want to change. Replace paths in angle b
 - **One assistant.** Append `-s -- codex` or `-s -- claude` after `sh` in the install command. Use the same name for updates, such as `bean update codex`.
 - **Custom location.** Replace the final `sh` with `COFFEE_BEAN_HOME=/path/to/folder sh`.
 - **From a clone.** Run `git clone https://github.com/0xroylee/coffee-bean-factory.git && cd coffee-bean-factory && ./install`. Keep the checkout in place.
-- **Prebuilt release.** Extract `coffee-bean-node.tar.gz` from [Releases](https://github.com/0xroylee/coffee-bean-factory/releases) into a permanent folder. Run `./install` there with Node.js 24 or later. To upgrade, extract the new archive at the same path and rerun `./install`.
+- **Stable archive.** Download `coffee-bean-node.tar.gz` and `SHA256SUMS` from [Releases](https://github.com/0xroylee/coffee-bean-factory/releases). Verify the archive with `shasum -a 256 -c SHA256SUMS`. Extract it into a permanent folder and run `./install` there with Node.js 24 or later. To upgrade or roll back, move the old installation aside, extract the verified version into the same path and rerun `./install`.
 - **Earlier installations.** Run `skill-mono update` once to install `bean`.
+
+Run `bean --version` to see the installed version and short commit. Git installations show `dev` and track their branch through `bean update`. A published archive shows its release version, such as `v0.1.0`, and stays there until you replace it.
 
 </details>
 
