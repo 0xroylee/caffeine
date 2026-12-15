@@ -38,17 +38,8 @@ jobs:
           node-version: 24
       - name: Build the Coffee Bean Node package
         run: sh automation/coffee-bean/scripts/package-runtime.sh "$RUNNER_TEMP/coffee-bean-node.tar.gz"
-      - name: Check Node entry points
-        run: |
-          tar -xzf "$RUNNER_TEMP/coffee-bean-node.tar.gz" -C "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/coffee-bean"
-          node automation/coffee-bean/workers/job.mjs --help
-          node automation/coffee-bean/lark/board.mjs --snapshot
-          npm ci --prefix automation/coffee-bean/lark
-          status=0
-          node automation/coffee-bean/lark/cli.mjs --help 2> "$RUNNER_TEMP/lark-usage.log" || status=$?
-          test "$status" -eq 2
-          grep -q '^Usage: node cli.mjs' "$RUNNER_TEMP/lark-usage.log"
+      - name: Check the packaged installation
+        run: sh scripts/release/smoke.sh "$RUNNER_TEMP/coffee-bean-node.tar.gz"
       - name: Publish the release with its Node package
         env:
           GH_TOKEN: ${{ github.token }}

@@ -23,6 +23,10 @@ The [Core isolation workflow](.github/workflows/core-isolation.yml) runs on ever
 
 Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24. The pull request workflow checks local links, heading anchors, artwork, installation URLs, command names and the default workflow diagram. It runs offline and does not execute examples from Markdown. Check external links and rendered diagrams separately.
 
+## Check a change
+
+[CI](.github/workflows/ci.yml) runs the automation suite on Ubuntu and checks installation and filesystem behavior on macOS. Both jobs must pass for **CI / required**. On pushes to `main`, CI also packages the runtime and [tests a clean installation](scripts/release/smoke.sh). To reproduce the suite, follow the [automation guide](automation/coffee-bean/AGENTS.md) and run `node --test tests/*.test.mjs` at the repository root after building.
+
 ## Publish a release
 
 Push a version tag such as `v1.2.3` on a commit on `main`. GitHub Actions builds and checks the Node package, then creates the Release with `coffee-bean-node.tar.gz` attached.
