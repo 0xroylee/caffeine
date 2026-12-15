@@ -6,6 +6,21 @@ Agents working in this repo should start from [AGENTS.md](AGENTS.md). This page 
 
 Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. For changes under `automation/coffee-bean`, follow [its guide](automation/coffee-bean/AGENTS.md).
 
+The standard build includes the optional Lark plugin. To build just the core commands in a fresh checkout, run the following from `automation/coffee-bean` with Bun. The production install skips the listener SDKs. The build writes the core bundle list to `.node-runtime`.
+
+```sh
+bun install --production --frozen-lockfile
+bun run build --core-only
+bun run check:bundles --core-only
+node workflow/board.mjs --view blueprint --snapshot
+```
+
+Use a full `bun install --frozen-lockfile` and `bun run build` before working on the plugin or running the full test suite.
+
+## Check the README
+
+Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24. The pull request workflow checks local links, heading anchors, artwork, installation URLs, command names and the default workflow diagram. It runs offline and does not execute examples from Markdown. Check external links and rendered diagrams separately.
+
 ## Check a change
 
 [CI](.github/workflows/ci.yml) runs the automation suite on Ubuntu and checks installation and filesystem behavior on macOS. Both jobs must pass for **CI / required**. On pushes to `main`, CI also packages the runtime and [tests a clean installation](scripts/release/smoke.sh). To reproduce the suite, follow the [automation guide](automation/coffee-bean/AGENTS.md) and run `node --test tests/*.test.mjs` at the repository root after building.

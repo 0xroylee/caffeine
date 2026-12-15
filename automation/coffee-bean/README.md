@@ -1,21 +1,15 @@
 # Coffee Bean Factory
 
-Coffee Bean Factory takes a request from Lark or a GitHub issue, makes the change, tests it, and opens a pull request (PR) for you to review.
+Coffee Bean Factory coordinates implementation, checks and independent review on Paseo or Herdr. You can keep a local change or authorize a pull request (PR) on Paseo. [Components and terms](../../README.md#components-and-terms)
 
 | I want to… | Start here |
 | --- | --- |
-| Install Coffee Bean Factory | [Set up the Lark bot](lark/README.md#install-the-listener) or [install the skills for Codex and Claude Code](../../README.md#install-on-a-paseo-host) |
-| Use it | [Send a task from Lark](#from-lark) or [start from a GitHub issue](#from-codex-or-claude-code) |
-| Run the bot | [Start it in a terminal](lark/README.md#connect-your-group) or [run it at login on macOS](lark/README.md#run-at-login-on-macos) |
+| Install Coffee Bean Factory | [Install the skills for Codex and Claude Code](../../README.md#install-on-a-paseo-host) |
+| Use it | [Start in Codex or Claude Code](#from-codex-or-claude-code) or [use the optional Lark plugin](#from-lark) |
+| Run the optional Lark listener | [Start it in a terminal](lark/README.md#connect-your-group) or [run it at login on macOS](lark/README.md#run-at-login-on-macos) |
 | Develop Coffee Bean Factory | [Run the tests and find the code to change](AGENTS.md) |
 
 ## Start a task
-
-### From Lark
-
-1. In a new group message, select your Coffee Bean Factory bot from the **@** menu and describe the task. With the [intake interview](lark/README.md#configure-the-intake-interview) enabled, the bot asks about unresolved decisions and gives options. A clear task goes straight to a brief.
-2. In its reply thread, mention the bot on each reply. Choose an option or answer in your own words. Team members can send **確認需求** to save their brief on the Board. The configured requester can send **確認，只建 Issue** to receive a GitHub issue link for their own task.
-3. If you want a PR, wait for the bot's invitation. From the same account, mention the bot and send **開始實作** in that thread. The bot posts the reviewed PR link there.
 
 ### From Codex or Claude Code
 
@@ -32,6 +26,14 @@ If the reply gets lost, stay in the same chat and say **“Check the status of t
 
 **Settings are optional.** Use the defaults to start. To set checks or models for your repo, see the [settings example](skills/intake-task/references/repo-config.md).
 
+### From Lark
+
+[Install the optional Lark plugin](lark/README.md#install-the-listener) for group intake and reports. Delivery from a thread uses Paseo.
+
+1. In a new group message, select your Coffee Bean Factory bot from the **@** menu and describe the task. With the [intake interview](lark/README.md#configure-the-intake-interview) enabled, the bot asks about unresolved decisions and gives options. A clear task goes straight to a brief.
+2. In its reply thread, mention the bot on each reply. Choose an option or answer in your own words. Team members can send **確認需求** to save their brief on the Board. The configured requester can send **確認，只建 Issue** to receive a GitHub issue link for their own task.
+3. If you want a PR, wait for the bot's invitation. From the same account, mention the bot and send **開始實作** in that thread. The bot posts the reviewed PR link there.
+
 ## How it works
 
 Follow the [delivery handbook](../../docs/delivery-handbook.md) for the workflow diagram, a first-task walkthrough, and how to resume a run.
@@ -40,10 +42,10 @@ Follow the [delivery handbook](../../docs/delivery-handbook.md) for the workflow
 
 | Path | Coverage |
 | --- | --- |
-| Lark request to reviewed PR | In the Lark desktop app, repeating the filing confirmation returned the same [issue #40](https://github.com/0xroylee/coffee-bean/issues/40). The requester sent **開始實作**. After one host recovery, the original run posted the independently reviewed [PR #41](https://github.com/0xroylee/coffee-bean/pull/41) in the same thread. The [run report](https://github.com/0xroylee/coffee-bean/pull/36) records the interruption and recovery. |
-| Issue to PR | A supervised live run went from [issue #17](https://github.com/0xroylee/coffee-bean/issues/17) to [PR #21](https://github.com/0xroylee/coffee-bean/pull/21). The PR contained the exact version the reviewer passed. The controller handled permissions, the commit, push and PR. |
+| Lark request to reviewed PR | In the Lark desktop app, repeating the filing confirmation returned the same [issue #40](https://github.com/0xroylee/coffee-bean-factory/issues/40). The requester sent **開始實作**. After one host recovery, the original run posted the independently reviewed [PR #41](https://github.com/0xroylee/coffee-bean-factory/pull/41) in the same thread. The [run report](https://github.com/0xroylee/coffee-bean-factory/pull/36) records the interruption and recovery. |
+| Issue to PR | A supervised live run went from [issue #17](https://github.com/0xroylee/coffee-bean-factory/issues/17) to [PR #21](https://github.com/0xroylee/coffee-bean-factory/pull/21). The PR contained the exact version the reviewer passed. The controller handled permissions, the commit, push and PR. |
 | Lost reply | Separate live Paseo tests recovered the original run after a lost launch reply and confirmed the original assignment after a lost send reply. Concurrent confirmations and missing evidence also have [automated tests with a simulated dispatcher](test/dispatch-once.test.ts). |
-| Fix and review again | [PR #41's review record](https://github.com/0xroylee/coffee-bean/pull/41) shows that the first review found two problems. One correction fixed both and the second review passed. A live run that ends with a blocker in round 2 and opens a sub-issue remains unverified. |
+| Fix and review again | [PR #41's review record](https://github.com/0xroylee/coffee-bean-factory/pull/41) shows that the first review found two problems. One correction fixed both and the second review passed. A live run that ends with a blocker in round 2 and opens a sub-issue remains unverified. |
 
 The [benchmark](bench/initial-delivery.mjs) measures local handoff and retry time. A fully unattended issue-to-PR run is still unverified.
 
@@ -92,7 +94,7 @@ Run `bun run bench` from `automation/coffee-bean` to [benchmark managed delivery
 
 ## Worker context
 
-Edit `defaults` in the [skill allowlist](skills/intake-task/references/skill-policy.json) to change the skills a role reads on entry. `onDemand` lists the roles and task conditions for optional skills. `sources` maps skill IDs to files. Press `5` in the [terminal board](lark/README.md#open-the-terminal-board) to see the file and its current defaults. Intake reads `intake-task`, the coordinator reads `deliver-task`, and a map worker reads `create-product-feature-map`. Ordinary planner, builder, fixer and reviewer assignments start with zero additional skill bodies. For visual acceptance, the Codex session with access to the app uses the installed Capture plugin. Select a screenshot for a static result or a recording for motion. Pass the artifact to the reviewer. [Visual evidence and missing captures](skills/deliver-task/references/review.md#visible-ui-captures)
+Edit `defaults` in the [skill allowlist](skills/intake-task/references/skill-policy.json) to change the skills a role reads on entry. `onDemand` lists the roles and task conditions for optional skills. `sources` maps skill IDs to files. Press `5` in the [terminal board](../../README.md#common-commands) to see the file and its current defaults. Intake reads `intake-task`, the coordinator reads `deliver-task`, and a map worker reads `create-product-feature-map`. Ordinary planner, builder, fixer and reviewer assignments start with zero additional skill bodies. For visual acceptance, the Codex session with access to the app uses the installed Capture plugin. Select a screenshot for a static result or a recording for motion. Pass the artifact to the reviewer. [Visual evidence and missing captures](skills/deliver-task/references/review.md#visible-ui-captures)
 
 | Allowlisted source | Entries |
 | --- | --- |

@@ -531,7 +531,7 @@ export function snapshot(
   selectedPage?: Page,
 ) {
   const t = view.selected;
-  const out = ["Coffee Bean  /  " + (selectedPage==="Performance" ? "Performance" : view.localRun ? "Local run" : "Lark delivery")];
+  const out = ["Coffee Bean  /  " + (selectedPage==="Performance" ? "Performance" : view.localRun ? "Local run" : view.sourceLabel ?? "Workflow")];
   if (t)
     out.push("Thread  " + t.root + (t.title ? "   " + t.title : ""), "Saved state  " + stage(t));
   for (const [key, value] of [
@@ -571,7 +571,7 @@ export function boardFrame(
     ? "Local run"
     : width < 44
       ? count
-      : "Lark delivery" + (count ? "  ·  " + count : "");
+      : (view.sourceLabel ?? "Workflow") + (count ? "  ·  " + count : "");
   const header = [
     line(
       brand + " ".repeat(Math.max(1, width - brand.length - stringWidth(group))) + group,
