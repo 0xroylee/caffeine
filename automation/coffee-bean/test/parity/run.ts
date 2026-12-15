@@ -488,7 +488,12 @@ export function execute(
   }
 }
 
+// Some Node 24 builds omit this runtime notice. Preserve every CLI diagnostic.
+const sqliteWarning = "(node:<PID>) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n" +
+  "(Use `node --trace-warnings ...` to show where the warning was created)\n";
+
 function stderrComparable(stderr: string): string {
+  if (stderr === sqliteWarning) return "";
   if (!/^\s+at /m.test(stderr)) return stderr;
   return stderr.split("\n").filter(line => /^(?:\w*Error): /.test(line)).join("\n");
 }
