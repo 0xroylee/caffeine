@@ -1,5 +1,9 @@
 # Bug FAQ
 
+## Why did publishing a preview fail with HTTP 415?
+
+During the private release rehearsal, requesting the preview ZIP with `Accept: application/octet-stream` returned 415 before a draft was created. The [GitHub client](../scripts/release/controller.mjs) requests the Actions redirect with the GitHub JSON media type and uses the binary header only for release assets. Both downloads return bytes. Run `node --test tests/publish.test.mjs` to [check both request headers](../tests/publish.test.mjs), then verify a fresh preview and publication in a disposable repository.
+
 ## Why do three Lark parity checks fail with identical output on Node 24?
 
 At `0693846`, run `bun run parity` from the automation package with `NODE_NO_WARNINGS=1`. The [Ubuntu job](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49446842702/job/152210079245) reported empty stderr for `lark-list`, `lark-status` and `lark-reply-null`, where the fixtures expected Node's experimental SQLite warning. The [comparator](../automation/coffee-bean/test/parity/run.ts) treats that exact standalone warning as empty. Run parity with warnings enabled and disabled. A new CLI diagnostic must still fail the comparison.

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { archive, digest, savePreview } from '../scripts/release/controller.mjs';
+import { archive, digest, github, savePreview } from '../scripts/release/controller.mjs';
 import { download, publish } from '../scripts/release/publish.mjs';
 
 const approval = { repo: 'example/bean', runId: '31', sha: 'a'.repeat(40), version: 'v0.1.0' };
@@ -125,4 +125,21 @@ test('changed main or conflicting draft bytes block final publication', async t 
   await assert.rejects(publish(api, approval, files), /Conflicting release asset/);
   assert.equal(state.releases[0].draft, true);
   assert.equal(state.tags.length, 0);
+});
+
+test('artifact redirects and release asset downloads use their respective API media types', async t => {
+  const bytes = Buffer.from([0xff, 0, 1]);
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, { headers }) => {
+    requests.push([new URL(url).pathname, headers.Accept]);
+    return new Response(bytes);
+  });
+  const api = github('example/bean', 'fixture');
+  for (const path of ['actions/artifacts/12/zip', 'releases/assets/9']) {
+    assert.deepEqual(await api(path, { binary: true }), bytes);
+  }
+  assert.deepEqual(requests, [
+    ['/repos/example/bean/actions/artifacts/12/zip', 'application/vnd.github+json'],
+    ['/repos/example/bean/releases/assets/9', 'application/octet-stream'],
+  ]);
 });
