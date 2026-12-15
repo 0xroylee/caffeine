@@ -264,3 +264,16 @@ test('a pre-rename skill-mono link keeps working and update installs bean', t =>
   assert.equal(realpathSync(join(f.bin, 'bean')), realpathSync(join(f.clone, 'scripts/bean')));
   assert.equal(spawnSync('bean', ['where'], { env: f.env, encoding: 'utf8' }).stdout.trim(), realpathSync(f.clone));
 });
+
+test('bean --version follows its own Git checkout or the extracted archive', t => {
+  const f = fixture(t);
+  assert.equal(f.run('all').status, 0);
+  const version = () => execFileSync('bean', ['--version'], { env: f.env, cwd: f.dir, encoding: 'utf8' }).trim();
+  const head = f.git(f.clone, 'rev-parse', 'HEAD').toString().trim();
+  assert.equal(version(), `Coffee Bean dev (${head.slice(0, 7)})`);
+  rmSync(join(f.clone, '.git'), { recursive: true });
+  mkdirSync(join(f.clone, 'automation/coffee-bean'), { recursive: true });
+  writeFileSync(join(f.clone, 'automation/coffee-bean/.node-runtime'), head + '\n');
+  writeFileSync(join(f.clone, '.bean-version'), 'v0.1.0\n');
+  assert.equal(version(), `Coffee Bean v0.1.0 (${head.slice(0, 7)})`);
+});

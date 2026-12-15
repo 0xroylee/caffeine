@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
-if [ "$#" -ne 1 ]; then
-    echo "Usage: sh package-runtime.sh /absolute/path/coffee-bean-node.tar.gz" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    echo "Usage: sh package-runtime.sh /absolute/path/coffee-bean-node.tar.gz [vX.Y.Z]" >&2
     exit 2
 fi
 case "$1" in
@@ -16,6 +16,13 @@ if ! git -C "$repo" diff --quiet "$revision" --; then
     exit 1
 fi
 
+cd "$repo"
+if [ "$#" -eq 2 ]; then
+    node --input-type=module -e '
+        import { versionPattern } from "./scripts/release/controller.mjs";
+        if (!versionPattern.test(process.argv[1])) throw Error("Invalid version");
+    ' -- "$2"
+fi
 cd "$pkg"
 sh scripts/build-runtime.sh
 bundles=$(sed '1d' .node-runtime)
@@ -31,4 +38,7 @@ for bundle in $bundles; do
     cp "$bundle" "$path"
 done
 cp .node-runtime "$release/automation/coffee-bean/.node-runtime"
+if [ "$#" -eq 2 ]; then
+    printf '%s\n' "$2" > "$release/.bean-version"
+fi
 tar -czf "$output" -C "$scratch" coffee-bean

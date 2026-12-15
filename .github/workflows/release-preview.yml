@@ -1,0 +1,45 @@
+name: Preview release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version change (first release is v0.1.0)
+        type: choice
+        required: true
+        options: [patch, minor, major]
+      migration:
+        description: Migration instructions for breaking changes
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a new preview on main
+        run: test "$GITHUB_REF" = refs/heads/main && test "$GITHUB_RUN_ATTEMPT" = 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: node scripts/release/preview.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+          MIGRATION: ${{ inputs.migration }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coffee-bean-preview
+          path: ${{ runner.temp }}/preview/
+          if-no-files-found: error
+          retention-days: 7
