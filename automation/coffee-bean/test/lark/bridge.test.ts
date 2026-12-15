@@ -53,15 +53,23 @@ async function* bridgeCases() {
       request: async (req) => {
         const url = new URL(req.url);
         assert.equal(url.origin, "https://open.larksuite.com");
-        assert.equal(req.method, "POST");
+        assert.ok(["POST", "PUT"].includes(req.method));
         const body = await req.json();
         if (url.pathname === "/open-apis/auth/v3/tenant_access_token/internal") {
           assert.deepEqual(body, { app_id: app, app_secret: "fixture-only" });
           return Response.json({ code: 0, tenant_access_token: "fixture-token" });
         }
         assert.equal(req.headers.get("authorization"), "Bearer fixture-token");
-        remote.push({ path: url.pathname, body });
-        if (loseReply || (loseGuidance && JSON.parse(body.content).text.startsWith("如需我實作"))) {
+        const editing = req.method === "PUT";
+        const messageId = editing ? url.pathname.split("/").at(-1)! : "om_fixture_ack_" + (remote.length + 1);
+        const original = remote.find((entry) => entry.id === messageId);
+        if (editing) {
+          assert.ok(original, "can only edit an existing reply");
+          assert.equal(url.pathname, "/open-apis/im/v1/messages/" + messageId);
+          assert.equal(body.reply_in_thread, undefined);
+        }
+        remote.push({ path: original?.path ?? url.pathname, id: messageId, method: req.method, body });
+        if (loseReply || (loseGuidance && JSON.parse(body.content).text.includes("如需我實作"))) {
           loseReply = false;
           loseGuidance = false;
           throw new Error("connection dropped after remote acceptance");
@@ -69,8 +77,8 @@ async function* bridgeCases() {
         return Response.json({
           code: 0,
           data: {
-            message_id: "om_fixture_ack_" + remote.length,
-            create_time: String(++timestamp),
+            message_id: messageId,
+            ...(editing ? { update_time: String(++timestamp) } : { create_time: String(++timestamp) }),
           },
         });
       },
@@ -490,15 +498,22 @@ async function* bridgeCases() {
     // The delivery trigger must originate from the confirmed requester's own thread.
     await b.close();
     let deliveryCalls = 0;
+    let failCombinedRead = false;
     const deliveryConfig = {
       ...config,
+      tracker: { ...tracker, async read(number: string) {
+        if (failCombinedRead) { failCombinedRead = false; throw new Error("interrupted before queue"); }
+        const issue = created.find((item) => item.url.endsWith("/" + number));
+        if (!issue) throw new Error("missing fixture issue");
+        return { title: issue.title, body: issue.body, open: true };
+      } },
       deliveryStateDir: join(tmp, "delivery"),
       deliveryBackend: {
         repo: tracker.repo,
         async advance(job: { root: string; blueprint: string }) {
           deliveryCalls++;
           assert.equal(job.blueprint, "delivery");
-          assert.ok(["om_delivery", "om_recovery_sent"].includes(job.root));
+          assert.ok(["om_delivery", "om_recovery_sent", "om_combined", "om_combined_recover"].includes(job.root));
           return {
             state: "review-ready",
             runId: "fixture-run",
@@ -514,6 +529,17 @@ async function* bridgeCases() {
       rootId: "om_delivery",
       content: "開始實作",
     });
+    const createdBeforeCombined = created.length;
+    await b.emit("om_delivery_combined_early", {
+      rootId: "om_delivery",
+      content: "確認並開始",
+    });
+    await b.emit("om_delivery_combined_early", {
+      rootId: "om_delivery",
+      content: "確認並開始",
+    });
+    assert.equal(created.length, createdBeforeCombined);
+    assert.equal(deliveryCalls, 0);
     await b.emit("om_delivery_goal", {
       rootId: "om_delivery",
       content: "The feature works",
@@ -523,7 +549,11 @@ async function* bridgeCases() {
       content: "確認，只建 Issue",
     });
     assert.equal(deliveryCalls, 0);
-    assert.match(lastText(), /開始實作/);
+    await b.emit("om_delivery_no_escalation", { rootId: "om_delivery", content: "確認並開始" });
+    assert.equal(deliveryCalls, 0, "an issue-only approval cannot acquire delivery authority");
+    assert.ok(remote.filter((r) => r.path.endsWith("/om_delivery/reply"))
+      .every((r) => JSON.parse(r.body.content).text !== "已收到，已把補充加進原本的需求。"));
+    assert.ok(remote.some((r) => r.path.endsWith("/om_delivery/reply") && JSON.parse(r.body.content).text.includes("如需我實作")));
     await b.emit("om_delivery_early", {
       rootId: "om_delivery",
       content: "開始實作",
@@ -548,6 +578,12 @@ async function* bridgeCases() {
     assert.equal(deliveryCalls, 1);
     assert.equal(b.deliveryStatus("om_delivery")!.state, "review-ready");
     await b.close();
+    const notifications = remote.filter((r) =>
+      r.path.endsWith("/om_delivery/reply") && JSON.parse(r.body.content).text.includes("/issues/"),
+    );
+    assert.deepEqual(notifications.map((r) => r.method), ["POST", "PUT", "PUT"]);
+    assert.equal(new Set(notifications.map((r) => r.id)).size, 1);
+    assert.ok(JSON.parse(notifications.at(-1)!.body.content).text.endsWith("/pull/7"));
     assert.ok(
       remote.some(
         (r) =>
@@ -579,7 +615,7 @@ async function* bridgeCases() {
     b = await start(deliveryConfig);
     const recoveryReplies = () => remote.filter((r) => r.path.endsWith("/om_recovery/reply"));
     const guidanceReplies = () =>
-      recoveryReplies().filter((r) => JSON.parse(r.body.content).text.startsWith("如需我實作"));
+      recoveryReplies().filter((r) => JSON.parse(r.body.content).text.includes("如需我實作"));
     const pendingReplies = () =>
       recoveryReplies().filter((r) => JSON.parse(r.body.content).text.includes("發送狀態待核對"));
     assert.equal(b.deliveryStatus("om_recovery")?.state, "guidance-pending");
@@ -625,7 +661,7 @@ async function* bridgeCases() {
       remote.filter(
         (r) =>
           r.path.endsWith("/om_recovery_sent/reply") &&
-          JSON.parse(r.body.content).text.startsWith("如需我實作"),
+          JSON.parse(r.body.content).text.includes("如需我實作"),
       );
     const callsBeforeSentRecovery = deliveryCalls;
     await b.emit("om_recovery_sent_stale", {
@@ -653,6 +689,67 @@ async function* bridgeCases() {
     await b.reconcile();
     assert.equal(deliveryCalls, callsBeforeSentRecovery + 1);
     assert.equal(sentRecoveryGuidance().length, 1);
+
+    // A live-shaped command approves the presented brief and launches once, without guidance.
+    const pilotRequest = "Make setup easier. In docs/install.md, show how to verify the installed CLI.";
+    await b.emit("om_combined", { content: pilotRequest });
+    await b.emit("om_combined_early", { rootId: "om_combined", content: "確認並開始" });
+    await b.emit("om_combined_goal", { rootId: "om_combined", content: "A newcomer can complete setup" });
+    assert.match(lastText(), /確認並開始/);
+    await b.emit("om_combined_early", { rootId: "om_combined", content: "確認並開始" });
+    await b.emit("om_combined_wrong", { rootId: "om_combined", content: "確認並開始", senderId: "stranger" });
+    const beforeCombined = deliveryCalls;
+    const beforeIssues = created.length;
+    await b.emit("om_combined_approved", { rootId: "om_combined", content: "確認並開始" });
+    await b.reconcile();
+    assert.equal(created.length, beforeIssues + 1);
+    assert.equal(created.at(-1)!.title, "Make setup easier");
+    assert.ok(created.at(-1)!.body.includes(pilotRequest));
+    assert.equal(deliveryCalls, beforeCombined + 1);
+    assert.equal(b.deliveryStatus("om_combined")?.state, "review-ready");
+    assert.ok(remote.filter((r) => r.path.endsWith("/om_combined/reply"))
+      .every((r) => !JSON.parse(r.body.content).text.includes("如需我實作")));
+    await b.close();
+    const progressWrites = remote.filter((r) =>
+      r.path.endsWith("/om_combined/reply") && JSON.parse(r.body.content).text.includes("/issues/"),
+    );
+    assert.deepEqual(progressWrites.map((r) => r.method), ["POST", "PUT"]);
+    assert.equal(progressWrites[0].id, progressWrites[1].id);
+    assert.ok(JSON.parse(progressWrites[1].body.content).text.endsWith("/pull/7"));
+    b = await start(deliveryConfig);
+    await b.emit("om_combined_approved", { rootId: "om_combined", content: "確認並開始" });
+    await b.reconcile();
+    assert.equal(created.length, beforeIssues + 1);
+    assert.equal(deliveryCalls, beforeCombined + 1);
+
+    await b.emit("om_combined_uncertain", { content: "A second setup change" });
+    await b.emit("om_combined_uncertain_goal", { rootId: "om_combined_uncertain", content: "The setup succeeds" });
+    const beforeUncertainIssues = created.length;
+    loseReply = true;
+    await b.emit("om_combined_uncertain_approve", { rootId: "om_combined_uncertain", content: "確認並開始" });
+    assert.equal(created.length, beforeUncertainIssues + 1);
+    assert.equal(deliveryCalls, beforeCombined + 1);
+    await b.close();
+    b = await start(deliveryConfig);
+    await b.reconcile();
+    await b.emit("om_combined_uncertain_approve", { rootId: "om_combined_uncertain", content: "確認並開始" });
+    assert.equal(created.length, beforeUncertainIssues + 1);
+    assert.equal(deliveryCalls, beforeCombined + 1, "an ambiguous link receipt cannot launch");
+
+    await b.emit("om_combined_recover", { content: "Recover setup change" });
+    await b.emit("om_combined_recover_goal", { rootId: "om_combined_recover", content: "Setup finishes" });
+    failCombinedRead = true;
+    const beforeRecoveryIssues = created.length;
+    await assert.rejects(b.emit("om_combined_recover_approve", { rootId: "om_combined_recover", content: "確認並開始" }), /interrupted before queue/);
+    assert.equal(created.length, beforeRecoveryIssues + 1);
+    assert.equal(deliveryCalls, beforeCombined + 1);
+    await b.close();
+    b = await start(deliveryConfig);
+    await b.reconcile();
+    assert.equal(created.length, beforeRecoveryIssues + 1);
+    assert.equal(deliveryCalls, beforeCombined + 2);
+    await b.reconcile();
+    assert.equal(deliveryCalls, beforeCombined + 2);
 
     await b.emit("om_before_grill", { content: "Write a setup guide" });
     await b.close();

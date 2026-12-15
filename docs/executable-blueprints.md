@@ -14,7 +14,7 @@ bean blueprint run delivery --repo . --task /path/to/task.json --brief /path/to/
 
 The manual command starts a [reviewed local delivery](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) from a clean checkout. Supply a task such as `{"runtime":"paseo","requiredChecks":["test"]}` and a new run directory outside the checkout. On Paseo, exit 2 means the coordinator has an assignment. Use `bean delivery status --run DIR` and `bean delivery resume --run DIR` to continue it. A local pass leaves the reviewed changes in the checkout.
 
-The `ticket.ready` trigger uses the existing GitHub issue and delivery queue. In a configured Lark thread the authorized requester confirms the issue and requests implementation with `開始實作`. The listener checks the issue again before dispatch. Previewing that trigger grants no authority to publish. A ticket preview accepts only the runtime, review scopes and the worker's checks. Its task file must set `requiredChecks` to `[]` or `["confirmed-acceptance"]`. See [chat and ticket plugins](plugins.md) for team preapproval.
+The `ticket.ready` trigger uses the existing GitHub issue and delivery queue. In a configured Lark thread the requester can reply `確認並開始` on the latest delivery-enabled brief or use `開始實作` after filing the issue separately. The listener checks the issue again before dispatch. Previewing that trigger grants no authority to publish. A ticket preview accepts only the runtime, review scopes and the worker's checks. Its task file must set `requiredChecks` to `[]` or `["confirmed-acceptance"]`. See [chat and ticket plugins](plugins.md) for team preapproval.
 
 ### Review and triage
 

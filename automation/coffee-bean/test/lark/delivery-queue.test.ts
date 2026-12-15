@@ -7,6 +7,58 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createDeliveryQueue, type DeliveryResult } from "../../src/lark/delivery-queue.ts";
 
+test("combined queued authorization survives restart and requires its original verifier before launch and retry", async () => {
+  const db = new DatabaseSync(":memory:");
+  const dir = mkdtempSync(join(tmpdir(), "combined-queue-"));
+  db.exec("CREATE TABLE intake_questions(root TEXT PRIMARY KEY,kind TEXT,requester TEXT); INSERT INTO intake_questions VALUES('root','github','owner')");
+  let unchanged = true, starts = 0, attempts = 0, pluginChecks = 0;
+  const issues = { enabledFor: (user: string) => user === "owner", row: () => ({ repo: "org/repo", confirmed: 1, accepted: "accept", request: "request", url: "https://github.com/org/repo/issues/1" }) };
+  const backend = { repo: "org/repo", advance: async () => {
+    attempts++;
+    if (attempts === 1) throw new Error("interrupted before effect");
+    starts++;
+    return { state: "running", runId: "run-1" };
+  } };
+  const base = { db, issues, requester: "owner", send: async () => ({ state: "sent", sentAt: 100, messageId: "notice" }), receipt: () => null, stateDir: dir, backend };
+  const lark = () => createDeliveryQueue({ ...base, verifyStartKind: "lark-combined", verifyStart: async () => { if (!unchanged) throw new Error("issue changed"); } })!;
+  try {
+    let queue = lark();
+    queue.enqueue("root", "lark-combined");
+    await queue.close();
+    const plugin = createDeliveryQueue({ ...base, verifyStart: async () => { pluginChecks++; } })!;
+    await plugin.reconcile("root");
+    assert.equal(attempts, 0);
+    assert.equal(pluginChecks, 0);
+    await plugin.close();
+    db.exec("UPDATE implementation_jobs SET next_at=0");
+    unchanged = false;
+    queue = lark();
+    await queue.reconcile();
+    assert.equal(attempts, 0);
+    unchanged = true;
+    db.exec("UPDATE implementation_jobs SET next_at=0");
+    await queue.reconcile();
+    assert.equal(attempts, 1);
+    assert.equal(starts, 0);
+    await queue.close();
+    db.exec("UPDATE implementation_jobs SET next_at=0");
+    queue = lark();
+    await queue.reconcile();
+    assert.equal(attempts, 2);
+    assert.equal(starts, 1);
+    assert.equal(queue.status("root")?.runId, "run-1");
+    await queue.close();
+    db.exec("DELETE FROM implementation_jobs");
+    const pluginAgain = createDeliveryQueue({ ...base, verifyStart: async () => {} })!;
+    pluginAgain.enqueue("root");
+    await pluginAgain.close();
+    queue = lark();
+    await queue.reconcile("root");
+    assert.equal(attempts, 2, "a Lark listener cannot launch a queued plugin job");
+    await queue.close();
+  } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("queue preserves restart, claim and notification safety", async () => {
 const dir = mkdtempSync(join(tmpdir(), "delivery-queue-test-"));
 const file = join(dir, "queue.sqlite");

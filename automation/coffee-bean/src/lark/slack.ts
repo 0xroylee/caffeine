@@ -31,6 +31,7 @@ export function openSlack(
     ) => TicketTracker;
     backend?: (repo: string, stateDir: string) => DeliveryBackend;
     post?: (root: string, text: string) => Promise<{ id: string; timestamp: number }>;
+    edit?: (root: string, messageId: string, text: string) => Promise<string | null>;
     webClientAdapter?: NonNullable<SlackAdapterConfig["webClientOptions"]>["adapter"];
     now?: () => number;
   } = {},
@@ -123,6 +124,28 @@ export function openSlack(
               return { id: result.id, timestamp: result.metadata.dateSent.getTime() };
             }),
           dependencies.now,
+          dependencies.edit ??
+            (dependencies.post
+              ? undefined
+              : async (root, id, text) => {
+                  try {
+                    const result = await adapter.editMessage(root, id, text);
+                    return result.id;
+                  } catch (error) {
+                    const code = (error as { data?: { error?: string } })?.data?.error;
+                    if (
+                      code &&
+                      [
+                        "cant_update_message",
+                        "message_not_found",
+                        "edit_window_closed",
+                        "missing_scope",
+                      ].includes(code)
+                    )
+                      return null;
+                    throw error;
+                  }
+                }),
         );
         const backend = config.deliveryStateDir
           ? (dependencies.backend?.(channel.githubRepo, config.deliveryStateDir) ?? {

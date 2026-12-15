@@ -81,6 +81,94 @@ test("lost create response reconciles the existing claim without creating twice"
   } finally { db.close(); }
 });
 
+test("combined approval requires the offered current summary and recovers the same filing", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    let creates = 0, url: string | null = null, failLink = true;
+    const tracker = { repo: "demo/product", find: async () => url, create: async () => { creates++; return url = "https://github.com/demo/product/issues/1"; } };
+    const send = async (_root: string, event: string) => {
+      if (event === "github-link-valid" && failLink) { failLink = false; throw new Error("interrupted before link"); }
+      return { state: "sent", sentAt: 100, messageId: event };
+    };
+    const open = (enabled: boolean) => createIssueFlow(db, send, tracker, "user", "namespace", undefined, Date.now, enabled);
+    const msg = (id: string, time: number, parent?: string) => ({ id, author: { userId: "user" }, raw: { createTime: time, ...(parent ? { replyToMessageId: parent } : {}) } });
+    let flow = open(false);
+    flow.begin("root", "Title", "Request");
+    await flow.summarize("root", msg("old", 10), "Old acceptance");
+    flow = open(true);
+    await flow.answer("root", msg("old-command", 101), "confirm and start");
+    expect(creates).toBe(0);
+    await flow.summarize("root", msg("new", 20), "New acceptance");
+    await flow.answer("root", msg("old-command", 102), "confirm and start");
+    await flow.answer("root", msg("wrong-parent", 102, "github-summary-old"), "確認並開始");
+    expect(creates).toBe(0);
+    await expect(flow.answer("root", msg("valid", 102, "github-summary-new"), "確認並開始")).rejects.toThrow("interrupted before link");
+    expect(creates).toBe(1);
+    flow = open(true);
+    const recovered = await flow.answer("root", msg("valid", 102, "github-summary-new"), "確認並開始");
+    expect(recovered?.url).toBe(url);
+    expect(creates).toBe(1);
+    await flow.answer("root", msg("another", 103), "確認並開始");
+    expect(creates).toBe(1);
+  } finally { db.close(); }
+});
+
+test("withdrawal survives an in-flight summary receipt and replacement, while lost replies recover", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    let creates = 0, pending = true;
+    const gate = Promise.withResolvers<void>();
+    const tracker = { repo: "demo/product", find: async () => null,
+      create: async () => { creates++; return "https://github.com/demo/product/issues/1"; } };
+    const send = async (_root: string, event: string) => {
+      if (event === "github-summary-inflight") await gate.promise;
+      if (event === "github-summary-recover" && pending) { pending = false; return { state: "pending" }; }
+      return { state: "sent", sentAt: 100, messageId: event };
+    };
+    const open = () => createIssueFlow(db, send, tracker, "user", "namespace", undefined, Date.now, true);
+    const msg = (id: string, time: number) => ({ id, author: { userId: "user" }, raw: { createTime: time } });
+    let flow = open();
+    flow.begin("root", "Title", "Request");
+    const inFlight = flow.summarize("root", msg("inflight", 10), "Old brief");
+    flow.invalidateSummary("root");
+    gate.resolve();
+    await inFlight;
+    expect(flow.row("root")?.summary_sent).toBe(0);
+    flow = open();
+    await flow.summarize("root", msg("inflight", 10), "Old brief");
+    await flow.answer("root", msg("old-approval", 101), "確認，只建 Issue");
+    expect(creates).toBe(0);
+    await flow.summarize("root", msg("recover", 20), "New brief");
+    expect(flow.row("root")?.summary_sent).toBe(0);
+    flow = open();
+    await flow.summarize("root", msg("recover", 20), "New brief");
+    expect(flow.row("root")?.summary_sent).toBe(1);
+    await flow.summarize("root", msg("inflight", 10), "Old brief");
+    expect(flow.row("root")?.accepted).toBe("New brief");
+    await flow.answer("root", msg("new-approval", 101), "確認並開始");
+    expect(creates).toBe(1);
+  } finally { db.close(); }
+});
+
+test("replacing a linked issue snapshot cannot revive the old summary event", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("CREATE TABLE grill_turns(root TEXT); CREATE TABLE grill_threads(root TEXT,request TEXT)");
+    const tracker = { repo: "demo/product", find: () => null, create: () => "https://github.com/demo/product/issues/1" };
+    const flow = createIssueFlow(db, async (_root, event) => ({ state: "sent", sentAt: 100, messageId: event }), tracker, "user", "namespace", undefined, Date.now, true);
+    const msg = (id: string, time: number) => ({ id, author: { userId: "user" }, raw: { createTime: time } });
+    const url = "https://github.com/demo/product/issues/1";
+    flow.claimExisting("root", url);
+    flow.setSnapshot("root", url, { title: "Title", body: "Original", open: true });
+    await flow.summarize("root", msg("original", 10), "Original brief");
+    flow.setSnapshot("root", url, { title: "Title", body: "Replaced", open: true });
+    await flow.summarize("root", msg("original", 10), "Original brief");
+    expect(flow.confirmExisting("root", msg("early", 101))).toBe(false);
+    await flow.summarize("root", msg("replacement", 20), "Replacement brief");
+    expect(flow.confirmExisting("root", msg("fresh", 101))).toBe(true);
+  } finally { db.close(); }
+});
+
 test("GitHub comment API uses validated URL, marker and private body file", async () => {
   const dir = mkdtempSync(join(tmpdir(), "coffee-github-comments-"));
   const previousPath = process.env.PATH;

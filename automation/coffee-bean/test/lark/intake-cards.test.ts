@@ -53,7 +53,7 @@ const group = "oc_test",
   app = "cli_test",
   root = "om_request",
   owner = "ou_owner";
-function fixture(grill: Grill, github = false, products?: ProductClient) {
+function fixture(grill: Grill, github = false, products?: ProductClient, delivery = false) {
   const tmp = mkdtempSync(join(process.cwd(), "bean-cards-"));
   const sent: any[] = [];
   const patches: any[] = [];
@@ -61,6 +61,8 @@ function fixture(grill: Grill, github = false, products?: ProductClient) {
   let patchFailure = false;
   let stamp = Date.now();
   let created = 0;
+  let starts = 0;
+  let filed: { title: string; body: string } | undefined;
   let failure: "reject" | "lost" | undefined;
   let bridge: ReturnType<typeof openBridge>;
   let handlers: Record<string, (msg: any) => any> = {};
@@ -75,16 +77,20 @@ function fixture(grill: Grill, github = false, products?: ProductClient) {
       cards: true,
       products,
       grill,
+      ...(delivery ? { deliveryStateDir: join(tmp, "delivery"), deliveryBackend: {
+        repo: "test/shop", advance: async () => { starts++; return { state: "running", runId: "card-run" }; },
+      } } : {}),
       now: () => ++stamp,
       ...(github
         ? {
             githubRequester: owner,
             tracker: {
               repo: "test/shop",
-              find: () => null,
-              read: async () => ({ open: true, title: "匯出訂單", body: "只匯出已篩選的訂單" }),
-              create: () => {
+              find: () => filed ? "https://github.com/test/shop/issues/123" : null,
+              read: async () => ({ open: true, ...(filed ?? { title: "匯出訂單", body: "只匯出已篩選的訂單" }) }),
+              create: (title: string, body: string) => {
                 created++;
+                filed = { title, body };
                 return "https://github.com/test/shop/issues/123";
               },
             },
@@ -130,7 +136,7 @@ function fixture(grill: Grill, github = false, products?: ProductClient) {
     await bridge.chat.shutdown();
     await bridge.close();
   }
-  async function emit(text = "我想新增產品", id = root) {
+  async function emit(text = "我想新增產品", id = root, createTime = ++stamp) {
     const tasks: Promise<unknown>[] = [];
     const processMessage = bridge.chat.processMessage.bind(bridge.chat);
     bridge.chat.processMessage = (...args) => {
@@ -147,7 +153,7 @@ function fixture(grill: Grill, github = false, products?: ProductClient) {
       chatType: "group",
       rawContentType: "text",
       mentionedBot: true,
-      createTime: ++stamp,
+      createTime,
       mentions: [],
       resources: [],
     });
@@ -176,6 +182,7 @@ function fixture(grill: Grill, github = false, products?: ProductClient) {
     db,
     start,
     created: () => created,
+    starts: () => starts,
     fail: (mode: typeof failure) => {
       failure = mode;
     },
@@ -240,6 +247,21 @@ test("native actions acknowledge without waiting for the model, persist across r
     gate.resolve();
     await f.stop();
   }
+});
+
+test("a delivery-enabled GitHub card starts from its explicit combined action", async () => {
+  const f = fixture(() => ({ brief: "只匯出昨天的資料" }), true, undefined, true);
+  await f.start();
+  try {
+    await f.emit();
+    expect(JSON.stringify(f.sent[0].content)).toContain("確認並開始");
+    expect(f.click(0, 2, "ou_stranger").toast.type).toBe("warning");
+    expect(f.click(0, 2).toast.type).toBe("success");
+    await f.restart();
+    expect(f.created()).toBe(1);
+    expect(f.starts()).toBe(1);
+    expect(f.click(0, 2).toast.type).toBe("warning");
+  } finally { await f.stop(); }
 });
 
 test("GitHub summaries save locally on click and require a typed issue confirmation", async () => {
@@ -310,6 +332,27 @@ test("editing a GitHub summary withdraws the old approval even after a restart",
   } finally {
     await f.stop();
   }
+});
+
+test("replaying the original message cannot restore a withdrawn GitHub card", async () => {
+  const f = fixture(({ answer }) => ({ brief: answer ? "新的摘要" : "原始摘要" }), true, undefined, true);
+  const timestamp = Date.now();
+  await f.start();
+  try {
+    await f.emit("我想新增產品", root, timestamp);
+    expect(f.click(0, 1).toast.type).toBe("success");
+    await f.restart();
+    await f.emit("我想新增產品", root, timestamp);
+    await f.emit("確認，只建 Issue", "om_withdrawn_issue_only");
+    await f.emit("確認並開始", "om_withdrawn_combined");
+    expect(f.created()).toBe(0);
+    expect(f.starts()).toBe(0);
+    await f.emit("新的需求細節", "om_new_brief");
+    await f.emit("確認並開始", "om_new_approval");
+    await f.restart();
+    expect(f.created()).toBe(1);
+    expect(f.starts()).toBe(1);
+  } finally { await f.stop(); }
 });
 
 test("confirming a linked issue saves its existing summary without filing or kickoff", async () => {

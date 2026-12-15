@@ -97,6 +97,8 @@ If two outcomes would make sense to the user, a concrete example helps settle th
 
 ## Start from Lark
 
+**To file and start in one step**, open a new thread as the configured requester. Mention the bot with your request, review the latest brief and, when offered, mention it again with `確認並開始` or `confirm and start`. The bot updates its progress reply with the reviewed PR link. To file first and decide later, use the separate commands below.
+
 Mention Coffee Bean Factory in the configured group. For an existing issue, send `釐清 #123` with the real issue number. For a new issue, describe the requested outcome and answer the bot in its thread. Team members can send `確認需求` to save a brief on the Board. The configured requester can send `確認，只建 Issue` to file their own new issue. When the bot invites the requester to start delivery, mention Coffee Bean Factory and send `開始實作` in the same thread. The PR link or the reason delivery stopped appears there. For an existing issue, respond to the bot’s latest brief before starting delivery. [Lark setup and delivery](../automation/coffee-bean/lark/README.md#take-the-issue-to-a-reviewable-pr)
 
 ## Check progress

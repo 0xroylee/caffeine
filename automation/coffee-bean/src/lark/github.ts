@@ -19,6 +19,23 @@ export type Tracker = {
 };
 export type IssueSnapshot = { title: string; body: string; open: boolean; labels?: string[] };
 
+// Only derive a title for a new issue. The complete request is still the source for its body.
+export function issueTitle(request: string) {
+  const line = request.trim().split(/\r?\n/, 1)[0]!.replace(/\s+/gu, " ");
+  const first = new Intl.Segmenter(undefined, { granularity: "sentence" })
+    .segment(line).containing(0)?.segment.trim() ?? line;
+  const title = first.replace(/[.。]+$/u, "") || line;
+  if (title.length <= 80) return title;
+  let prefix = "";
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(title)) {
+    if (prefix.length + segment.length > 79) break;
+    prefix += segment;
+  }
+  const space = prefix.lastIndexOf(" ");
+  if (space >= 32 && title[prefix.length] !== " ") prefix = prefix.slice(0, space);
+  return prefix.trimEnd() + "…";
+}
+
 export function issueReference(repo: string, value: string) {
   const short = /^#([1-9]\d*)$/.exec(value);
   const full = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/([1-9]\d*)$/i.exec(value);
@@ -321,7 +338,9 @@ export function renderAttachments(data: ReturnType<ReturnType<typeof createAttac
 }
 
 export const isIssueConfirmation = (text: string) =>
-  /^確認\s*[,，、]?\s*只建\s*issue[.。!！]?$/iu.test(text);
+  /^(?:確認\s*[,，、]?\s*只建\s*issue|issue only)[.。!！]?$/iu.test(text);
+export const isCombinedConfirmation = (text: string) =>
+  /^(?:確認並開始|confirm and start)[.。!！]?$/iu.test(text);
 
 export function createIssueFlow(
   db: DatabaseSync,
@@ -331,6 +350,7 @@ export function createIssueFlow(
   namespace: string,
   attachments?: ReturnType<typeof createAttachments>,
   now: () => number = Date.now,
+  deliveryEnabled = false,
 ) {
   db.exec(
     `CREATE TABLE IF NOT EXISTS github_intake (
@@ -343,7 +363,12 @@ export function createIssueFlow(
     CREATE INDEX IF NOT EXISTS github_intake_by_url ON github_intake(url COLLATE NOCASE);
     CREATE TABLE IF NOT EXISTS github_attachment_comments(root TEXT NOT NULL, part INTEGER NOT NULL, body TEXT NOT NULL, claimed INTEGER NOT NULL DEFAULT 0, url TEXT, PRIMARY KEY(root,part));
     CREATE TABLE IF NOT EXISTS github_early_confirmations (
-    root TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY(root,message_id));`,
+    root TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY(root,message_id));
+    CREATE TABLE IF NOT EXISTS github_withdrawn_summaries (
+      root TEXT NOT NULL, summary_key TEXT NOT NULL, PRIMARY KEY(root,summary_key));
+    CREATE TABLE IF NOT EXISTS github_combined_intents(
+      root TEXT PRIMARY KEY, summary_key TEXT NOT NULL, requester TEXT NOT NULL,
+      event TEXT UNIQUE, done INTEGER NOT NULL DEFAULT 0);`,
   );
   if (
     !db
@@ -390,6 +415,7 @@ export function createIssueFlow(
     if (saved?.request === request && saved.title === snapshot.title) return false;
     db.exec("BEGIN");
     try {
+      db.prepare("INSERT OR IGNORE INTO github_withdrawn_summaries SELECT root,summary_key FROM github_intake WHERE root=? AND summary_key IS NOT NULL").run(root);
       db.prepare(`INSERT INTO github_intake(root,repo,title,request,url) VALUES(?,?,?,?,?)
         ON CONFLICT(root) DO UPDATE SET title=excluded.title,request=excluded.request,accepted=NULL,
         accepted_at=0,summary_key=NULL,summary_sent=0,summary_sent_at=NULL,summary_message_id=NULL,
@@ -522,11 +548,69 @@ export function createIssueFlow(
       return { ...receipt, url };
     }).pipe(Effect.catchDefect((cause) => Effect.fail(failure(cause))));
   }
+  // An offer has no event until an actual requester accepts that exact summary.
+  const intentFor = (root: string) =>
+    db.prepare("SELECT * FROM github_combined_intents WHERE root=?").get(root) as
+      | { event: string | null; summary_key: string; requester: string; done: number }
+      | undefined;
+  const withdrawn = (root: string, key: string | null) =>
+    !!key && !!db.prepare("SELECT 1 FROM github_withdrawn_summaries WHERE root=? AND summary_key=?").get(root, key);
+
+  function resumeCombined(root: string, event: string) {
+    return Effect.gen(function* () {
+      const task = row(root);
+      const intent = intentFor(root);
+      if (!deliveryEnabled || !intent || intent.event !== event || !enabledFor(intent.requester) ||
+          !task?.confirmed || !task.summary_sent || !task.summary_message_id || withdrawn(root, task.summary_key) ||
+          !task.summary_sent_at || task.summary_key !== intent.summary_key ||
+          task.repo !== tracker!.repo) return;
+      if (!existing(root)) return yield* publish(root, event);
+      const receipt = yield* operation(() =>
+        send(root, "github-link-" + event, "GitHub Issue：" + task.url +
+          (event.startsWith("manual:") ? "\n已確認需求，準備排入實作佇列。" : "")),
+      );
+      return { ...receipt, url: task.url };
+    });
+  }
   function answerProgram(root: string, msg: Message, text: string) {
     return Effect.gen(function* () {
       const task = row(root);
       if (!task || !enabledFor(msg.author.userId) || task.repo !== tracker!.repo) {
         return;
+      }
+      if ((isCombinedConfirmation(text) || isIssueConfirmation(text)) && withdrawn(root, task.summary_key)) {
+        db.prepare("INSERT OR IGNORE INTO github_early_confirmations VALUES(?,?)").run(root, msg.id);
+        return yield* operation(() => send(root, "github-withdrawn-" + msg.id, "請先核對新的需求摘要。"));
+      }
+      if (isCombinedConfirmation(text)) {
+        const intent = intentFor(root);
+        const prior = db.prepare("SELECT 1 FROM github_early_confirmations WHERE root=? AND message_id=?")
+          .get(root, msg.id);
+        const parent = msg.raw.replyToMessageId;
+        const stamp = Number(msg.raw.createTime);
+        if (!deliveryEnabled || prior || !intent || intent.summary_key !== task.summary_key ||
+            intent.requester !== msg.author.userId || !task.summary_sent || !task.summary_sent_at ||
+            !task.summary_message_id || !Number.isSafeInteger(stamp) || stamp <= task.summary_sent_at ||
+            (parent && parent !== root && parent !== task.summary_message_id) ||
+            (intent.event !== msg.id && (task.confirmed || intent.event))) {
+          db.prepare("INSERT OR IGNORE INTO github_early_confirmations VALUES(?,?)").run(root, msg.id);
+          return yield* operation(() => send(root, "combined-invalid-" + msg.id,
+            "請核對最新摘要，並使用其中提供的確認方式。"));
+        }
+        if (!intent.event) {
+          yield* transaction(db, Effect.sync(() => {
+            const accepted = db.prepare(`UPDATE github_intake SET confirmed=1 WHERE root=?
+              AND confirmed=0 AND summary_key=? AND summary_sent=1 AND summary_message_id=?
+              AND NOT EXISTS (SELECT 1 FROM github_withdrawn_summaries w
+                WHERE w.root=github_intake.root AND w.summary_key=github_intake.summary_key)`)
+              .run(root, intent.summary_key, task.summary_message_id);
+            if (!accepted.changes || !db.prepare(`UPDATE github_combined_intents SET event=?
+                WHERE root=? AND summary_key=? AND requester=? AND event IS NULL`)
+                .run(msg.id, root, intent.summary_key, msg.author.userId).changes)
+              throw new Error("The offered brief changed before approval.");
+          })).pipe(Effect.mapError((error) => failure(error.cause)));
+        }
+        return yield* resumeCombined(root, msg.id);
       }
       if (existing(root) && isIssueConfirmation(text)) {
         return yield* operation(() =>
@@ -644,15 +728,22 @@ export function createIssueFlow(
       )
         return;
       const key = "github-summary-" + msg.id;
+      if (withdrawn(root, key)) return;
       const stamp = Number(msg.raw.createTime);
       if (!Number.isFinite(stamp)) return;
-      db.prepare(
+      const updated = db.prepare(
         "UPDATE github_intake SET accepted=?,accepted_at=?,summary_key=?,s" +
           "ummary_sent=0,summary_sent_at=NULL,summary_message_id=NULL,confirmed=0 WHERE " +
           "root=? AND (confirmed=0 OR ?) AND (summary_key IS NULL OR accepted_at<? " +
           "OR (accepted_at=? AND summary_key<?))",
       ).run(text, stamp, key, root, Number(linked), stamp, stamp, key);
       if (row(root)!.summary_key !== key) return;
+      if (updated.changes && deliveryEnabled) {
+        db.prepare(`INSERT INTO github_combined_intents(root,summary_key,requester) VALUES(?,?,?)
+          ON CONFLICT(root) DO UPDATE SET summary_key=excluded.summary_key,
+          requester=excluded.requester,event=NULL,done=0`).run(root, key, msg.author.userId);
+      }
+      const offered = intentFor(root)?.summary_key === key;
       const receipt = yield* operation(() =>
         send(
           root,
@@ -662,38 +753,43 @@ export function createIssueFlow(
                 task.url +
                 "\n需求摘要：\n" +
                 text +
-                "\n請在這裡 @我 回「確認需求」儲存摘要，或回「開始實作」。"
+                "\n請在這裡 @我 回「確認需求」儲存摘要，或回「開始實作」。" + (offered ? " 也可回「確認並開始」或「confirm and start」確認並開始實作。" : "")
             : "準備在 " +
                 tracker!.repo +
                 " 建立 GitHub Issue。\n需求：" +
                 task.request +
                 "\n驗收條件：" +
                 text +
-                "\n如果正確，請在這裡 @我 回「確認，只建 Issue」。要修改就直接回覆新的驗收條件。",
-          { kind: linked ? "linked" : "github", turn: msg.id, brief: linked ? task.url + "\n" + text : text },
+                (offered
+                  ? "\n@我回「確認並開始」或「confirm and start」建立 Issue 並開始實作。只開單請回「確認，只建 Issue」。也可以直接修改驗收條件。"
+                  : "\n如果正確，請在這裡 @我 回「確認，只建 Issue」。要修改就直接回覆新的驗收條件。"),
+          { kind: linked ? "linked" : "github", turn: msg.id, brief: linked ? task.url + "\n" + text : text, ...(offered ? { delivery: true } : {}) },
         ),
       );
       if (receipt.state === "sent") {
         db.prepare(
           "UPDATE github_intake SET summary_sent=1,summary_sent_at=?,summary" +
-            "_message_id=? WHERE root=? AND summary_key=? AND confirmed=0",
-        ).run(receipt.sentAt!, receipt.messageId!, root, key);
+            "_message_id=? WHERE root=? AND summary_key=? AND confirmed=0 AND NOT EXISTS " +
+            "(SELECT 1 FROM github_withdrawn_summaries WHERE root=? AND summary_key=?)",
+        ).run(receipt.sentAt!, receipt.messageId!, root, key, root, key);
       }
     });
   }
   function invalidateSummary(root: string) {
+    db.prepare("INSERT OR IGNORE INTO github_withdrawn_summaries SELECT root,summary_key FROM github_intake WHERE root=? AND summary_key IS NOT NULL AND (confirmed=0 OR ?)").run(root, Number(existing(root)));
     db.prepare(
       "UPDATE github_intake SET summary_sent=0,summary_sent_at=NULL," +
         "summary_message_id=NULL,confirmed=0 WHERE root=? AND (confirmed=0 OR ?)",
     ).run(root, Number(existing(root)));
   }
-  function confirmExisting(root: string, msg: Message) {
+  function confirmExisting(root: string, msg: Message, start = false) {
     const task = row(root);
     const parent = msg.raw.replyToMessageId;
     const stamp = Number(msg.raw.createTime);
     if (
       !existing(root) ||
       !task ||
+      withdrawn(root, task.summary_key) ||
       !enabledFor(msg.author.userId) ||
       !task.accepted ||
       !task.summary_sent_at ||
@@ -703,7 +799,16 @@ export function createIssueFlow(
       (parent && parent !== root && parent !== task.summary_message_id)
     )
       return false;
+    if (start && (!deliveryEnabled || !task.summary_sent || !task.summary_key)) return false;
     db.prepare("UPDATE github_intake SET confirmed=1 WHERE root=?").run(root);
+    if (start) {
+      // A new manual command for this same brief inherits any outstanding send and deadline.
+      db.prepare(`INSERT INTO github_combined_intents(root,summary_key,requester,event) VALUES(?,?,?,?)
+        ON CONFLICT(root) DO UPDATE SET summary_key=excluded.summary_key,requester=excluded.requester,
+          event=excluded.event,done=0
+        WHERE github_combined_intents.event IS NULL OR github_combined_intents.summary_key<>excluded.summary_key`)
+        .run(root, task.summary_key!, msg.author.userId, "manual:" + msg.id);
+    }
     return true;
   }
   return {
@@ -720,6 +825,8 @@ export function createIssueFlow(
     claimExisting,
     setSnapshot,
     confirmExisting,
+    intentFor,
+    resumeCombined: (root: string, event: string) => execute(resumeCombined(root, event)),
     matchesFiled,
   };
 }

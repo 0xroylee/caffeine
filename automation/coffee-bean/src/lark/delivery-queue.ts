@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Data, Effect, Fiber } from "effect";
-import type { Send } from "./github.ts";
+import type { Receipt, Send } from "./github.ts";
 import { selectDelivery } from "../workflow/presets.ts";
 
 type Job = {
@@ -14,6 +14,7 @@ type Job = {
   reason: string | null;
   notified: number;
   verify_start: number;
+  verify_kind: string | null;
   attempts: number;
   next_at: number;
   start_notice: string | null;
@@ -53,6 +54,7 @@ type QueueInput = {
   stateDir?: string | undefined;
   backend: DeliveryBackend;
   verifyStart?: (root: string) => Promise<void>;
+  verifyStartKind?: "plugin" | "lark-combined";
 };
 type Incoming = {
   id: string;
@@ -90,6 +92,7 @@ export function createDeliveryQueue({
   stateDir,
   backend,
   verifyStart,
+  verifyStartKind = "plugin",
 }: QueueInput) {
   if (!stateDir) return null;
   if (!isAbsolute(stateDir)) {
@@ -117,6 +120,9 @@ export function createDeliveryQueue({
   // Listener settings can change while a job is queued. Retain the original guard on disk.
   if (!columns.some((c) => c.name === "verify_start")) {
     db.exec("ALTER TABLE implementation_jobs ADD COLUMN verify_start INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!columns.some((c) => c.name === "verify_kind")) {
+    db.exec("ALTER TABLE implementation_jobs ADD COLUMN verify_kind TEXT");
   }
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plugin_threads'").get()) {
     db.exec(
@@ -212,14 +218,15 @@ export function createDeliveryQueue({
     }
     return task;
   }
-  function enqueue(root: string) {
+  function enqueue(root: string, verificationKind?: "lark-combined" | "lark-filed") {
     const task = eligible(root);
+    const guard = verificationKind ?? (verifyStart && verifyStartKind === "plugin" ? "plugin" : null);
     db.prepare(
-      `INSERT OR IGNORE INTO implementation_jobs(root,issue_url,request,accepted,verify_start)
-       SELECT ?,?,?,?,? WHERE NOT EXISTS (
+      `INSERT OR IGNORE INTO implementation_jobs(root,issue_url,request,accepted,verify_start,verify_kind)
+       SELECT ?,?,?,?,?,? WHERE NOT EXISTS (
          SELECT 1 FROM implementation_jobs WHERE issue_url=? COLLATE NOCASE
        )`,
-    ).run(root, task.url, task.request, task.accepted, Number(!!verifyStart), task.url);
+    ).run(root, task.url, task.request, task.accepted, Number(!!guard), guard, task.url);
     return forIssue(task.url!);
   }
   function resume(root: string) {
@@ -232,6 +239,12 @@ export function createDeliveryQueue({
     }
     return row(root);
   }
+  // Called only for a PR write the transport knows was rejected and is now due.
+  function retryRejectedPr(root: string) {
+    return !!db.prepare(
+      "UPDATE implementation_jobs SET notified=0,next_at=0 WHERE root=? AND state='review-ready' AND final_notice IS NOT 'sent'",
+    ).run(root).changes;
+  }
   function guidanceProgram(root: string) {
     return Effect.gen(function* () {
       try {
@@ -242,15 +255,19 @@ export function createDeliveryQueue({
       recordGuidance(root, yield* operation(() => send(root, GUIDANCE_EVENT, GUIDANCE_TEXT)));
     });
   }
-  function recordGuidance(root: string, receipt: { state: string; sentAt?: number | null }) {
+  function recordGuidance(root: string, receipt: Receipt) {
     const timestamp = Number(receipt.sentAt);
     const confirmed = receipt.state === "sent" && Number.isFinite(timestamp) && timestamp > 0;
     if (!["sent", "pending"].includes(receipt.state)) {
       throw new Error("Invalid guidance receipt.");
     }
+    // A racing reader can see a claimed send as pending. A later proven receipt wins.
     db.prepare(
-      "INSERT OR IGNORE INTO implementation_guidance(root,sent_at,state) VALUES(?,?,?)",
-    ).run(root, confirmed ? timestamp : null, confirmed ? "sent" : "pending");
+      "INSERT INTO implementation_guidance(root,sent_at,state) VALUES(?,?,?) " +
+        "ON CONFLICT(root) DO UPDATE SET sent_at=excluded.sent_at,state=excluded.state " +
+        "WHERE implementation_guidance.state='retry' OR " +
+        "(implementation_guidance.state='pending' AND excluded.state IN ('sent','retry'))",
+    ).run(root, confirmed ? timestamp : null, confirmed ? "sent" : receipt.retryAt ? "retry" : "pending");
   }
   function loadGuide(root: string) {
     return Effect.gen(function* () {
@@ -259,7 +276,8 @@ export function createDeliveryQueue({
           | Guide
           | undefined;
       let guide = getGuide();
-      if (!guide && receipt(root, GUIDANCE_EVENT)) {
+      const saved = guide?.state === "sent" ? null : receipt(root, GUIDANCE_EVENT);
+      if ((!guide && saved) || saved === "sent") {
         recordGuidance(root, yield* operation(() => send(root, GUIDANCE_EVENT, GUIDANCE_TEXT)));
         guide = getGuide();
       }
@@ -280,9 +298,9 @@ export function createDeliveryQueue({
       if (msg.author.userId !== requester || !Number.isFinite(timestamp) || timestamp <= 0)
         return true;
       const guide = yield* loadGuide(root);
-      if (!guide) {
-        // For older filed issues, ask for a fresh deliberate command after guidance.
-        yield* guidanceProgram(root);
+      if (!guide || guide.state === "retry") {
+        // Even a successful invitation retry requires a later, deliberate command.
+        if (!active.has(root)) yield* guidanceProgram(root);
         return true;
       }
       if (guide.state === "pending") {
@@ -298,7 +316,7 @@ export function createDeliveryQueue({
       if (timestamp <= guide.sent_at!) return true;
       if (verify && !(yield* operation(verify))) return true;
       try {
-        enqueue(root);
+        enqueue(root, verifyStart && verifyStartKind === "lark-combined" ? "lark-filed" : undefined);
       } catch {
         /* A reserved command cannot change the brief. */
       }
@@ -322,7 +340,7 @@ export function createDeliveryQueue({
           startNotification: job.start_notice,
           finalNotification: job.final_notice,
         }
-      : guide?.state === "pending" || (!guide && receipt(root, GUIDANCE_EVENT) === "pending")
+      : guide?.state === "retry" || guide?.state === "pending" || (!guide && receipt(root, GUIDANCE_EVENT) === "pending")
         ? {
             state: "guidance-pending",
             issueUrl: issues.row(root)?.url ?? null,
@@ -330,6 +348,8 @@ export function createDeliveryQueue({
           }
         : null;
   }
+  const blockedEvent = (reason: string) =>
+    "implementation-blocked-" + createHash("sha256").update(reason).digest("hex").slice(0, 16);
   function startNotice(root: string) {
     return Effect.gen(function* () {
       const receipt = yield* operation(() =>
@@ -338,6 +358,8 @@ export function createDeliveryQueue({
       if (!["sent", "pending"].includes(receipt?.state)) {
         throw new Error("Invalid notification receipt.");
       }
+      // Leave a rejected edit eligible on the next poll without delaying the actual run.
+      if (receipt.retryAt) return;
       db.prepare("UPDATE implementation_jobs SET start_notice=? WHERE root=?").run(
         receipt.state,
         root,
@@ -349,6 +371,11 @@ export function createDeliveryQueue({
       const receipt = yield* operation(() => send(root, event, text));
       if (!["sent", "pending"].includes(receipt?.state)) {
         throw new Error("Invalid notification receipt.");
+      }
+      if (typeof receipt.retryAt === "number" && Number.isSafeInteger(receipt.retryAt)) {
+        db.prepare("UPDATE implementation_jobs SET next_at=?,final_notice='pending' WHERE root=?")
+          .run(receipt.retryAt, root);
+        return;
       }
       db.prepare("UPDATE implementation_jobs SET notified=1,final_notice=? WHERE root=?").run(
         receipt.state,
@@ -380,8 +407,7 @@ export function createDeliveryQueue({
         return;
       }
       if (job.state === "blocked") {
-        const key = createHash("sha256").update(job.reason!).digest("hex").slice(0, 16);
-        yield* finalNotice(root, "implementation-blocked-" + key, "實作暫時受阻：" + job.reason);
+        yield* finalNotice(root, blockedEvent(job.reason!), "實作暫時受阻：" + job.reason);
         return;
       }
       if (job.state === "running" && job.run_id && !job.start_notice) {
@@ -389,8 +415,11 @@ export function createDeliveryQueue({
       }
       // A queued row can outlive the approval that created it. A pinned run only needs recovery.
       if (job.verify_start && !job.run_id && job.state !== "review-ready") {
+        const listener = job.verify_kind === "lark-filed" ? "lark-combined" : job.verify_kind ?? "plugin";
+        if (listener !== verifyStartKind)
+          throw new Error("Restore the original listener to verify this queued start.");
         if (!verifyStart) throw new Error("Restore the plugin listener to verify this queued start.");
-        if (!freshStart) yield* operation(() => verifyStart(root));
+        if (!freshStart || job.verify_kind === "lark-combined") yield* operation(() => verifyStart(root));
       }
       const result = yield* operation(() =>
         backend.advance({
@@ -467,18 +496,43 @@ export function createDeliveryQueue({
     return execute(
       Effect.gen(function* () {
         if (closed) return;
+        // A transport may finish a deferred edit between polls, even across a restart.
+        const notices = db.prepare(
+          "SELECT root,state,reason,start_notice,final_notice FROM implementation_jobs " +
+            "WHERE start_notice='pending' OR (notified=1 AND final_notice='pending')",
+        ).all() as Pick<Job, "root" | "state" | "reason" | "start_notice" | "final_notice">[];
+        for (const { root, state, reason, start_notice, final_notice } of notices) {
+          if (start_notice === "pending" && receipt(root, "implementation-start-v1") === "sent")
+            db.prepare("UPDATE implementation_jobs SET start_notice='sent' WHERE root=?").run(root);
+          if (final_notice !== "pending") continue;
+          const event = state === "review-ready" ? "implementation-pr-v1"
+            : state === "blocked" && reason ? blockedEvent(reason) : null;
+          if (event && receipt(root, event) === "sent")
+            db.prepare("UPDATE implementation_jobs SET final_notice='sent',notified=1 WHERE root=?").run(root);
+        }
         const jobs = db
           .prepare(
             "SELECT root FROM implementation_jobs WHERE notified=0 AND next_at<=? " +
               "ORDER BY next_at LIMIT 16",
           )
-          .all(Date.now()) as Array<{ root: string }>;
+          .all(Date.now()) as Array<{ root: string; guide?: number }>;
+        // The transport owns the retry deadline and count. Unknown sends stay pending.
+        const invitations = db.prepare(
+          "SELECT root FROM implementation_guidance WHERE state='retry' " +
+            "AND root NOT IN (SELECT root FROM implementation_jobs)",
+        ).all() as Array<{ root: string }>;
+        for (const { root } of invitations) jobs.push({ root, guide: 1 });
         const pending: Array<Fiber.Fiber<void, never>> = [];
-        for (const { root } of jobs) {
+        for (const { root, guide } of jobs) {
           let fiber = active.get(root);
           if (!fiber) {
+            const program = guide
+              ? guidanceProgram(root).pipe(Effect.catch((error) =>
+                  Effect.sync(() => console.error("Delivery invitation retry failed for", root, error.message)),
+                ))
+              : advanceProgram(root, false, root === freshRoot);
             fiber = yield* Effect.forkDetach(
-              advanceProgram(root, false, root === freshRoot).pipe(
+              program.pipe(
                 Effect.ensuring(
                   Effect.sync(() => {
                     active.delete(root);
@@ -507,6 +561,7 @@ export function createDeliveryQueue({
     enqueue,
     forIssue,
     claimKickoff,
+    retryRejectedPr,
     resume,
     fromMessage: (root: string, msg: Incoming, verify?: () => Promise<boolean>) =>
       execute(fromMessageProgram(root, msg, verify)),

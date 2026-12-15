@@ -22,8 +22,8 @@ function fixture() {
   const stateKey = createHash("sha256")
     .update(JSON.stringify([appId, chatId]))
     .digest("hex");
-  const receipts = [] as { text: string; root: string; group: string | null }[];
-  let accept = (text: string): Response | undefined => {
+  const receipts = [] as { text: string; root: string; group: string | null; method: string; id: string }[];
+  let accept = (text: string, _method: string): Response | undefined | Promise<Response | undefined> => {
     void text;
     return undefined;
   };
@@ -60,12 +60,15 @@ function fixture() {
         const text = JSON.parse(body.content).text;
         const group = body.receive_id ?? null;
         if (group) assert.equal(url.searchParams.get("receive_id_type"), "chat_id");
-        receipts.push({ text, root: url.pathname.split("/").at(-2)!, group });
+        const editing = request.method === "PUT";
+        const id = editing ? url.pathname.split("/").at(-1)! : "om_ack_" + (receipts.length + 1);
+        const root = editing ? receipts[Number(id.slice("om_ack_".length)) - 1]!.root : url.pathname.split("/").at(-2)!;
+        receipts.push({ text, root, group, method: request.method, id });
         return (
-          accept(text) ??
+          (await accept(text, request.method)) ??
           Response.json({
             code: 0,
-            data: { message_id: "om_ack_" + receipts.length, create_time: String(++stamp) },
+            data: { message_id: id, ...(editing ? {update_time: String(++stamp)} : {create_time: String(++stamp)}) },
           })
         );
       },
@@ -124,6 +127,285 @@ function fixture() {
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };
 }
+
+for (const mode of ["filed", "linked"]) {
+  test(`${mode} manual retry rechecks the issue before a first run and recovers after restoration`, async () => {
+    const f = fixture();
+    let title = "Existing", body = "Original", attempts = 0, starts = 0;
+    const options: Partial<Parameters<typeof openBridge>[0]> = {
+      githubRequester: requester,
+      tracker: { repo, read: async () => ({ title, body, open: true }),
+        find: () => null, create: (t, b) => { assert.equal(mode, "filed"); title = t; body = b; return issueUrl; } },
+      grill: () => ({ brief: "Original request works" }),
+      deliveryStateDir: f.dir,
+      deliveryBackend: { repo, advance: () => {
+        attempts++;
+        if (attempts === 1) throw new Error("interrupted before run id");
+        starts++;
+        return { state: "running", runId: "run" };
+      } },
+    };
+    let bot = await f.start(options);
+    try {
+      await bot.emit("om_retry_issue", mode === "filed" ? "Fix dashboard" : "釐清 #7");
+      if (mode === "filed")
+        await bot.emit("om_retry_file", "確認，只建 Issue", { rootId: "om_retry_issue" });
+      const original = body;
+      await bot.emit("om_retry_start", "開始實作", { rootId: "om_retry_issue" });
+      await bot.reconcile();
+      await bot.close();
+      assert.equal(attempts, 1);
+      body = "Changed after the failed start";
+      bot = await f.start(options);
+      bot.startDelivery("om_retry_issue");
+      await bot.reconcile();
+      assert.equal(attempts, 1, "changed issue must hold the queued retry");
+      assert.equal(starts, 0);
+      body = original;
+      bot.startDelivery("om_retry_issue");
+      await bot.reconcile();
+      assert.equal(attempts, 2);
+      assert.equal(starts, 1);
+      await bot.reconcile();
+      assert.equal(starts, 1);
+    } finally { await bot.close(); f.cleanup(); }
+  });
+}
+
+for (const outcome of ["rate-limit", "unknown"] as const) {
+  test(`linked manual kickoff ${outcome} does not allow fresh commands to bypass its first link`, async () => {
+    const f = fixture();
+    const now = Date.now();
+    f.setClock(now);
+    let armed = false, attempts = 0, starts = 0;
+    f.setSend((text, method) => {
+      if (!armed || method !== "POST" || !text.startsWith("GitHub Issue：" + issueUrl + "\n")) return;
+      attempts++;
+      if (attempts === 1) {
+        if (outcome === "unknown") throw new Error("response lost after acceptance");
+        return new Response("", { status: 429, headers: { "Retry-After": "2" } });
+      }
+    });
+    const options: Partial<Parameters<typeof openBridge>[0]> = {
+      githubRequester: requester,
+      tracker: { repo, read: async () => ({ title: "Existing", body: "Original", open: true }),
+        find: () => null, create: () => { throw new Error("must not create"); } },
+      grill: () => ({ brief: "Original request works" }),
+      deliveryStateDir: f.dir,
+      deliveryBackend: { repo, advance: () => { starts++; return { state: "running", runId: "run" }; } },
+    };
+    let bot = await f.start(options);
+    try {
+      await bot.emit("om_link_pending", "釐清 #7");
+      armed = true;
+      await bot.emit("om_link_first", "開始實作", { rootId: "om_link_pending" });
+      assert.equal(attempts, 1);
+      assert.equal(starts, 0);
+      await bot.close();
+      bot = await f.start(options);
+      f.setClock(now + 1999);
+      await bot.emit("om_link_fresh", "開始實作", { rootId: "om_link_pending" });
+      await bot.reconcile();
+      assert.equal(attempts, 1, "a fresh command must not bypass a pending link");
+      assert.equal(starts, 0);
+      f.setClock(now + 2000);
+      await bot.close();
+      bot = await f.start(options);
+      await bot.reconcile();
+      if (outcome === "rate-limit") {
+        assert.equal(attempts, 2, "a definitively rejected link should retry after its deadline");
+        assert.equal(starts, 1);
+        await bot.reconcile();
+        assert.equal(attempts, 2);
+        assert.equal(starts, 1);
+      } else {
+        await bot.emit("om_link_fresh_again", "開始實作", { rootId: "om_link_pending" });
+        await bot.reconcile();
+        assert.equal(attempts, 1, "an uncertain link must not be sent again");
+        assert.equal(starts, 0);
+      }
+    } finally { await bot.close(); f.cleanup(); }
+  });
+}
+
+test("linked manual kickoff automatically retries its rejected issue link after restart and deadline", async () => {
+  const f = fixture();
+  const now = Date.now();
+  f.setClock(now);
+  let armed = false, attempts = 0, starts = 0;
+  f.setSend((text, method) => {
+    if (!armed || method !== "POST" || !text.startsWith("GitHub Issue：" + issueUrl + "\n")) return;
+    attempts++;
+    if (attempts === 1) return new Response("", { status: 429, headers: { "Retry-After": "2" } });
+  });
+  const options: Partial<Parameters<typeof openBridge>[0]> = {
+    githubRequester: requester,
+    tracker: { repo, read: async () => ({ title: "Existing", body: "Original", open: true }),
+      find: () => null, create: () => { throw new Error("must not create"); } },
+    grill: () => ({ brief: "Original request works" }),
+    deliveryStateDir: f.dir,
+    deliveryBackend: { repo, advance: () => { starts++; return { state: "running", runId: "run" }; } },
+  };
+  let bot = await f.start(options);
+  try {
+    await bot.emit("om_auto_link", "釐清 #7");
+    armed = true;
+    await bot.emit("om_auto_start", "開始實作", { rootId: "om_auto_link" });
+    assert.equal(attempts, 1);
+    await bot.close();
+    bot = await f.start(options);
+    f.setClock(now + 1999);
+    await bot.reconcile();
+    assert.equal(attempts, 1);
+    assert.equal(starts, 0);
+    await bot.close();
+    bot = await f.start(options);
+    f.setClock(now + 2000);
+    await bot.reconcile();
+    assert.equal(attempts, 2, "reconcile should retry the same link after Retry-After");
+    assert.equal(starts, 1);
+    await bot.reconcile();
+    assert.equal(attempts, 2);
+    assert.equal(starts, 1);
+  } finally { await bot.close(); f.cleanup(); }
+});
+
+for (const changed of [false, true]) {
+  test(`linked issue keeps one progress reply across restart (changed during send: ${changed})`, async () => {
+    const f = fixture();
+    let body = "Original";
+    let ready = false;
+    let advances = 0;
+    const anchorEntered = Promise.withResolvers<void>();
+    const releaseAnchor = Promise.withResolvers<void>();
+    f.setSend(async (text) => {
+      if (text.includes("準備排入實作佇列")) {
+        anchorEntered.resolve();
+        await releaseAnchor.promise;
+      }
+      return undefined;
+    });
+    const options: Partial<Parameters<typeof openBridge>[0]> = {
+      githubRequester: requester,
+      tracker: { repo, read: async () => ({ title: "Existing", body, open: true }),
+        find: () => null, create: () => { throw new Error("must not create"); } },
+      grill: () => ({ brief: "Original request works" }),
+      deliveryStateDir: f.dir,
+      deliveryBackend: { repo, advance: () => { advances++; return ready
+        ? { state: "review-ready", runId: "run", prUrl }
+        : { state: "running", runId: "run" }; } },
+    };
+    let bot = await f.start(options);
+    try {
+      await bot.emit("om_linked_progress", "釐清 #7");
+      const before = f.receipts.length;
+      const start = bot.emit("om_linked_start", "開始實作", { rootId: "om_linked_progress" });
+      await anchorEntered.promise;
+      await bot.reconcile();
+      assert.equal(advances, 0, "a concurrent reconciliation cannot overtake the anchor");
+      if (changed) body = "Updated while sending";
+      releaseAnchor.resolve();
+      await start;
+      await bot.reconcile();
+      if (changed) {
+        assert.equal(advances, 0);
+        assert.ok(f.receipts.slice(before).some((r) => r.method === "PUT" && r.text.includes("已更新")));
+        return;
+      }
+      await bot.close();
+      const running = f.receipts.slice(before);
+      const first = running.find((r) => r.method === "POST");
+      assert.ok(first && first.text.includes(issueUrl));
+      assert.equal(running.filter((r) => r.method === "POST").length, 1);
+      assert.ok(running.some((r) => r.method === "PUT" && r.id === first.id && r.text.includes(issueUrl)), JSON.stringify(running));
+      ready = true;
+      bot = await f.start(options);
+      bot.startDelivery("om_linked_progress");
+      await bot.reconcile();
+      const final = f.receipts.slice(before).at(-1)!;
+      assert.equal(final.method, "PUT");
+      assert.equal(final.id, first.id);
+      assert.ok(final.text.includes(issueUrl) && final.text.includes(prUrl));
+      assert.equal(f.receipts.slice(before).filter((r) => r.method === "POST").length, 1);
+    } finally { releaseAnchor.resolve(); await bot.close(); f.cleanup(); }
+  });
+}
+
+test("disabled manual kickoff remains rejected across restart for linked and filed issues", async () => {
+  const f = fixture();
+  let starts = 0;
+  const filed: Array<{ title: string; body: string; url: string }> = [];
+  const tracker = {
+    repo,
+    read: async (number: string) => number === "7"
+      ? { title: "Existing", body: "Original", open: true }
+      : { ...filed[0]!, open: true },
+    find: (marker: string) => filed.find((item) => item.body.includes(marker))?.url ?? null,
+    create: (title: string, body: string) => {
+      const url = `https://github.com/${repo}/issues/8`;
+      filed.push({ title, body, url });
+      return url;
+    },
+  };
+  const common: Partial<Parameters<typeof openBridge>[0]> = {
+    githubRequester: requester, tracker,
+    grill: ({ request }) => ({ brief: "Complete: " + request }),
+  };
+  const enabled = { ...common, deliveryStateDir: f.dir, deliveryBackend: {
+    repo, advance: () => { starts++; return { state: "running", runId: "run" }; },
+  } };
+  let bot = await f.start(enabled);
+  try {
+    await bot.emit("om_linked", "釐清 #7");
+    await bot.emit("om_filed", "Build a feature");
+    await bot.emit("om_file_approval", "確認，只建 Issue", { rootId: "om_filed" });
+    assert.equal(filed.length, 1);
+    await bot.close();
+    bot = await f.start(common);
+    await bot.emit("om_disabled_linked", "開始實作", { rootId: "om_linked", createTime: 5000 });
+    await bot.emit("om_disabled_filed", "開始實作", { rootId: "om_filed", createTime: 5001 });
+    assert.equal(starts, 0);
+    await bot.close();
+    bot = await f.start(enabled);
+    await bot.emit("om_disabled_linked", "開始實作", { rootId: "om_linked", createTime: 5000 });
+    await bot.emit("om_disabled_filed", "開始實作", { rootId: "om_filed", createTime: 5001 });
+    await bot.reconcile();
+    assert.equal(starts, 0, "replayed disabled commands must never start delivery");
+    await bot.emit("om_fresh_linked", "開始實作", { rootId: "om_linked", createTime: 5002 });
+    await bot.emit("om_fresh_filed", "開始實作", { rootId: "om_filed", createTime: 5003 });
+    await bot.reconcile();
+    assert.equal(starts, 2);
+  } finally { await bot.close(); f.cleanup(); }
+});
+
+test("a disabled start-by-number stays an intake request after replay", async () => {
+  const f = fixture();
+  let starts = 0;
+  const common: Partial<Parameters<typeof openBridge>[0]> = {
+    githubRequester: requester,
+    tracker: { repo, read: async () => ({ title: "Existing", body: "Original", open: true }),
+      find: () => null, create: () => { throw new Error("must not create"); } },
+    grill: () => ({ brief: "Complete original request" }),
+  };
+  const enabled = { ...common, deliveryStateDir: f.dir, deliveryBackend: {
+    repo, advance: () => { starts++; return { state: "running", runId: "run" }; },
+  } };
+  let bot = await f.start(common);
+  try {
+    await bot.emit("om_by_number", "開始實作 #7", { createTime: 2000 });
+    const db = f.db();
+    assert.ok(db.prepare("SELECT id FROM implementation_events WHERE id=?").get("om_by_number"));
+    db.close();
+    await bot.close();
+    bot = await f.start(enabled);
+    await bot.emit("om_by_number", "開始實作 #7", { createTime: 2000 });
+    await bot.reconcile();
+    assert.equal(starts, 0);
+    await bot.emit("om_fresh_start", "開始實作", { rootId: "om_by_number", createTime: 3000 });
+    await bot.reconcile();
+    assert.equal(starts, 1);
+  } finally { await bot.close(); f.cleanup(); }
+});
 
 test("a Lark requester clarifies and starts one existing issue after rechecking its current brief", async () => {
   const f = fixture();
@@ -224,7 +506,7 @@ test("a Lark requester clarifies and starts one existing issue after rechecking 
       assert.ok(f.receipts.at(-1)!.text.includes(prUrl));
       assert.equal(
         f.receipts.filter(
-          ({ text, root }) => root === "om_original" && text.startsWith("實作與驗證已完成"),
+          ({ text, root }) => root === "om_original" && text.includes("實作與驗證已完成"),
         ).length,
         1,
       );
@@ -428,3 +710,141 @@ test("report schedules catch up once, retry a rejection, and hold a lost receipt
     f.cleanup();
   }
 });
+
+
+test("Lark only posts a replacement after a definite edit rejection", async () => {
+  for (const failure of ["rejected", "unknown", "mismatched-id"]) {
+    const f = fixture();
+    const settings = { deliveryStateDir: f.dir, deliveryBackend: {
+      repo, advance: async () => { throw new Error("no backend work in this fixture"); },
+    }};
+    let bot = await f.start(settings);
+    try {
+      await bot.emit("om_progress", "Report progress");
+      const first = await bot.status("om_progress", "implementation-start-v1", "Started");
+      const count = f.receipts.length;
+      let edits = 0;
+      f.setSend(() => {
+        if (++edits > 1) return;
+        if (failure === "unknown") throw new Error("lost response");
+        if (failure === "mismatched-id")
+          return Response.json({ code: 0, data: {message_id:"other",update_time:"1234"} });
+        return Response.json({ code: 230001 }, { status: 400 });
+      });
+      const result = await bot.status("om_progress", "implementation-pr-v1", "Complete " + prUrl);
+      assert.equal(result.state, failure === "rejected" ? "sent" : "pending");
+      if (failure === "rejected") assert.notEqual(first.messageId, result.messageId);
+      await bot.close();
+      bot = await f.start(settings);
+      const replay = await bot.status("om_progress", "implementation-pr-v1", "Complete " + prUrl);
+      assert.equal(replay.state, result.state);
+      assert.equal(f.receipts.length - count, failure === "rejected" ? 2 : 1);
+    } finally {
+      await bot.close();
+      f.cleanup();
+    }
+  }
+});
+
+for (const path of ["edit", "replacement", "invitation", "auto-invitation", "overlap-invitation"]) {
+  test(`a rate-limited Lark ${path} recovers across restart and waits for fresh authority`, async () => {
+    const f = fixture();
+    const rootId = "om_rate";
+    const runs: (string | undefined)[] = [];
+    let title = "", body = "";
+    const attempts: string[] = [];
+    const invitation = path.endsWith("invitation");
+    const replacement = path === "replacement";
+    const start = Date.now();
+    f.setClock(start);
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    f.setSend(async (text, method) => {
+      if (!text.includes(invitation ? "如需我實作" : prUrl)) return;
+      attempts.push(method);
+      if (replacement && method === "PUT")
+        return Response.json({ code: 230001 }, { status: 400 });
+      if (attempts.length === (replacement ? 2 : 1))
+        return new Response("", { status: 429, headers: { "Retry-After": "2" } });
+      if (path === "overlap-invitation") {
+        entered.resolve();
+        await release.promise;
+      }
+    });
+    const options: Partial<Parameters<typeof openBridge>[0]> = {
+      githubRequester: requester,
+      tracker: {
+        repo,
+        read: async () => ({ title, body, open: true }),
+        find: () => null,
+        create: (t, b) => { title = t; body = b; return issueUrl; },
+      },
+      deliveryStateDir: f.dir,
+      deliveryBackend: {
+        repo,
+        advance: ({ expectedRunId }) => {
+          runs.push(expectedRunId);
+          return { state: "review-ready", runId: "reviewed", prUrl };
+        },
+      },
+    };
+    let bot = await f.start(options);
+    try {
+      await bot.emit(rootId, "Add a row to the report");
+      await bot.emit("om_acceptance", "Shows a new row", { rootId });
+      await bot.emit("om_start", invitation ? "確認，只建 Issue" : "確認並開始", { rootId });
+      await bot.reconcile();
+      await bot.close();
+      const initial = replacement ? ["PUT", "POST"] : ["PUT"];
+      assert.deepEqual(attempts, initial);
+      bot = await f.start(options);
+      if (invitation) {
+        assert.equal(bot.deliveryStatus(rootId)?.state, "guidance-pending");
+        f.setClock(start + 1999);
+        await bot.emit("om_early_start", "開始實作", { rootId });
+        assert.deepEqual(attempts, initial);
+        f.setClock(start + 2000);
+        if (path === "overlap-invitation") {
+          const retry = bot.reconcile();
+          await entered.promise;
+          try {
+            await bot.emit("om_during_retry", "開始實作", { rootId });
+          } finally {
+            release.resolve();
+          }
+          await retry;
+          await bot.close();
+          bot = await f.start(options);
+          await bot.emit("om_during_retry", "開始實作", { rootId });
+        } else if (path === "auto-invitation") await bot.reconcile();
+        else await bot.emit("om_before_guide", "開始實作", { rootId });
+        assert.deepEqual(attempts, ["PUT", "PUT"]);
+        await bot.emit("om_early_start", "開始實作", { rootId });
+        assert.equal(runs.length, 0);
+        await bot.emit("om_fresh_start", "開始實作", { rootId });
+        await bot.reconcile();
+        assert.deepEqual(runs, [undefined]);
+      } else {
+        assert.equal(bot.deliveryStatus(rootId)?.finalNotification, "pending");
+        for (const elapsed of [1999, 2000, 4000]) {
+          f.setClock(start + elapsed);
+          bot.startDelivery(rootId);
+          await bot.reconcile();
+          assert.deepEqual(attempts, elapsed < 2000 ? initial : [...initial, replacement ? "POST" : "PUT"]);
+        }
+        assert.equal(bot.deliveryStatus(rootId)?.finalNotification, "sent");
+        assert.equal(runs.filter((run) => !run).length, 1);
+        assert.equal(runs.at(-1), "reviewed");
+        const db = f.db();
+        try {
+          const receipt = db.prepare("SELECT message_id FROM delivery_replies WHERE root=?").get(rootId)!;
+          const count = db.prepare("SELECT count(*) AS total FROM deliveries WHERE receipt=?").get(receipt.message_id!);
+          assert.equal(count!.total, replacement ? 1 : 2);
+        } finally { db.close(); }
+      }
+    } finally {
+      await bot.close();
+      f.cleanup();
+    }
+  });
+}
