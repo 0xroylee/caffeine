@@ -276,8 +276,18 @@ export function resolveBaseline(directory: string, revision = "HEAD") {
 
 // Route snapshots share the same committed-blob validation as repo-config.
 export const resolveRouteSnapshotEffect = (repo: string, base: string, task: Task) =>
+  resolveSettingsEffect(repo, base, task).pipe(Effect.flatMap(result => routeSnapshot(base, task, result)));
+
+export function resolveLocalDelivery(repo: string, base: string, task: Task) {
+  const result = runLegacy(resolveSettingsEffect(repo, base, task, git, true));
+  // A Herdr run owns its host profile. Never load Paseo host preferences for it.
+  const routes = result.pin.runtime === "herdr" ? undefined : runLegacy(routeSnapshot(base, task, result));
+  return { settings: result.pin, routes };
+}
+
+const routeSnapshot = (base: string, task: Task, result: Effect.Success<ReturnType<typeof resolveSettingsEffect>>) =>
   Effect.gen(function* () {
-    const { pin: config, config: settings } = yield* resolveSettingsEffect(repo, base, task);
+    const { pin: config, config: settings } = result;
     const host = yield* Effect.try({ try: () => loadHostSnapshot(), catch: invalid });
     const routes = yield* Effect.try({
       try: () => resolveFactoryRoutes({ host: host?.roles, repo: settings, brief: task }),

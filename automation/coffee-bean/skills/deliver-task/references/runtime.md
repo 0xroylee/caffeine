@@ -2,21 +2,41 @@
 
 A runtime owns the worker session. Coffee Bean owns the delivery rules. Check the requested operation before launching a managed coordinator or worker. Questions, intake-only briefs and existing unmanaged sessions require no new launch.
 
-| Runtime | Lark and PR delivery | Local job |
-| --- | --- | --- |
-| Paseo | Supported, default | Supported |
-| Herdr | Unsupported | Pi only, opt in on the host |
-| Orca | Unsupported | Unsupported |
+| Runtime | Reviewed local change | Lark and PR delivery | Local job |
+| --- | --- | --- | --- |
+| Paseo | Coordinator dispatches workers | Supported, default | Supported |
+| Herdr | Dedicated Pi panes | Unsupported | Pi only, opt in on the host |
+| Orca | Unsupported | Unsupported | Unsupported |
 
 ## New delivery
 
-Use the explicit task runtime first, then the committed repository preference, then Paseo. Treat “deliver this with Herdr” as a runtime request. A language version, model or request to view a terminal does not select the runtime. Put a requested runtime in the [task settings](../../intake-task/references/repo-config.md#runtime-selection). For confirmed local work on Herdr follow [local Herdr delivery](#local-herdr-delivery). Otherwise check the same baseline and task file you will pin.
+Use the explicit task runtime first, then the committed repository preference, then Paseo. Treat “deliver this with Herdr” as a runtime request. A language version, model or request to view a terminal does not select the runtime. Put a requested runtime in the [task settings](../../intake-task/references/repo-config.md#runtime-selection). For a confirmed local change follow [local delivery](#local-delivery). Otherwise check the same baseline and task file you will pin.
 
 ```sh
 bean runtime check --repo "$product_repo" --base "$baseline_sha" --task "$task_settings"
 ```
 
 If incompatible, report the requested operation and supported options. Leave the request and existing work intact. Never change the runtime, turn a delivery into a local job or skip review to bypass a refusal. A different choice requires a changed brief. A successful check establishes adapter support only. Still verify the host, provider, route and worker identity before sending work.
+
+## Local delivery
+
+Keep the current coordinator. From the clean project root, check the same task file and baseline you will start. Use a new external run directory. Include at least one effective required check and put the acceptance cases in the brief. Pass `--checkpoints FILE` for ordered goals, one JSON string per checkpoint. Both runtimes use the same blueprint, checks, independent review and recovery limits.
+
+```sh
+bean runtime check --for local --repo . --task "$task_settings"
+```
+
+For Herdr add the [host checks and pane assignments](#local-herdr-delivery) at start. For Paseo run the following commands.
+
+```sh
+bean delivery start --repo . --run "$run" --brief "$brief" --task "$task_settings" --json
+required_checks="$run/required-checks.json"
+routes_pin="$run/routes.json"
+```
+
+On both runtimes use `bean delivery status --run "$run" --json` to inspect the checkpoint, stage, goal, checks and remaining budget. Use `bean delivery resume --run "$run" --json` to continue the original run. Exit 2 means a pending assignment or incomplete evidence. Exit 1 calls for correction. Exit 3 means a refusal or operational error.
+
+Paseo start and resume return the coordinator assignment. They launch no workers. Use the saved routes and [Paseo workflow](#paseo-workflow) below, skipping `init` because start already ran it. On build and fix supply the actual `workerRunId`. Leave `tree` out to freeze the unstaged checkout automatically. Run the required checks and submit their receipts on that tree. For fixes follow `current.nextAction` and submit the fix decision with `advance`. At deliver, verify the final integrated result and advance with its reviewed tree. A local pass leaves a diff. Never publish from local evidence.
 
 ## Paseo workflow
 
@@ -28,7 +48,7 @@ bean workflow paseo current --run "$run" --settings "$required_checks"
 bean workflow paseo advance --run "$run" --settings "$required_checks" --decision "$decision"
 ```
 
-Read `current` before dispatch. Pass `buildGuidance` to the implementer when present on a new build or fix assignment. The coordinator verifies [recovery cases](acceptance.md#test-recovery-before-review) using authorized checks. Herdr saves the guidance at launch and keeps check execution with the coordinator. Give the planner `planningGuidance` alongside the project stage prompt when present. Apply the same [comparison rule](plan.md#compare-approaches) before initialization when planning determines checkpoint IDs. Resume a pending assignment with its original instructions. Do not add guidance to a legacy turn. Include `flow.policy.acceptance` when present in the plan, implementation, correction and reviewer assignments. If `recovery.reviewRoundsRemaining` is zero after rejection, keep the failed candidate and use the [exhausted handoff](review.md#failed-unit-sub-issue-and-replan). For a build or fix, include verified provider and model under `measurement` on the decision. Include the observed `freshTokens`, `cacheRead` and `durationMs` if available. Omit unmeasured fields and never copy a prompt or transcript into the measurement. When `nextAction` requests replanning or escalation, keep the saved permission and budget limits and verify any authorized fallback before use. Follow the stage's worker, prompt, pinned routes, reviewer count and parallel setting. Reconcile pending effects before retrying. Submit a decision containing the exact `stage` ID, `checkpoint` ID, `round` and `outcome` (pass, fail or missing). From build onward include the full frozen `tree`. Checks and QA need `receipts` covering the current stage. Review needs all receipts, the saved `reviewPlan` and the exact serialized report bundle as `review`. Always require independent correctness. Apply [review and recovery](review.md) when evidence is incomplete or a blocker repeats. Inspect `recovery.remaining` before fixing. Advance deliver only after verifying authorized publication on the final candidate. An active deliver stage cannot grant permission to publish.
+Read `current` before dispatch. Pass `buildGuidance` to the implementer when present on a new build or fix assignment. The coordinator verifies [recovery cases](acceptance.md#test-recovery-before-review) using authorized checks. Herdr saves the guidance at launch and keeps check execution with the coordinator. Give the planner `planningGuidance` alongside the project stage prompt when present. Apply the same [comparison rule](plan.md#compare-approaches) before initialization when planning determines checkpoint IDs. Resume a pending assignment with its original instructions. Do not add guidance to a legacy turn. Include `flow.policy.acceptance` when present in the plan, implementation, correction and reviewer assignments. If `recovery.reviewRoundsRemaining` is zero after rejection, keep the failed candidate and use the [exhausted handoff](review.md#failed-unit-sub-issue-and-replan). For a build or fix, include verified provider and model under `measurement` on the decision. Include the observed `freshTokens`, `cacheRead` and `durationMs` if available. Omit unmeasured fields and never copy a prompt or transcript into the measurement. When `nextAction` requests replanning or escalation, keep the saved permission and budget limits and verify any authorized fallback before use. Follow the stage's worker, prompt, pinned routes, reviewer count and parallel setting. Reconcile pending effects before retrying. Submit a decision containing the exact `stage` ID, `checkpoint` ID, `round` and `outcome` (pass, fail or missing). Include the full frozen `tree` from build onward, except when a local build or fix freezes it for you. Checks and QA need `receipts` covering the current stage. Review needs all receipts, the saved `reviewPlan` and the exact serialized report bundle as `review`. Always require independent correctness. Apply [review and recovery](review.md) when evidence is incomplete or a blocker repeats. Inspect `recovery.remaining` before fixing. For a PR target, advance deliver only after verifying authorized publication on the final candidate. An active deliver stage cannot grant permission to publish.
 
 ### Recover a managed checkpoint
 
@@ -63,7 +83,7 @@ Use `bean delivery status --run "$run" --json` to inspect the recorded jobs and 
 
 ## Resume
 
-Read the original run record first. Resume local Herdr runs with the command above. For Paseo, follow the saved handoff and [managed workflow](#paseo-workflow). Use `bean runtime check --pin "$routes_pin"` or the saved required-checks file. Compare the runtime on both pins when present. Older managed pins without the field use Paseo. Reconcile any mismatch with the recorded owner before continuing. Never apply new defaults to existing work.
+Read the original run record first. Resume either [local delivery](#local-delivery) with the original run directory. For managed PR work on Paseo, follow the saved handoff and [managed workflow](#paseo-workflow). Use `bean runtime check --pin "$routes_pin"` or the saved required-checks file. Compare the runtime on both pins when present. Older managed pins without the field use Paseo. Reconcile any mismatch with the recorded owner before continuing. Never apply new defaults to existing work.
 
 ## Runtime operations
 

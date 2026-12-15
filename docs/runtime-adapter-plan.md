@@ -43,9 +43,34 @@ bean runtime check --for local --runtime herdr
 bean runtime check --for job --runtime herdr
 ```
 
-Without `--repo` or `--pin`, the delivery check tests a runtime name and defaults to Paseo. With `--repo`, the task file or explicit `--runtime` takes priority over the committed [factory runtime](../automation/coffee-bean/skills/intake-task/references/repo-config.md#runtime-selection). Use one override at a time. The check ignores uncommitted edits. On resume use the saved route or required-checks file. An older pin without a runtime continues on Paseo. The runtime check reads only the runtime choice from a pin. The normal route, receipt and publication checks still apply.
+Without `--repo` or `--pin`, the delivery check tests a runtime name and defaults to Paseo. With `--repo`, the task file or explicit `--runtime` takes priority over the committed [factory runtime](../automation/coffee-bean/skills/intake-task/references/repo-config.md#runtime-selection). Use one override at a time. The check ignores uncommitted edits. On resume use the saved route or required-checks file. An older pin without a runtime continues on Paseo. The runtime check reads the runtime and rejects a delivery target that conflicts with the requested operation. The normal route, receipt and publication checks still apply.
 
 For local jobs the check uses the requested runtime or the host’s `defaultBackend` in `workers.yaml`. Changing that default leaves managed delivery and existing jobs alone. Exit 0 means compatible, 3 means incompatible or disabled, and 1 indicates invalid arguments or a settings error. Add `--json` for machine-readable output. A refusal never starts a different runtime.
+
+## Local delivery on Paseo and Herdr
+
+Ask for a reviewed change in your checkout and specify the runtime if you want to override the repository default. Both routes keep the same brief, checkpoint goals, acceptance criteria, checks, reviewer policy and attempt budget. Neither authorizes publication.
+
+| Command | Paseo | Herdr |
+| --- | --- | --- |
+| `bean delivery start` | Pin the routes and return the first assignment to the coordinator | Pin the host profile, trusted check commands and dedicated Pi panes |
+| `bean delivery status` | Read the saved decisions and verify the frozen candidate | Read the private controller state and verify the frozen candidate |
+| `bean delivery resume` | Return the current coordinator assignment and any recovery instructions | Continue the saved jobs and reconcile pending receipts |
+| Correction | Coordinator records the fix with `bean workflow paseo advance` | Supply the correction brief to `bean delivery correct` |
+
+Run from the clean project root. Here is the Paseo coordinator setup for a project that uses a check named `test`. Keep the run directory outside the checkout.
+
+```sh
+work=$(mktemp -d)
+printf '%s\n' '{"runtime":"paseo","requiredChecks":["test"]}' > "$work/task.json"
+bean runtime check --for local --repo . --task "$work/task.json"
+bean delivery start --repo . --run "$work/run" --brief "$HOME/confirmed-brief.txt" --task "$work/task.json" --json
+bean delivery status --run "$work/run" --json
+```
+
+A fresh Paseo run returns exit 2 and the coordinator's next assignment. The coordinator dispatches workers, runs the project checks and [records decisions](../automation/coffee-bean/skills/deliver-task/references/runtime.md#local-delivery). The CLI creates `required-checks.json` and `routes.json` in the run directory. On build or fix, supply the implementer's worker ID and let the controller freeze the files. Later checks and reports must match that tree. Run subsequent commands from the same project root.
+
+For either runtime, add `--checkpoints FILE` with an ordered JSON array of goals. The default is one checkpoint covering the brief. Each checkpoint defaults to 20 implementation attempts unless policy or `--max-attempts` limits it. Inspect `checkpoint`, `goal`, `stage`, `checks` and `recovery` in the JSON response. Exit 0 means a pass, 1 requests changes, 2 means pending work or incomplete evidence, and 3 reports a refusal or error.
 
 ## Deliver a local change with Herdr
 

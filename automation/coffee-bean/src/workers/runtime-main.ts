@@ -2,6 +2,7 @@ import { resolveBaseline, resolveConfig, resolveLocalConfig } from "../intake-ta
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
+  checkTarget,
   deliveryRuntime,
   IncompatibleRuntime,
   selectRuntime,
@@ -52,6 +53,7 @@ try {
         !(pin?.routes && typeof pin.routes === "object" && !Array.isArray(pin.routes))
       )
         throw new Error("Expected a saved delivery settings or routes pin.");
+      checkTarget(purpose, pin.workflow_policy?.delivery?.target);
       runtime = select(pin.runtime);
     } else if (values.repo !== undefined) {
       if (
@@ -69,7 +71,9 @@ try {
             }
           : JSON.parse(readFileSync(values.task, "utf8"));
       const resolve = purpose === "local" ? resolveLocalConfig : resolveConfig;
-      runtime = select(resolve(repo, base, task).runtime);
+      const settings = resolve(repo, base, task);
+      checkTarget(purpose, settings.workflow_policy?.delivery?.target);
+      runtime = select(settings.runtime);
     } else if (purpose !== "job") {
       runtime = select(values.runtime);
     } else {

@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -17,6 +18,8 @@ import {
   type ReviewPlan,
   type ScopeSetting,
 } from "../intake-task/checkpoint-review.ts";
+import { createHash } from "node:crypto";
+import { assertFrozen, baselineTree, freeze } from "../workers/delivery-git.ts";
 import { deliveryRuntime } from "../shared/runtime-selection.ts";
 import { type CorrectionContext, rejectedReason, rememberReview } from "./correction.ts";
 import { reviewFocus } from "./review-focus.ts";
@@ -47,6 +50,7 @@ import {
 
 export const managedMarker = "paseo-workflow.json";
 export type Settings = {
+  local?: { repo: string; run: string; brief: string; goals: string[]; routesSha256: string };
   runtime?: string;
   baseline_commit: string;
   required_checks: string[];
@@ -151,15 +155,33 @@ function validateSettings(settings: Settings) {
     new Set(settings.required_checks).size !== settings.required_checks.length
   )
     throw new Error("Invalid pinned baseline or required checks.");
-  if (settings.workflow_policy?.delivery?.target === "local")
-    throw new Error("Local-only workflow policy cannot publish a PR.");
+  if (settings.workflow_policy?.delivery?.target === "local") {
+    if (
+      !settings.local ||
+      settings.runtime !== "paseo" ||
+      !settings.required_checks.length ||
+      !Array.isArray(settings.local.goals) ||
+      !settings.local.goals.length ||
+      !settings.local.brief
+    )
+      throw new Error("Local-only workflow policy requires bean delivery start.");
+  } else if (settings.local !== undefined)
+    throw new Error("A local run cannot change its delivery target.");
 }
 function create(settings: Settings, checkpoints: string[]): Workflow {
+  if (
+    settings.local &&
+    !isDeepStrictEqual(
+      checkpoints,
+      settings.local.goals.map((_, i) => "CP" + (i + 1)),
+    )
+  )
+    throw new Error("Checkpoint plan differs from the saved local goals.");
   return createWorkflow({
     blueprint: settings.blueprint,
     checkpoints,
     runtime: "paseo",
-    target: "pr",
+    target: settings.local ? "local" : "pr",
     requiredChecks: settings.required_checks,
     policy: settings.workflow_policy,
   });
@@ -358,7 +380,7 @@ function apply(state: State, decision: Decision): State {
         "A valid independent review plan for the active checkpoint, round and tree is required.",
       );
     if (
-      state.recoveryPin &&
+      (state.recoveryPin || settings.local) &&
       plan.assignments.some((a) => state.decisions.some((d) => d.workerRunId === a.reviewerRunId))
     )
       throw new Error("An earlier implementer cannot supply independent review.");
@@ -440,6 +462,12 @@ function apply(state: State, decision: Decision): State {
 }
 function load(run: string, settings: Settings): State {
   validateSettings(settings);
+  if (settings.local) {
+    if (realpathSync(run) !== settings.local.run) throw new Error("Local run directory changed.");
+    const bytes = readFileSync(join(run, "routes.json"));
+    if (createHash("sha256").update(bytes).digest("hex") !== settings.local.routesSha256)
+      throw new Error("Restore the original local Paseo route pin before continuing.");
+  }
   const state = read(stateFile(run)) as State;
   if (
     (state.version !== 1 && state.version !== 2) ||
@@ -586,6 +614,30 @@ function restoreSiblings(original: Decision, completed: Completed[]) {
   restored.review = JSON.stringify(reports);
   return restored;
 }
+// A local checkout must be selected by the caller, never by an exported run file.
+function localCandidate(run: string, settings: Settings) {
+  const repo = realpathSync(process.cwd());
+  if (repo !== settings.local?.repo)
+    throw new Error("Inspect or advance this run from the original project root.");
+  return { repo, baseline: settings.baseline_commit, run };
+}
+
+function checkLocalProgress(run: string, { settings, flow }: State) {
+  // The next build or fix can already be changing the checkout.
+  if (
+    settings.local &&
+    flow.tree &&
+    (flow.stage === "end" || !["build", "fix"].includes(current(flow).action))
+  )
+    assertFrozen(localCandidate(run, settings), flow.tree);
+}
+
+export function localPaseoStatus(run: string, settings: Settings) {
+  const state = load(run, settings);
+  checkLocalProgress(run, state);
+  return state.flow;
+}
+
 export function advancePaseo(run: string, settings: Settings, decision: Decision) {
   return locked(run, () => {
     const previous = load(run, settings);
@@ -605,6 +657,17 @@ export function advancePaseo(run: string, settings: Settings, decision: Decision
         !preservesDuplicate(previous.decisions, decision))
     )
       throw new Error(pending + " Submit returnToFix from current before continuing.");
+    if (settings.local && action !== "plan") {
+      const candidate = localCandidate(run, settings);
+      if (action === "build" || action === "fix") {
+        const tree = freeze(candidate);
+        if (decision.tree !== undefined && decision.tree !== tree)
+          throw new Error("The supplied tree differs from the local checkout.");
+        if (tree === baselineTree(candidate.repo, candidate.baseline))
+          throw new Error("The implementer produced no changes.");
+        decision = { ...decision, tree };
+      } else if (decision.tree) assertFrozen(candidate, decision.tree);
+    }
     const updated = apply(previous, decision);
     // Check continuity on new submissions without invalidating old journals.
     if (
@@ -771,6 +834,7 @@ function correctionContext({ flow, decisions }: State) {
 export function showPaseo(run: string, settings: Settings, repo = process.cwd()) {
   return locked(run, () => {
     const state = load(run, settings);
+    checkLocalProgress(run, state);
     saveWorkflow(run, state.flow);
     const dispute = recoverableDispute(state);
     const pending = !dispute && pendingRejection(state.flow);
@@ -837,8 +901,11 @@ export function showPaseo(run: string, settings: Settings, repo = process.cwd())
           }
         : {}),
       ...(dispute ? { nextAction: "adjudicate", dispute: dispute.dispute } : {}),
-      ...(state.recoveryPin
-        ? { requiresWorkerIdentity: true, routePinned: !!state.recoveryPin.routes }
+      ...(state.recoveryPin || settings.local
+        ? {
+            requiresWorkerIdentity: true,
+            routePinned: !!(state.recoveryPin?.routes || settings.local),
+          }
         : {}),
     };
   });
@@ -853,6 +920,8 @@ export function validatePaseoPublication(
 ) {
   if (!requiredFile) return;
   const settings = read(requiredFile) as Settings;
+  if (settings.local !== undefined || settings.workflow_policy?.delivery?.target === "local")
+    throw new Error("Local-only workflow policy cannot publish a PR.");
   validateSettings(settings);
   const markerFile = join(dirname(resolve(requiredFile)), managedMarker);
   if (!existsSync(markerFile)) {
