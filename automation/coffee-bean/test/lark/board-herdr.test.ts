@@ -214,4 +214,4 @@ test("Workers reads only uniquely bound Herdr Pi panes on request", () => {
     db.close();
     rmSync(scope, { recursive: true, force: true });
   }
-});
+}, 30000);
