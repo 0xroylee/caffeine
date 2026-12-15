@@ -131,17 +131,30 @@ The last checkpoint verifies the combined change. A project can [add QA stages, 
 
 ## Components and terms
 
+| What do you want to do? | Start here |
+| --- | --- |
+| Run an engineering workflow | **[Blueprint](docs/executable-blueprints.md)** defines what starts delivery, review or triage and what it produces. |
+| Compare two versions on the same tasks | **[Benchmark](docs/benchmark-upgrade.md#propose-and-run)** measures quality, tokens and elapsed time. |
+| Adopt an improvement | **[Upgrade](docs/benchmark-upgrade.md#host-policy)** applies a tested change to future runs when the team's policy permits it. You can roll back. |
+
+To start in a conversation, connect [Slack or Lark](docs/plugins.md) and choose GitHub or Linear for tickets. The local CLI works without chat.
+
+<details>
+<summary>How agents, workers and plugins fit together</summary>
+
 | Component | What it does |
 | --- | --- |
 | **Skill** | Instructions an assistant follows. `intake-task` turns a request into a brief. `deliver-task` guides the coordinator through delivery. |
 | **Blueprint** | The [workflow rules](docs/executable-blueprints.md) that define each stage, who acts and what happens on pass, failure or missing evidence. A run saves its own copy. |
 | **Coordinator and workers** | The coordinator plans checkpoints, assigns work and checks evidence. A worker is an agent with a specific assignment, such as implementing a change or reviewing it independently. |
-| **Runtime** | Paseo or Herdr manages the sessions where workers run. |
+| **Runtime** | Paseo, Herdr or [Orca](docs/orca.md) manages the sessions where workers run. The Orca probe uses real Pi sessions and a loopback model. |
 | **Harness** | The coding tool that runs an agent, gives it access to files and executes commands. Claude Code, Codex, Pi and OpenCode are harnesses. |
 | **Models** | Models reason about the task. Claude runs through Claude Code, GPT through Codex or Pi, and DeepSeek or GLM through OpenCode. OpenCode route verification is tested on fixtures only. |
 | **Route** | The harness, model and reasoning effort for a role. A reviewer might use Pi with GPT. A pinned choice stays fixed when a run resumes. |
 | **Board** | With no configuration, `bean board` shows the default workflow. `bean board --run <run-directory>` reads a saved run. Both work without a chat service. |
 | **Plugin** | An optional connection to another service. The [Lark plugin](#optional-lark-plugin) brings requests in and posts progress and results back to the group. |
+
+</details>
 
 ### How to read a run
 
@@ -203,9 +216,15 @@ Run these commands from the project you want to change. Replace paths in angle b
 | --- | --- |
 | `bean where` | Path to the Coffee Bean Factory installation |
 | `bean update` | Updates a Git installation, rebuilds commands, and links new skills |
+| `bean blueprint list` | See available workflows and what starts them |
 | `bean blueprint preview --repo .` | Inspect the [executable workflow](docs/executable-blueprints.md) and check its configuration before starting a worker |
+| `bean blueprint run delivery --repo . --task FILE --brief FILE --run DIR` | Start a [reviewed local change](docs/executable-blueprints.md#try-it) from a confirmed brief |
+| `bean blueprint run triage --repo . --brief FILE --run DIR` | Produce a read-only ticket assessment. Use `review` for a tracked diff. |
+| `bean benchmark run` | [Run a matched trial](docs/benchmark-upgrade.md#propose-and-run) using a team-supplied runner |
+| `bean upgrade status --repo .` | Inspect the project's active Blueprint version and rollback history |
+| `bean board --repo . --snapshot` | Show the active upgrade and latest policy-bound benchmark on the terminal board |
 | `bean workflow paseo current --run <run-directory> --settings <settings-file>` | Inspect the current stage, [recovery guidance](docs/model-performance.md#recover-a-failed-checkpoint) and remaining review budget |
-| `bean delivery status --run <run-directory>` | Inspect a [local Paseo or Herdr delivery](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr), its checkpoint, stage and remaining budget |
+| `bean delivery status --run <run-directory>` | Inspect a local [Paseo or Herdr delivery](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) or [Orca delivery](docs/orca.md), its checkpoint, stage and remaining budget |
 | `bean board --run <run-directory> --view blueprint --snapshot` | Show the checkpoint, active stage and next steps for a saved run |
 | `bean board --view performance` | Compare delivery and coding trial outcomes by model. [Metrics and opt-in adaptive routing](docs/model-performance.md) |
 | `bean performance import FILE` / `bean performance report` | Import a matched trial or read the saved results without changing model defaults |
@@ -236,7 +255,7 @@ Run these commands from the project you want to change. Replace paths in angle b
 
 **Can I change the reviewer model?** Yes. Ask for the model in the brief or set a [project default](automation/coffee-bean/skills/intake-task/references/repo-config.md). Use `bean route ls --repo . --check` to check committed project defaults against Paseo. A change requested only in chat applies to that task.
 
-**Can I skip GitHub?** Keep a draft in chat or ask for [local delivery on Paseo or Herdr](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr). Managed PR delivery uses a GitHub issue as the task record. You can also ask for design only or review only.
+**Can I skip GitHub?** Keep a draft in chat or ask for local delivery on [Paseo or Herdr](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) or [Orca](docs/orca.md). Managed PR delivery uses a GitHub issue as the task record. You can also ask for design only or review only.
 
 **Can Bean publish or merge my changes?** Name each action you authorize in the brief, including commit, push, and PR creation. You can authorize a merge after review. A separate rule allows certain low-risk PRs into the `integration` branch without explicit merge approval. Deployment needs explicit permission each time. [Full merge conditions](automation/coffee-bean/skills/deliver-task/references/safety-boundaries.md#1-authorization)
 

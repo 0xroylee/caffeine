@@ -4,5 +4,5 @@
   "scripts": { "lint": "oxlint", "format": "biome format", "build": "bun scripts/build.ts", "check:bundles": "bun scripts/build.ts --check", "typecheck": "tsc --noEmit -p tsconfig.json", "test": "bun test", "test:recovery": "bun test ./test/workflow/paseo.test.ts ./test/workers/delivery.test.ts -t 'recovery case'", "bench": "bun src/bench/initial-delivery.ts", "parity": "node test/parity/check.ts", "start": "bun src/lark/cli-main.ts listen", "board": "bun src/cli/board-main.ts" },
   "dependencies": {"chalk": "5.6.2", "effect": "4.2.0", "string-width": "8.1.0", "yaml": "2.9.1"},
   "overrides": { "@vercel/oidc": { "@vercel/cli-config": "0.3.8" } },
-  "devDependencies": {"@biomejs/biome": "2.6.10", "@chat-adapter/state-memory": "4.45.0", "@larksuite/channel": "0.7.1", "@larksuite/vercel-chat-adapter": "0.3.0", "@types/bun": "1.4.4", "@types/node": "24.19.4", "@vercel/board": "0.57.0", "ajv": "8.20.0", "chat": "4.45.0", "oxlint": "1.96.0", "postal-mime": "4.2.1", "typescript": "5.9.3"}
+  "devDependencies": {"@biomejs/biome": "2.6.10", "@chat-adapter/slack": "4.45.0", "@chat-adapter/state-memory": "4.45.0", "@larksuite/channel": "0.7.1", "@larksuite/vercel-chat-adapter": "0.3.0", "@types/bun": "1.4.4", "@types/node": "24.19.4", "@vercel/board": "0.57.0", "ajv": "8.20.0", "chat": "4.45.0", "oxlint": "1.96.0", "postal-mime": "4.2.1", "typescript": "5.9.3"}
 }

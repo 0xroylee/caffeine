@@ -1,7 +1,10 @@
-"""Opt-in test using real Herdr and Pi with a deterministic loopback model.
+"""Opt-in test using real Herdr or Orca and Pi with a deterministic loopback model.
 Run after building Coffee Bean with herdr, pi and node on PATH."""
 
 import collections
+import contextlib
+import signal
+import socket
 import json
 import os
 import re
@@ -17,6 +20,10 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[4]
 multi = "--multi" in sys.argv
+orca = "--orca" in sys.argv
+backend = "orca" if orca else "herdr"
+if orca:
+    extension = Path(os.environ["ORCA_PI_EXTENSION"]).resolve(strict=True)
 box = Path(tempfile.mkdtemp(prefix="bw-", dir="/tmp")).resolve()
 repo = box / "checkout"
 home = box / "home"
@@ -48,7 +55,13 @@ env = dict(
 )
 tools = box / "tools"
 tools.mkdir()
-for name in ("pi", "herdr", "node"):
+if orca:
+    profile = box / "profile"
+    profile.mkdir(mode=0o700)
+    env.update(ORCA_USER_DATA_PATH=str(profile), ORCA_DISABLE_TELEMETRY="1", DO_NOT_TRACK="1")
+    # Orca locates its bundled runtime relative to its launcher.
+    env["PATH"] += ":" + str(Path(shutil.which("orca")).parent)
+for name in (["pi", "node"] if orca else ["pi", "herdr", "node"]):
     (tools / name).symlink_to(shutil.which(name))
 (tools / "bean").symlink_to(root / "scripts/bean")
 seen = collections.Counter()
@@ -278,6 +291,13 @@ def hd(*args):
 
 
 def settings(enabled=True):
+    if orca:
+        (box / "workers.yaml").write_text(json.dumps({"schemaVersion": 1, "backends": {
+            "orca": {"enabled": enabled, "dedicated": True, "userDataPath": str(profile),
+                     "statusExtension": str(extension), "provider": "localfixture",
+                     "model": "reply", "tools": ["read","write","edit","bash"], "startTimeoutMs": 30000}
+        }}))
+        return
     (box / "workers.yaml").write_text(f"""schemaVersion: 1
 defaultBackend: paseo
 backends:
@@ -333,23 +353,35 @@ try:
     )
     print(
         "Versions",
-        *[run(t, "--version", raw=True).strip() for t in ["herdr", "pi", "node"]],
+        *[run(t, "--version", raw=True).strip() for t in [backend, "pi", "node"]],
     )
-    run("herdr", "integration", "install", "pi", raw=True)
-    hr = server("herdr.log", "herdr", "--session", session, "server")
-    wait_for(lambda: hd("agent", "list"))
-    panes = [
-        hd("workspace", "create", "--cwd", repo, "--label", label)["result"][
-            "root_pane"
-        ]["pane_id"]
-        for label in (
-            ["build", "review", "formatting"] if multi else ["build", "review"]
-        )
-    ]
+    if orca:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = str(sock.getsockname()[1])
+        hr = server("orca.log","orca","serve","--bind","127.0.0.1","--port",port,
+                    "--refuse-public","--no-pairing","--project-root",str(repo),"--json")
+        def reachable():
+            assert run("orca","status","--json")["result"]["runtime"]["reachable"]
+        wait_for(reachable)
+        run("orca","repo","add","--path",str(repo),"--json")
+        panes = ["build", "review", "formatting"]
+    else:
+        run("herdr", "integration", "install", "pi", raw=True)
+        hr = server("herdr.log", "herdr", "--session", session, "server")
+        wait_for(lambda: hd("agent", "list"))
+        panes = [
+            hd("workspace", "create", "--cwd", repo, "--label", label)["result"][
+                "root_pane"
+            ]["pane_id"]
+            for label in (
+                ["build", "review", "formatting"] if multi else ["build", "review"]
+            )
+        ]
     print("Panes", panes)
     settings()
     task = box / "task.json"
-    request = dict(runtime="herdr", requiredChecks=["greeting"])
+    request = dict(runtime=backend, requiredChecks=["greeting"])
     if multi:
         request["workflowPolicy"] = {
             "acceptance": {
@@ -379,8 +411,7 @@ try:
     def delivery(cmd, *args, rc=0):
         result = run(
             "bean",
-            "delivery",
-            cmd,
+            *(["blueprint", "run", "delivery"] if cmd=="start" else ["delivery", cmd]),
             "--run",
             evidence,
             "--json",
@@ -423,7 +454,7 @@ try:
         assert pinned["recovery"]["maxReviewRounds"] == 2
     delivery("start", *args, "--wait-ms", "0", rc=2)
     status = delivery("status", rc=2)
-    assert status["runtime"] == "herdr" and status["target"] == "local"
+    assert status["runtime"] == backend and status["target"] == "local"
     assert status["checkpoint"] == "CP1" and status["stage"] == status["workflow"]["stage"]
     assert status["recovery"]["failures"] == 0
     settings(False)
@@ -456,18 +487,19 @@ try:
         )["error"]
     )
     assert failed == delivery("status", rc=1)
-    reviewer = next(
-        a for a in hd("agent", "list")["result"]["agents"] if a["pane_id"] == panes[1]
-    )
-    hd("agent", "send-keys", reviewer["name"], "ctrl+d")
-
-    def exited():
-        assert all(
-            a["pane_id"] != panes[1] for a in hd("agent", "list")["result"]["agents"]
+    if not orca:
+        reviewer = next(
+            a for a in hd("agent", "list")["result"]["agents"] if a["pane_id"] == panes[1]
         )
+        hd("agent", "send-keys", reviewer["name"], "ctrl+d")
 
-    wait_for(exited)
-    print("Stopped reviewer before correction")
+        def exited():
+            assert all(
+                a["pane_id"] != panes[1] for a in hd("agent", "list")["result"]["agents"]
+            )
+
+        wait_for(exited)
+        print("Stopped reviewer before correction")
     brief.write_text("Add the missing exclamation point.")
     incomplete = delivery("correct", "--brief", brief, rc=2)
     assert incomplete["verdict"] == "INSUFFICIENT_EVIDENCE"
@@ -562,7 +594,24 @@ try:
     print("PASS one measured delivery after recovery, replay and stale status")
     print("PASS separate sessions, real tools, correction, board, replay, tree drift")
 finally:
-    if hr:
+    if hr and orca:
+        # This checkout and profile are disposable, never address a user's own daemon.
+        with contextlib.suppress(Exception):
+            listing = run("orca","terminal","list","--worktree",f"path:{repo}","--json")
+            for row in listing["result"]["terminals"]:
+                if row["worktreePath"] == str(repo):
+                    run("orca","terminal","close","--terminal",row["handle"],"--json")
+        if hr.poll() is None:
+            hr.send_signal(signal.SIGINT)
+            hr.wait(timeout=15)
+        for file in (profile/"daemon").glob("*.pid"):
+            pid = json.loads(file.read_text()).get("pid")
+            if isinstance(pid,int) and pid>1:
+                cmd = subprocess.run(["ps","-ww","-o","command=","-p",str(pid)],capture_output=True,text=True)
+                if str(profile) in cmd.stdout:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.kill(pid,signal.SIGTERM)
+    elif hr:
         try:
             run("herdr", "--session", session, "server", "stop", raw=True)
             hr.wait(8)

@@ -2,6 +2,7 @@ node_modules/
 
 # Node runtime bundles from scripts/build.ts
 /lark/cli.mjs
+/lark/slack.mjs
 /lark/views.mjs
 /lark/board.mjs
 /lark/checkpoint.mjs

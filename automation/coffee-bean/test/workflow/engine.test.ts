@@ -27,11 +27,11 @@ const blueprint = resolveBlueprint(
 );
 const one = "a".repeat(40),
   two = "b".repeat(40);
-function make(runtime: "paseo" | "herdr", maxAttempts = 5) {
+function make(runtime: "paseo" | "herdr" | "orca", maxAttempts = 5) {
   return createWorkflow({
     blueprint,
     runtime,
-    target: runtime === "herdr" ? "local" : "pr",
+    target: runtime === "paseo" ? "pr" : "local",
     checkpoints: ["CP1", "CP2"],
     requiredChecks: ["unit", "greeting"],
     policy: { recovery: { maxAttempts } },
@@ -69,6 +69,7 @@ test("the same custom graph, correction, re-review and checkpoint trace across r
   const a = make("herdr"),
     b = make("paseo");
   expect(replay(a).history).toEqual(replay(b).history);
+  expect(replay(make("orca")).history).toEqual(replay(make("herdr")).history);
   expect(a.history).toEqual([]);
 });
 test("corrupt snapshots, capability mismatches, stale approvals and removed safeguards fail closed", () => {
@@ -126,7 +127,7 @@ test("installed board reads saved runtime stages and detects damaged state", () 
   }
 });
 
-for (const runtime of ["paseo", "herdr"] as const) {
+for (const runtime of ["paseo", "herdr", "orca"] as const) {
   test(`${runtime} preserves a separate review cap across failed QA, evidence recovery and restart`, () => {
     let flow = createWorkflow({
       ...make(runtime),

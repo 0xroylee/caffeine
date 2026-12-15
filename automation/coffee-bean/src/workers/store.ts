@@ -38,6 +38,7 @@ const decodeBinding = Schema.decodeUnknownSync(
     session: Schema.NullOr(Schema.String),
     generation: Schema.NullOr(Schema.String),
     endpoint: Schema.NullOr(Schema.String),
+    processId: Schema.optionalKey(Schema.Number),
   }),
 );
 const decodeObservation = Schema.decodeUnknownSync(
@@ -114,7 +115,7 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
     id: job.id,
     checkout: job.checkout,
     owner: job.runtime.backend,
-    ...(job.runtime.backend === "herdr" && job.runtime.delivery
+    ...(job.runtime.backend !== "paseo" && job.runtime.delivery
       ? { delivery: { id: job.runtime.delivery.id, role: job.runtime.delivery.role } }
       : {}),
     target: job.binding?.target ?? job.pane,
@@ -125,12 +126,12 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
         ? { status: job.observation.lastStatus, at: job.observation.lastAt }
         : null,
     actions:
-      job.runtime.backend === "herdr" && job.runtime.delivery
+      job.runtime.backend !== "paseo" && job.runtime.delivery
         ? ["status", "bean delivery resume"]
         : [
             "status",
             ...((status === "needs resume" || status === "unavailable") &&
-            job.runtime.backend === "herdr" &&
+            job.runtime.backend !== "paseo" &&
             job.binding
               ? ["resume"]
               : []),
@@ -264,6 +265,7 @@ export function openJobs(state: string) {
   return {
     close: () => db.close(),
     byId,
+    all: () => db.prepare("SELECT * FROM jobs").all().map(decodeJob),
     latest: (id: string) => latest(db, id),
     operation,
     view: (id: string, op?: Operation) => publicView(byId(id), op ?? latest(db, id)),
@@ -284,8 +286,8 @@ export function openJobs(state: string) {
           const existing = decodeJob(row);
           if (
             row.brief_hash !== hash ||
-            (((existing.runtime.backend === "herdr" && existing.runtime.delivery) ||
-              (input.runtime.backend === "herdr" && input.runtime.delivery)) &&
+            (((existing.runtime.backend !== "paseo" && existing.runtime.delivery) ||
+              (input.runtime.backend !== "paseo" && input.runtime.delivery)) &&
               !isDeepStrictEqual(existing.runtime, input.runtime)) ||
             (input.explicitBackend && input.explicitBackend !== existing.runtime.backend) ||
             (input.pane && input.pane !== existing.pane)
@@ -298,16 +300,23 @@ export function openJobs(state: string) {
         if (input.runtime.backend === "herdr" && !input.pane)
           throw new Refused("Pass --pane for the configured Herdr session.");
         if (input.runtime.backend === "paseo" && input.pane)
-          throw new Refused("--pane applies to Herdr.");
+          throw new Refused("--pane applies to local Pi workers.");
         const id = "j-" + randomUUID().replaceAll("-", "");
-        const herdr = input.runtime.backend === "herdr";
+        if (
+          input.runtime.backend === "orca" &&
+          (!input.pane || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(input.pane))
+        )
+          throw new Refused("Pass a valid dedicated Orca worker slot with --pane.");
+        const pi = input.runtime.backend !== "paseo";
         const paneKey =
           input.runtime.backend === "herdr"
             ? JSON.stringify([input.runtime.configRoot, input.runtime.session, input.pane])
-            : null;
+            : input.runtime.backend === "orca"
+              ? JSON.stringify(["orca", input.runtime.userDataPath, input.pane])
+              : null;
         if (paneKey && db.prepare("SELECT id FROM jobs WHERE pane_key=?").get(paneKey))
-          throw new Refused("Herdr pane is reserved by another job.");
-        const socket = herdr
+          throw new Refused("Worker pane or slot is reserved by another job.");
+        const socket = pi
           ? join(mkdtempSync(join(realpathSync(tmpdir()), "cbw-")), "worker.json")
           : null;
         db.prepare(`INSERT INTO jobs
@@ -320,9 +329,9 @@ export function openJobs(state: string) {
           JSON.stringify(input.runtime),
           input.pane ?? null,
           paneKey,
-          herdr ? randomUUID() : null,
+          pi ? randomUUID() : null,
           socket,
-          herdr ? join(state, id + ".jsonl") : null,
+          pi ? join(state, id + ".jsonl") : null,
           new Date().toISOString(),
         );
         insertOperation(id, "", 1, input.content);
@@ -340,6 +349,18 @@ export function openJobs(state: string) {
         JSON.stringify(binding),
         id,
       );
+    },
+    // The adapter proved there was no external call. Preserve the key and
+    // workspace reservation and allow the next attempt to recheck inventory.
+    deferBeforeDispatch(id: string, seq?: number) {
+      if (seq === undefined)
+        db.prepare(
+          "UPDATE jobs SET launch='new' WHERE id=? AND launch='attempted' AND binding IS NULL",
+        ).run(id);
+      else
+        db.prepare(
+          "UPDATE operations SET state='ready' WHERE job_id=? AND seq=? AND state='submitting' AND input IS NULL",
+        ).run(id, seq);
     },
     refuseLaunch(id: string, reason: string) {
       db.prepare(

@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { herdrRuntime } from "./herdr-runtime.ts";
 import { paseoRuntime } from "./paseo-runtime.ts";
+import { orcaRuntime, OrcaInventoryBlocked } from "./orca-runtime.ts";
 import {
   jobStatePath,
   maxPromptBytes,
@@ -9,11 +10,15 @@ import {
   Refused,
   workerSettings,
 } from "./runtime.ts";
-import type { Backend, Binding, HerdrProfile, RuntimeAdapter } from "./runtime.ts";
+import type { Backend, Binding, PiProfile, RuntimeAdapter } from "./runtime.ts";
 import { openJobs, readJobs } from "./store.ts";
 import type { Operation, SavedJob, Store } from "./store.ts";
 
-const adapters: Record<Backend, RuntimeAdapter> = { herdr: herdrRuntime, paseo: paseoRuntime };
+const adapters: Record<Backend, RuntimeAdapter> = {
+  herdr: herdrRuntime,
+  paseo: paseoRuntime,
+  orca: orcaRuntime,
+};
 const adapter = (job: SavedJob) => adapters[job.runtime.backend];
 
 function dispatchAllowed(job: SavedJob) {
@@ -68,6 +73,8 @@ async function refresh(store: Store, job: SavedJob) {
     // Verify readiness after reading the receipt, which can appear before Pi settles.
     const observed = await runtime.observe(job, binding);
     ready = observed.send;
+    if (!ready && observed.status === "unavailable" && receipt?.output && runtime.finishedAfterExit)
+      ready = await runtime.finishedAfterExit(job, binding);
     store.observation(
       job.id,
       binding,
@@ -97,6 +104,10 @@ async function submitClaimed(store: Store, job: SavedJob, binding: Binding, op: 
   try {
     await adapter(job).submit(job, binding, prompt(op));
   } catch (cause) {
+    if (cause instanceof OrcaInventoryBlocked) {
+      store.deferBeforeDispatch(job.id, op.seq);
+      throw cause;
+    }
     if (cause instanceof Refused) store.refuseOperation(job.id, op.seq, cause.message);
     else store.unknownOperation(job.id, op.seq);
     // A transport failure can follow a successful submission. Reconcile without replay.
@@ -115,7 +126,7 @@ export async function startJob(input: {
   content: string;
   backend?: Backend;
   pane?: string;
-  managed?: HerdrProfile;
+  managed?: PiProfile;
 }) {
   validate(input.key, input.content);
   const checkout = realpathSync(input.checkout);
@@ -138,6 +149,10 @@ export async function startJob(input: {
       try {
         await adapter(job).launch(job);
       } catch (cause) {
+        if (cause instanceof OrcaInventoryBlocked) {
+          store.deferBeforeDispatch(job.id);
+          throw cause;
+        }
         if (cause instanceof Refused) store.refuseLaunch(job.id, cause.message);
       }
     }
@@ -158,7 +173,7 @@ export async function startJob(input: {
 }
 
 function checkOwner(job: SavedJob, owner?: string) {
-  const recorded = job.runtime.backend === "herdr" ? job.runtime.delivery?.id : undefined;
+  const recorded = job.runtime.backend !== "paseo" ? job.runtime.delivery?.id : undefined;
   if (recorded !== owner)
     throw new Refused("This worker belongs to a delivery. Use bean delivery resume.");
 }
@@ -196,8 +211,8 @@ export async function resumeJob(id: string, owner?: string) {
     checkOwner(job, owner);
     dispatchAllowed(job);
     const prior = job.binding;
-    if (job.runtime.backend !== "herdr" || !prior)
-      throw new Refused("Resume applies to a previously bound Herdr Pi worker.");
+    if (job.runtime.backend === "paseo" || !prior)
+      throw new Refused("Resume applies to a previously bound local Pi worker.");
     const runtime = adapter(job);
     let next = await runtime.find(job);
     if (!next && prior.generation && store.pinResume(id, prior)) {
@@ -213,7 +228,10 @@ export async function resumeJob(id: string, owner?: string) {
       next = await runtime.find(job);
     }
     if (!next) return store.view(id);
-    if (next.session !== prior.session || next.target !== prior.target)
+    if (
+      next.session !== prior.session ||
+      (job.runtime.backend === "herdr" && next.target !== prior.target)
+    )
       throw new Refused("The recorded Pi session was replaced.");
     if (next.generation !== prior.generation) {
       const op = store.latest(id);

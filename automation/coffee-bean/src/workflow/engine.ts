@@ -14,7 +14,7 @@ export type WorkflowInput = {
   blueprint?: Blueprint | undefined;
   checkpoints: string[];
   requiredChecks: string[];
-  runtime: "paseo" | "herdr";
+  runtime: "paseo" | "herdr" | "orca";
   target: "local" | "pr";
   policy?: WorkflowPolicy | undefined;
 };
@@ -57,7 +57,7 @@ export function createWorkflow(input: WorkflowInput): Workflow {
     throw new Error("Supply distinct checkpoint IDs.");
   if (
     !ids(input.requiredChecks, /^\S(?:[\s\S]*\S)?$/) ||
-    (input.runtime === "herdr" && !input.requiredChecks.length)
+    (input.runtime !== "paseo" && !input.requiredChecks.length)
   )
     throw new Error("Invalid or missing required check IDs.");
   const blueprint = structuredClone(
@@ -141,7 +141,7 @@ function apply(flow: Workflow, outcome: Outcome, tree?: string, priorRejection?:
   // A local worker has already used an attempt even if its fix produced
   // a rejected tree. Stay in fix, including when reconstructing the journal.
   const ineffective =
-    flow.runtime === "herdr" &&
+    flow.runtime !== "paseo" &&
     stage.action === "fix" &&
     outcome === "fail" &&
     tree &&

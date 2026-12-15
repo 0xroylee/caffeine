@@ -1,3 +1,5 @@
+import { activeBlueprint, validateWorkerChanges } from "../upgrade/state.ts";
+import { defaultBlueprint } from "../workflow/blueprint.ts";
 import {selectAdaptive,validateRouting,type Workload,type Routing} from "../routes/adaptive.ts";
 import { mergeWorkflowPolicy, parseWorkflowPolicy, type WorkflowPolicy } from "../workflow/policy.ts";
 import { deliveryRuntime, selectRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
@@ -135,7 +137,7 @@ function git(repo: string, ...args: string[]) {
     Effect.mapError((error) => io(error.cause ?? error)),
   );
 }
-const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = git, local = false) =>
+const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = git, local = false, useUpgrade = true) =>
   Effect.gen(function* () {
     const schema = yield* Effect.try({
       try: () =>
@@ -150,8 +152,9 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
     ) {
       return yield* Effect.fail(invalid(new Error("Supply the full baseline commit SHA.")));
     }
+    const factoryTree = yield* runGit(repo, "ls-tree", "-r", "-t", "-z", base, "--", ".coffee-bean");
     const factorySettings = yield* readFactorySettings(
-      runGit(repo, "ls-tree", "-r", "-t", "-z", base, "--", ".coffee-bean"),
+      Effect.succeed(factoryTree),
       (id, path) => runGit(repo, "cat-file", "blob", id).pipe(Effect.mapError((error) => io(new Error(`${path}: ${(error as Error).message}`)))),
     ).pipe(Effect.mapError((error) => invalid(error)));
     const config: Settings = factorySettings ? { routes: factorySettings.routes, requiredChecks: factorySettings.requiredChecks } : {};
@@ -171,21 +174,21 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       catch: invalid,
     });
     const requested = task.runtime ?? factorySettings?.runtime;
-    if (requested === "herdr" && workflowPolicy?.delivery?.target === "pr")
-      return yield* Effect.fail(invalid(new Error("Herdr does not support a PR delivery target.")));
+    if ((requested === "herdr" || requested === "orca") && workflowPolicy?.delivery?.target === "pr")
+      return yield* Effect.fail(invalid(new Error("Herdr and Orca do not support a PR delivery target.")));
     if (!local && workflowPolicy?.delivery?.target === "local")
       return yield* Effect.fail(invalid(new Error("A local-only delivery target cannot use the publish path.")));
     const runtime = yield* Effect.try({
       try: () => local ? selectRuntime(requested ?? "paseo", "local") : deliveryRuntime(requested),
       catch: invalid,
     });
-    if (runtime === "herdr" && [config.routes, task.routes, task.models].some(layer => Object.keys(layer ?? {}).length))
-      return yield* Effect.fail(invalid(new Error("Local Herdr delivery uses the host Pi profile. Remove conflicting role overrides.")));
+    if (runtime !== "paseo" && [config.routes, task.routes, task.models].some(layer => Object.keys(layer ?? {}).length))
+      return yield* Effect.fail(invalid(new Error("Local Pi delivery uses the host Pi profile. Remove conflicting role overrides.")));
     const adaptive = yield* Effect.try({
       try:()=> selectAdaptive(task.routing===undefined?factorySettings?.routing:validateRouting(task.routing),task.workload,config,task),
       catch:invalid,
     });
-    if (adaptive && runtime==="herdr") return yield* Effect.fail(invalid(new Error("Adaptive role profiles require Paseo. Use fixed routing with the approved Herdr host profile.")));
+    if (adaptive && runtime!=="paseo") return yield* Effect.fail(invalid(new Error("Adaptive role profiles require Paseo. Use fixed routing with the approved Pi host profile.")));
     if(adaptive)config.routes={...config.routes,...adaptive.routes};
     const scopes = yield* Effect.try({
       try: () => mergeScopes(factorySettings?.reviewScopes, task.reviewScopes),
@@ -195,7 +198,9 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
     for (const [role, settings] of Object.entries(task.models ?? {}))
       models[role] = { ...models[role], ...settings };
     const requiredChecks = [...new Set([...(config.requiredChecks ?? []), ...task.requiredChecks])];
-    if (factorySettings?.blueprint) for (const stage of Object.values(factorySettings.blueprint.stages)) {
+    const blueprint = yield* Effect.try({ try: () => useUpgrade ? activeBlueprint(repo, factorySettings?.blueprint, requiredChecks) : factorySettings?.blueprint, catch: invalid });
+    if (blueprint) yield* Effect.try({ try: () => validateWorkerChanges(factoryTree, factorySettings?.blueprint ?? defaultBlueprint, blueprint, runtime), catch: invalid });
+    if (blueprint) for (const stage of Object.values(blueprint.stages)) {
       if (stage.action === "qa" && (!stage.check || !requiredChecks.includes(stage.check)))
         return yield* Effect.fail(invalid(new Error(`blueprint: QA check ${stage.check} is not in effective required checks.`)));
     }
@@ -205,12 +210,16 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       ...(factorySettings?.reviewScopes || task.reviewScopes ? { review_scopes: scopes } : {}),
       required_checks: requiredChecks,
       ...(adaptive?{adaptive}:{}),
-      ...(factorySettings?.blueprint ? { blueprint: factorySettings.blueprint } : {}),
+      ...(blueprint ? { blueprint } : {}),
       ...(workflowPolicy === undefined ? {} : { workflow_policy: workflowPolicy }),
       models,
     }, config };
 
   });
+
+export function resolveBaseLocalConfig(repo: string, base: string, task: Task) {
+  return runLegacy(resolveSettingsEffect(repo, base, task, git, true, false)).pin;
+}
 
 // Explicit local mode never grants permission to enter the managed PR route.
 export function resolveLocalConfig(repo: string, base: string, task: Task, runGit = git) {
@@ -281,7 +290,7 @@ export const resolveRouteSnapshotEffect = (repo: string, base: string, task: Tas
 export function resolveLocalDelivery(repo: string, base: string, task: Task) {
   const result = runLegacy(resolveSettingsEffect(repo, base, task, git, true));
   // A Herdr run owns its host profile. Never load Paseo host preferences for it.
-  const routes = result.pin.runtime === "herdr" ? undefined : runLegacy(routeSnapshot(base, task, result));
+  const routes = result.pin.runtime === "herdr" || result.pin.runtime === "orca" ? undefined : runLegacy(routeSnapshot(base, task, result));
   return { settings: result.pin, routes };
 }
 

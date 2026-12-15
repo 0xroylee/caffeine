@@ -41,8 +41,9 @@ let failFinal = true;
 let outcome: DeliveryResult = { state: "running", runId: "run-1" };
 const backend = {
   repo: "org/repo",
-  async advance(job: { root: string; expectedRunId?: string }) {
+  async advance(job: { root: string; expectedRunId?: string; blueprint: string }) {
     calls++;
+    assert.equal(job.blueprint, "delivery");
     if (job.root === "root8") assert.equal(job.expectedRunId, "run-8");
     if (["pending-block", "pre-notice"].includes(job.root)) {
       const runId = job.root + "-run";
@@ -120,7 +121,10 @@ for (const value of ["bad", Infinity, -1, 0]) {
   );
   assert.equal(queue.status("root"), null);
 }
-assert.equal(await queue.fromMessage("root", msg("valid")), true);
+assert.equal(await queue.fromMessage("root", msg("unverified"), async () => false), true);
+assert.equal(await queue.fromMessage("root", msg("unverified"), async () => true), true);
+assert.equal(queue.status("root"), null);
+assert.equal(await queue.fromMessage("root", msg("valid"), async () => true), true);
 assert.equal(await queue.fromMessage("root", msg("valid")), true);
 assert.equal(await queue.fromMessage("root", msg("duplicate")), true);
 await queue.reconcile();

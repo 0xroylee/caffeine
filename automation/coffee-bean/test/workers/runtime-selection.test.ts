@@ -58,6 +58,10 @@ backends:
     assert.equal(run("--for", "local", "--runtime", "orca").status, 3);
     assert.equal(run("--pin", pin).status, 3);
     assert.notEqual(spawnSync(bean, ["route", "ls", "--pin", pin]).status, 0);
+    writeFileSync(config, `schemaVersion: 1\nbackends:\n  orca: {enabled: true, dedicated: true, userDataPath: ${home}, statusExtension: ${home}/status.ts, provider: test, model: fixture, tools: [read, edit]}\n`);
+    assert.equal(JSON.parse(run("--for", "local", "--runtime", "orca").stdout).runtime, "orca");
+    assert.equal(JSON.parse(run("--for", "job", "--runtime", "orca").stdout).runtime, "orca");
+    assert.equal(run("--runtime", "orca").status, 3);
     writeFileSync(pin, "{}");
     assert.notEqual(run("--pin", pin).status, 0);
   } finally {

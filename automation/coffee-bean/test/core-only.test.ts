@@ -20,6 +20,7 @@ test("core commands build and run without plugin source, group assets or listene
     for (const path of [
       "src",
       "scripts/build.ts",
+      "workers/herdr-submit.ts",
       "scorers",
       "skills/intake-task/references/routes.default.json",
     ]) {
@@ -39,6 +40,7 @@ test("core commands build and run without plugin source, group assets or listene
     execFileSync(process.execPath, ["scripts/build.ts", "--core-only"], { cwd: dir });
     const manifest = readFileSync(join(dir, ".node-runtime"), "utf8");
     assert.doesNotMatch(manifest, /^lark\//m);
+    assert.ok(manifest.split("\n").includes("workers/herdr-submit.ts"));
     assert.equal(existsSync(join(dir, "lark")), false);
     for (const path of [
       "workers/job.mjs",

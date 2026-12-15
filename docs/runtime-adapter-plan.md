@@ -1,6 +1,6 @@
 # Herdr and Paseo worker backends
 
-**Design and acceptance plan.** The requester confirmed that Herdr and Paseo can each own jobs, with one backend per job. Claude Opus 5.5 High coordinated the design through Paseo at baseline `5d070cd`. Local dispatch, the Workers board and reviewed local diffs are available. Orca is a later adapter. [Intake](../automation/coffee-bean/skills/intake-task/SKILL.md) · [Workflow](../automation/coffee-bean/skills/deliver-task/SKILL.md)
+**Design and acceptance plan.** The requester confirmed that Herdr and Paseo can each own jobs, with one backend per job. Claude Opus 5.5 High coordinated the design through Paseo at baseline `5d070cd`. Local dispatch, the Workers board and reviewed local diffs are available. The later [Orca adapter](orca.md) has controlled-double evidence and has not been verified live. [Intake](../automation/coffee-bean/skills/intake-task/SKILL.md) · [Workflow](../automation/coffee-bean/skills/deliver-task/SKILL.md)
 
 ## Goal and success
 
@@ -20,7 +20,7 @@ Pi is the first fixture provider because both backends can run it and its native
 | --- | --- | --- |
 | Herdr | **0.9.0** with **Pi 1.7.0** (also **1.10.0** for `bean delivery`) and Herdr's bundled Pi integration in a dedicated local Herdr session | Start, continuation and prompt receipt recovery passed in the loopback sandbox. Local delivery exercises real Pi file tools and reviewer restart with a loopback model. Live model quality remains unmeasured. |
 | Paseo | **0.20.3** with the local daemon | Start, continuation and prompt receipt recovery passed with a Pi worker in the loopback sandbox. The planned Claude launch profile still needs its own adapter acceptance check. |
-| Orca | Future release | **1.4.302** was used for the recorded pane attribution benchmark. The duplicate session case reproduced in all three trials. |
+| Orca | Dedicated 1.4.310 profile and Pi 1.10.0 | **1.4.302** was used for the recorded pane attribution benchmark. The duplicate session case reproduced in all three trials. |
 
 The Coffee Bean Factory package requires Node.js 24 or later and Bun 1.4.4 or later. The design environment uses Node.js 24.7.0 and Bun 1.4.4. V1 acceptance covers the pinned backend versions above. Other versions, platforms, remote hosts and Herdr agent types need their own compatibility runs. [Package requirements](../automation/coffee-bean/package.json)
 
@@ -32,7 +32,7 @@ Use `bean runtime check` before starting work. It reads settings locally, withou
 | --- | --- | --- | --- |
 | Paseo | Default | Existing workflow | Default |
 | Herdr | Unavailable | Separate Pi sessions via `bean delivery` | Pi 1.7.0, opt in via `workers.yaml` |
-| Orca | Unavailable | Unavailable | Unavailable |
+| Orca | Unavailable | [Dedicated Pi sessions](orca.md) | Opt-in Pi only |
 
 ```sh
 bean runtime check --runtime paseo
@@ -232,9 +232,11 @@ Group Herdr start and continuation together. Group Paseo local jobs and Board in
 
 [Feature map](feature-map.md)
 
-## Orca later
+<a id="orca-later"></a>
 
-An Orca adapter must pass the same deletion and uniqueness checks. The recorded counterexample still applies. Its public lookup reported one match while two panes shared a session, so it would need an identity that a duplicate cannot satisfy.
+## Orca identity
+
+The [Orca adapter](orca.md) uses direct Pi identity and a dedicated checkout to enforce deletion and uniqueness checks. The recorded counterexample still applies. Its public lookup reported one match while two panes shared a session, so it would need an identity that a duplicate cannot satisfy.
 
 ## Evidence and scope
 

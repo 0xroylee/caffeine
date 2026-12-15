@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveLocalConfig } from "../../src/intake-task/repo-config.ts";
+import { resolveLocalConfig, resolveLocalDelivery } from "../../src/intake-task/repo-config.ts";
 import {
   advance,
   correct,
@@ -108,6 +108,118 @@ test("preflight requires both replies and independent native identities", async 
   });
   await advance(s, ready);
   await expect(advance(s, ready)).rejects.toThrow(/distinct/);
+});
+
+test("Orca preflight skips advisory startup across an interrupted required retry", async () => {
+  const { s } = setup();
+  s.profile = {
+    backend: "orca",
+    enabled: true,
+    dedicated: true,
+    userDataPath: s.run,
+    statusExtension: join(s.run, "status.ts"),
+    provider: "local",
+    model: "reply",
+    tools: ["read", "write"],
+    startTimeoutMs: 1000,
+  };
+  s.reviewerPanes = ["required", "advisory"];
+  s.panes = { implementer: "implementer", reviewer: "required" };
+  const calls: string[] = [];
+  let active = 0,
+    first = true;
+  const worker: typeof import("../../src/workers/delivery-worker.ts").turn = async (
+    plan,
+    role,
+    _owner,
+    key,
+  ) => {
+    if (plan.panes[role] === "advisory") throw new Error("advisory terminal must not start");
+    if (++active !== 1) throw new Error("overlapping Orca starts");
+    calls.push(key);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    active--;
+    if (key.endsWith(":reviewer:0") && first) {
+      first = false;
+      return;
+    }
+    return { actor: { job: key, session: plan.panes[role] }, reply: "READY " + key };
+  };
+  await advance(s, worker);
+  expect(s.reviewers).toBeUndefined();
+  expect(s.advisoryReviewer).toBeUndefined();
+  await advance(s, worker);
+  await advance(s, worker);
+  expect(s.phase).toBe("build");
+  expect(s.reviewers?.map((x) => x.session)).toEqual(["required"]);
+  expect(calls.filter((key) => key.endsWith(":reviewer:0"))).toHaveLength(2);
+  expect(calls.some((key) => key.endsWith(":reviewer:1"))).toBe(false);
+  await build(s);
+  await advance(s);
+  expect(s.plan!.skipped?.style).toBe(
+    "Orca reserves the dedicated profile for required reviewers.",
+  );
+  expect(s.plan!.assignments.every((a) => a.mode === "required")).toBe(true);
+});
+
+test("Orca local delivery pins its worker route without creating Paseo routes", () => {
+  const { s } = setup();
+  const result = resolveLocalDelivery(s.repo, s.baseline, {
+    runtime: "orca",
+    requiredChecks: ["greet"],
+  });
+  expect(result.settings.runtime).toBe("orca");
+  expect(result.routes).toBeUndefined();
+  expect(() =>
+    resolveLocalConfig(s.repo, s.baseline, {
+      runtime: "orca",
+      requiredChecks: ["greet"],
+      workflowPolicy: { delivery: { target: "pr" } },
+    }),
+  ).toThrow(/PR delivery/);
+});
+
+test("Orca retains both required reviewers while skipping a separate advisory slot", async () => {
+  const { s } = setup();
+  s.profile = {
+    backend: "orca",
+    enabled: true,
+    dedicated: true,
+    userDataPath: s.run,
+    statusExtension: join(s.run, "status.ts"),
+    provider: "local",
+    model: "reply",
+    tools: ["read", "write"],
+    startTimeoutMs: 1000,
+  };
+  s.reviewerPanes = ["required1", "required2", "advisory"];
+  s.panes = { implementer: "implementer", reviewer: "required1" };
+  const slots: string[] = [];
+  const ready: typeof import("../../src/workers/delivery-worker.ts").turn = async (
+    plan,
+    role,
+    _owner,
+    key,
+  ) => {
+    const slot = plan.panes[role];
+    slots.push(slot);
+    if (slot === "advisory") throw new Error("unexpected advisory terminal");
+    return { actor: { job: key, session: slot }, reply: "READY " + key };
+  };
+  await advance(s, ready);
+  await advance(s, ready);
+  await advance(s, ready);
+  expect(slots).toEqual(["required1", "required2", "implementer"]);
+  expect(s.reviewers?.map((r) => r.session)).toEqual(["required1", "required2"]);
+  await build(s);
+  await advance(s);
+  expect(s.plan!.assignments.map((a) => a.scopes.map((scope) => scope.id))).toEqual([
+    ["correctness"],
+    ["data"],
+  ]);
+  expect(s.plan!.skipped?.style).toBe(
+    "Orca reserves the dedicated profile for required reviewers.",
+  );
 });
 
 async function build(s: Delivery) {
@@ -377,6 +489,65 @@ test("advisory preflight and reports never delay required decisions", async () =
     );
     expect(fixture.result?.verdict).toBe("PASS");
   }
+});
+
+test("Orca resumes a saved plan without starting or awaiting its pending advisory reviewer", async () => {
+  const { s } = setup();
+  s.reviewerPanes = ["required", "advisory"];
+  s.reviewers = [
+    { job: "required", session: "one" },
+    { job: "advisory", session: "two" },
+  ];
+  s.advisoryReviewer = s.reviewers[1]!;
+  await build(s);
+  await advance(s);
+  expect(s.plan!.assignments.map((a) => a.mode)).toEqual(["required", "advisory"]);
+  const attempt = s.plan!.assignments[0]!.attempt;
+  s.profile = {
+    backend: "orca",
+    enabled: true,
+    dedicated: true,
+    userDataPath: s.run,
+    statusExtension: join(s.run, "status.ts"),
+    provider: "local",
+    model: "reply",
+    tools: ["read", "write"],
+    startTimeoutMs: 1000,
+  };
+  const seen: string[] = [];
+  let interrupted = true;
+  const worker: typeof import("../../src/workers/delivery-worker.ts").turn = async (
+    _plan,
+    _role,
+    owner,
+    key,
+    prompt,
+  ) => {
+    seen.push(owner!.job);
+    if (owner!.job === "advisory") return new Promise<never>(() => {});
+    expect(key).toBe(attempt);
+    if (interrupted) {
+      interrupted = false;
+      return;
+    }
+    return {
+      actor: owner!,
+      reply: prompt.slice(prompt.indexOf("Review-assignment:")).replace("<decision>", "PASS"),
+    };
+  };
+  const bounded = (work: Promise<unknown>) =>
+    Promise.race([
+      work,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("advisory blocked")), 1000)),
+    ]);
+  await bounded(advance(s, worker));
+  expect(s.result).toBeUndefined();
+  expect(s.plan!.skipped?.style).toBe(
+    "Orca reserves the dedicated profile for required reviewers.",
+  );
+  await bounded(advance(s, worker));
+  expect(seen).toEqual(["required", "required"]);
+  expect(s.result?.verdict).toBe("PASS");
 });
 
 test("QA failures consume attempt budget without consuming review rounds", async () => {

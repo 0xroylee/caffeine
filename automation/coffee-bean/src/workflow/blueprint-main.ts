@@ -1,64 +1,143 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { resolveBaseline, resolveLocalConfig } from "../intake-task/repo-config.ts";
+import { resolveBaseline, resolveConfig, resolveLocalConfig } from "../intake-task/repo-config.ts";
 import { defaultBlueprint } from "./blueprint.ts";
+import { advise } from "./advisory.ts";
+import { triggeredRun } from "./trigger.ts";
+import { presets, selectPreset, ticketTask } from "./presets.ts";
 
 try {
   const [command, ...args] = process.argv.slice(2);
-  if (command !== "preview")
-    throw new Error("Usage: bean blueprint preview --repo DIR [--base REV] [--task FILE] [--json]");
-  const { values: options, positionals } = parseArgs({
-    args,
-    options: {
-      repo: { type: "string" },
-      base: { type: "string" },
-      task: { type: "string" },
-      json: { type: "boolean" },
-    },
-    allowPositionals: true,
-  });
-  if (!options.repo || positionals.length)
-    throw new Error("Usage: bean blueprint preview --repo DIR [--base REV] [--task FILE] [--json]");
-  const { repo, base } = resolveBaseline(options.repo, options.base);
-  const task = options.task
-    ? JSON.parse(readFileSync(options.task, "utf8"))
-    : { requiredChecks: [] };
-  const pin = resolveLocalConfig(repo, base, task);
-  const blueprint = pin.blueprint ?? defaultBlueprint;
-  if (options.json)
-    process.stdout.write(
-      JSON.stringify(
-        {
-          ...blueprint,
-          ...(pin.adaptive ? { adaptive: pin.adaptive } : {}),
-          ...(pin.workflow_policy === undefined ? {} : { workflow_policy: pin.workflow_policy }),
-        },
-        null,
-        2,
-      ) + "\n",
+  if (command === "list") {
+    if (args.length > 1 || (args.length === 1 && args[0] !== "--json"))
+      throw new Error("Usage: bean blueprint list [--json]");
+    console.log(
+      args[0] === "--json"
+        ? JSON.stringify(presets, null, 2)
+        : presets.map((p) => [p.name, p.description, p.triggers.join(", ")].join(" · ")).join("\n"),
     );
-  else {
-    process.stdout.write(`Blueprint ${blueprint.digest} (start: ${blueprint.start})\n`);
-    if (pin.workflow_policy?.acceptance)
-      process.stdout.write("Acceptance " + JSON.stringify(pin.workflow_policy.acceptance) + "\n");
-    if (pin.workflow_policy?.recovery?.maxReviewRounds !== undefined)
-      process.stdout.write(
-        "Review round limit per checkpoint " + pin.workflow_policy.recovery.maxReviewRounds + "\n",
+  } else if (command === "run") {
+    const { values: v, positionals: n } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        repo: { type: "string" },
+        base: { type: "string" },
+        run: { type: "string" },
+        brief: { type: "string" },
+        trigger: { type: "string" },
+        schedule: { type: "string" },
+        "event-id": { type: "string" },
+        model: { type: "string" },
+        json: { type: "boolean" },
+      },
+    });
+    if (n.length !== 1 || !v.repo || !v.brief || !v.run)
+      throw new Error(
+        "Usage: bean blueprint run review|triage --repo DIR --brief FILE --run DIR [--base REV] [--schedule CRON | --trigger EVENT --event-id ID] [--json]",
       );
-    if (pin.adaptive)
-      process.stdout.write(
-        "Routing " + pin.adaptive.complexity + " · " + pin.adaptive.decisions.join(", ") + "\n",
+    const entry = triggeredRun(n[0]!, {
+      repo: v.repo,
+      run: v.run,
+      trigger: v.trigger,
+      schedule: v.schedule,
+      eventId: v["event-id"],
+    });
+    if (!entry) console.log(v.json ? '{"status":"not-due"}' : "Not due");
+    else {
+      const result = advise({
+        ...entry,
+        repo: v.repo,
+        base: v.base ?? "HEAD",
+        brief: v.brief,
+        model: v.model ?? "claude-haiku-5-5",
+      });
+      console.log(v.json ? JSON.stringify({ ...result, run: entry.run }) : result.report);
+    }
+  } else {
+    if (command !== "preview")
+      throw new Error(
+        "Usage: bean blueprint list | preview [delivery|review|triage] --repo DIR [--trigger EVENT] [--base REV] [--task FILE] [--json]",
       );
-    for (const [id, stage] of Object.entries(blueprint.stages))
-      process.stdout.write(
-        `${id} [${stage.action}] ${stage.label} · ${stage.worker}${stage.check ? ` · ${stage.check}` : ""} → ${Object.entries(
-          stage.next,
-        )
-          .map(([outcome, target]) => `${outcome}: ${target}`)
-          .join(", ")}\n`,
+    const { values: options, positionals } = parseArgs({
+      args,
+      options: {
+        repo: { type: "string" },
+        base: { type: "string" },
+        task: { type: "string" },
+        json: { type: "boolean" },
+        trigger: { type: "string" },
+      },
+      allowPositionals: true,
+    });
+    if (!options.repo || positionals.length > 1)
+      throw new Error(
+        "Usage: bean blueprint preview [delivery|review|triage] --repo DIR [--trigger EVENT] [--base REV] [--task FILE] [--json]",
       );
+    const selection = selectPreset(positionals[0] ?? "delivery", options.trigger ?? "manual");
+    const { repo, base } = resolveBaseline(options.repo, options.base);
+    if (selection.name !== "delivery") {
+      if (options.task) throw new Error("Only delivery accepts task settings.");
+      const preset = presets.find((p) => p.name === selection.name)!;
+      console.log(
+        options.json
+          ? JSON.stringify({ selection, base, description: preset.description })
+          : [selection.name, selection.trigger, preset.description, base].join(" · "),
+      );
+    } else {
+      const task = options.task
+        ? JSON.parse(readFileSync(options.task, "utf8"))
+        : { requiredChecks: [] };
+      const pin =
+        selection.trigger === "ticket.ready"
+          ? resolveConfig(repo, base, ticketTask(task))
+          : resolveLocalConfig(repo, base, task);
+      const blueprint = pin.blueprint ?? defaultBlueprint;
+      if (options.json)
+        process.stdout.write(
+          JSON.stringify(
+            {
+              ...blueprint,
+              ...(positionals.length || options.trigger ? { selection } : {}),
+              ...(pin.adaptive ? { adaptive: pin.adaptive } : {}),
+              ...(pin.workflow_policy === undefined
+                ? {}
+                : { workflow_policy: pin.workflow_policy }),
+            },
+            null,
+            2,
+          ) + "\n",
+        );
+      else {
+        process.stdout.write(
+          `Blueprint ${selection.name} (${selection.trigger}) ${blueprint.digest} (start: ${blueprint.start})\n`,
+        );
+        if (pin.workflow_policy?.acceptance)
+          process.stdout.write(
+            "Acceptance " + JSON.stringify(pin.workflow_policy.acceptance) + "\n",
+          );
+        if (pin.workflow_policy?.recovery?.maxReviewRounds !== undefined)
+          process.stdout.write(
+            "Review round limit per checkpoint " +
+              pin.workflow_policy.recovery.maxReviewRounds +
+              "\n",
+          );
+        if (pin.adaptive)
+          process.stdout.write(
+            "Routing " + pin.adaptive.complexity + " · " + pin.adaptive.decisions.join(", ") + "\n",
+          );
+        for (const [id, stage] of Object.entries(blueprint.stages))
+          process.stdout.write(
+            `${id} [${stage.action}] ${stage.label} · ${stage.worker}${stage.check ? ` · ${stage.check}` : ""} → ${Object.entries(
+              stage.next,
+            )
+              .map(([outcome, target]) => `${outcome}: ${target}`)
+              .join(", ")}\n`,
+          );
+      }
+    }
   }
 } catch (error) {
   console.error((error as Error).message);
-  process.exitCode = 1;
+  process.exitCode = process.argv[2] === "run" ? 3 : 1;
 }

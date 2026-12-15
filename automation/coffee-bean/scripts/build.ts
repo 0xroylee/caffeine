@@ -9,6 +9,7 @@ const entries = [
   ["src/cli/checkpoint-main.ts", "workflow/checkpoint.mjs"],
   ["src/lark/views.ts", "lark/views.mjs"],
   ["src/lark/cli-main.ts", "lark/cli.mjs"],
+  ["src/lark/slack-main.ts", "lark/slack.mjs"],
   ["src/lark/board-main.ts", "lark/board.mjs"],
   ["src/lark/checkpoint-main.ts", "lark/checkpoint.mjs"],
   ["src/workflow/blueprint-main.ts", "workflow/blueprint.mjs"],
@@ -31,9 +32,12 @@ if (!check) rmSync(manifest, { force: true });
 const stale: string[] = [];
 const coreOnly = process.argv.includes("--core-only");
 const outputs = entries.filter(([, name]) => !coreOnly || !name.startsWith("lark/"));
+// Pi loads this extension from the installed worker directory at runtime.
+const assets = ["workers/herdr-submit.ts"];
+for (const asset of assets) if (!existsSync(resolve(root, asset))) throw new Error(`Missing worker asset: ${asset}`);
 for (const [source, destination] of outputs) {
   if (!existsSync(resolve(root, source))) throw new Error(`Missing build source: ${source}`);
-  const result = await Bun.build({ entrypoints: [resolve(root, source)], target: "node", format: "esm", minify: false, splitting: false, sourcemap: "none", external: ["chat", "@chat-adapter/state-memory", "@larksuite/channel", "@larksuite/vercel-chat-adapter", "@vercel/board", "@vercel/board/*", ...builtinModules, ...builtinModules.map(name => `node:${name}`)] });
+  const result = await Bun.build({ entrypoints: [resolve(root, source)], target: "node", format: "esm", minify: false, splitting: false, sourcemap: "none", external: ["chat", "@chat-adapter/slack", "@chat-adapter/state-memory", "@larksuite/channel", "@larksuite/vercel-chat-adapter", "@vercel/board", "@vercel/board/*", ...builtinModules, ...builtinModules.map(name => `node:${name}`)] });
   if (!result.success || !result.outputs[0]) throw new Error(`Build failed: ${source}: ${result.logs.join("\n")}`);
   let contents = await result.outputs[0].text();
   const old = existsSync(resolve(root, destination)) ? readFileSync(resolve(root, destination), "utf8") : "";
@@ -62,6 +66,6 @@ if (!check) {
   }
   writeFileSync(
     manifest,
-    [revision, ...outputs.map(([, destination]) => destination)].join("\n") + "\n",
+    [revision, ...outputs.map(([, destination]) => destination), ...assets].join("\n") + "\n",
   );
 }

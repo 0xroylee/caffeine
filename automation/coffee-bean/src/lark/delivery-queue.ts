@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Data, Effect, Fiber } from "effect";
 import type { Send } from "./github.ts";
+import { selectDelivery } from "../workflow/presets.ts";
 
 type Job = {
   root: string;
@@ -12,6 +13,7 @@ type Job = {
   pr_url: string | null;
   reason: string | null;
   notified: number;
+  verify_start: number;
   attempts: number;
   next_at: number;
   start_notice: string | null;
@@ -38,6 +40,7 @@ export type DeliveryBackend = {
     issueUrl: string;
     request: string;
     accepted: string;
+    blueprint: "delivery";
     expectedRunId?: string;
   }) => DeliveryResult | Promise<DeliveryResult>;
 };
@@ -49,6 +52,7 @@ type QueueInput = {
   receipt: (root: string, event: string) => string | null;
   stateDir?: string | undefined;
   backend: DeliveryBackend;
+  verifyStart?: (root: string) => Promise<void>;
 };
 type Incoming = {
   id: string;
@@ -85,6 +89,7 @@ export function createDeliveryQueue({
   receipt,
   stateDir,
   backend,
+  verifyStart,
 }: QueueInput) {
   if (!stateDir) return null;
   if (!isAbsolute(stateDir)) {
@@ -109,6 +114,16 @@ export function createDeliveryQueue({
     db.exec("ALTER TABLE implementation_jobs ADD COLUMN notified INTEGER NOT NULL DEFAULT 0");
   }
   const columns = db.prepare("PRAGMA table_info(implementation_jobs)").all();
+  // Listener settings can change while a job is queued. Retain the original guard on disk.
+  if (!columns.some((c) => c.name === "verify_start")) {
+    db.exec("ALTER TABLE implementation_jobs ADD COLUMN verify_start INTEGER NOT NULL DEFAULT 0");
+  }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plugin_threads'").get()) {
+    db.exec(
+      "UPDATE implementation_jobs SET verify_start=1 WHERE verify_start=0 AND root IN " +
+        "(SELECT root FROM plugin_threads)",
+    );
+  }
   if (!columns.some((c) => c.name === "start_notice")) {
     db.exec("ALTER TABLE implementation_jobs ADD COLUMN start_notice TEXT");
   }
@@ -200,11 +215,11 @@ export function createDeliveryQueue({
   function enqueue(root: string) {
     const task = eligible(root);
     db.prepare(
-      `INSERT OR IGNORE INTO implementation_jobs(root,issue_url,request,accepted)
-       SELECT ?,?,?,? WHERE NOT EXISTS (
+      `INSERT OR IGNORE INTO implementation_jobs(root,issue_url,request,accepted,verify_start)
+       SELECT ?,?,?,?,? WHERE NOT EXISTS (
          SELECT 1 FROM implementation_jobs WHERE issue_url=? COLLATE NOCASE
        )`,
-    ).run(root, task.url, task.request, task.accepted, task.url);
+    ).run(root, task.url, task.request, task.accepted, Number(!!verifyStart), task.url);
     return forIssue(task.url!);
   }
   function resume(root: string) {
@@ -341,7 +356,7 @@ export function createDeliveryQueue({
       );
     });
   }
-  function advanceProgram(root: string, verified = false): Effect.Effect<void> {
+  function advanceProgram(root: string, verified = false, freshStart = false): Effect.Effect<void> {
     const core = Effect.gen(function* () {
       let job = row(root);
       if (!job || closed) return;
@@ -372,12 +387,18 @@ export function createDeliveryQueue({
       if (job.state === "running" && job.run_id && !job.start_notice) {
         yield* startNotice(root);
       }
+      // A queued row can outlive the approval that created it. A pinned run only needs recovery.
+      if (job.verify_start && !job.run_id && job.state !== "review-ready") {
+        if (!verifyStart) throw new Error("Restore the plugin listener to verify this queued start.");
+        if (!freshStart) yield* operation(() => verifyStart(root));
+      }
       const result = yield* operation(() =>
         backend.advance({
           root,
           issueUrl: job.issue_url,
           request: job.request,
           accepted: job.accepted,
+          blueprint: selectDelivery("delivery", "ticket.ready"),
           ...(job.run_id ? { expectedRunId: job.run_id } : {}),
         }),
       );
@@ -442,7 +463,7 @@ export function createDeliveryQueue({
       ),
     );
   }
-  function reconcile() {
+  function reconcile(freshRoot?: string) {
     return execute(
       Effect.gen(function* () {
         if (closed) return;
@@ -457,7 +478,7 @@ export function createDeliveryQueue({
           let fiber = active.get(root);
           if (!fiber) {
             fiber = yield* Effect.forkDetach(
-              advanceProgram(root).pipe(
+              advanceProgram(root, false, root === freshRoot).pipe(
                 Effect.ensuring(
                   Effect.sync(() => {
                     active.delete(root);

@@ -32,7 +32,19 @@ const Herdr = Schema.Struct({
   tools: Schema.Array(Schema.Literals(["read", "grep", "find", "ls", "bash", "edit", "write"])),
   startTimeoutMs: Schema.Number,
 });
-export const decodeRuntime = Schema.decodeUnknownSync(Schema.Union([Paseo, Herdr]));
+const Orca = Schema.Struct({
+  backend: Schema.Literal("orca"),
+  enabled: Schema.Boolean,
+  dedicated: Schema.Boolean,
+  userDataPath: Schema.String,
+  statusExtension: Schema.String,
+  delivery: Schema.optionalKey(Schema.Struct({ id: Schema.String, run: Schema.String, role: Schema.Literals(["implementer", "reviewer"]) })),
+  provider: Schema.String,
+  model: Schema.String,
+  tools: Schema.Array(Schema.Literals(["read", "grep", "find", "ls", "bash", "edit", "write"])),
+  startTimeoutMs: Schema.Number,
+});
+export const decodeRuntime = Schema.decodeUnknownSync(Schema.Union([Paseo, Herdr, Orca]));
 export type Runtime = ReturnType<typeof decodeRuntime>;
 export type Backend = Runtime["backend"];
 export type JobIdentity = {
@@ -46,6 +58,7 @@ export type Binding = {
   session: string | null;
   generation: string | null;
   endpoint: string | null;
+  processId?: number;
 };
 export type Observation = {
   status: string;
@@ -61,6 +74,7 @@ export type RuntimeAdapter = {
   observe(job: SavedJob, binding: Binding): Promise<Observation>;
   submit(job: SavedJob, binding: Binding, prompt: string): Promise<void>;
   receipt(job: SavedJob, binding: Binding, prompt: string): Promise<Receipt | null>;
+  finishedAfterExit?(job: SavedJob, binding: Binding): Promise<boolean>;
 };
 
 export class Refused extends Error {}
@@ -98,6 +112,7 @@ export function workerSettings() {
   const backends = obj(raw.backends ?? {});
   const paseoRaw = obj(backends.paseo ?? {});
   const herdrRaw = obj(backends.herdr ?? {});
+  const orcaRaw = obj(backends.orca ?? {});
   if (paseoRaw.mode !== undefined && paseoRaw.mode !== "auto")
     throw new Error("Paseo Claude jobs use auto mode.");
   if (herdrRaw.delivery !== undefined)
@@ -122,6 +137,12 @@ export function workerSettings() {
     backend: "herdr",
     configRoot: herdrConfigRoot(),
   });
+  if (orcaRaw.delivery !== undefined) throw new Error("Delivery identities are assigned by bean delivery.");
+  const orca = Schema.decodeUnknownSync(Orca)({ enabled: false, dedicated: false, userDataPath: "", statusExtension: "", provider: "", model: "", tools: [], startTimeoutMs: 30_000, ...orcaRaw, backend: "orca" });
+  if (orca.enabled && (!orca.dedicated || !isAbsolute(orca.userDataPath) || !isAbsolute(orca.statusExtension) || !orca.provider || !orca.model))
+    throw new Error("Orca requires dedicated: true, absolute userDataPath and statusExtension paths, and a Pi provider and model.");
+  if (!Number.isSafeInteger(orca.startTimeoutMs) || orca.startTimeoutMs < 1000 || orca.startTimeoutMs > 60_000)
+    throw new Error("Specify an Orca timeout between 1000 and 60000 ms.");
   if (
     !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(herdr.session) ||
     !Number.isSafeInteger(herdr.startTimeoutMs) ||
@@ -133,18 +154,19 @@ export function workerSettings() {
     throw new Error("Set the Herdr Pi provider and model in workers.yaml.");
   if (paseo.host && !/^(?:127\.0\.0\.1|localhost):[0-9]+$/.test(paseo.host))
     throw new Error("Paseo jobs require the local daemon or an explicit loopback endpoint.");
-  return { selected, paseo, herdr } as const;
+  return { selected, paseo, herdr, orca } as const;
 }
 
 export type HerdrProfile = Extract<Runtime, { backend: "herdr" }>;
-export function localProfile() {
-  const { herdr } = workerSettings();
-  if (!herdr.enabled) throw new Refused("herdr is disabled in workers.yaml.");
-  if (!herdr.tools.includes("read") || !herdr.tools.some((t) => t === "edit" || t === "write"))
+export type PiProfile = Extract<Runtime, { backend: "herdr" | "orca" }>;
+export function localProfile(backend: "herdr" | "orca" = "herdr") {
+  const profile = workerSettings()[backend];
+  if (!profile.enabled) throw new Refused(backend + " is disabled in workers.yaml.");
+  if (!profile.tools.includes("read") || !profile.tools.some((t) => t === "edit" || t === "write"))
     throw new Refused(
-      "Local delivery requires read and edit or write in the Herdr Pi tool allowlist.",
+      "Local delivery requires read and edit or write in the Pi tool allowlist.",
     );
-  return herdr;
+  return profile;
 }
 
 export function command(name: string, args: string[], cwd: string, timeout = 12_000) {

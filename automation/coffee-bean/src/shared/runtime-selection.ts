@@ -2,7 +2,7 @@
 const capabilities = {
   paseo: { delivery: true, local: true, job: true },
   herdr: { delivery: false, local: true, job: true },
-  orca: { delivery: false, local: false, job: false },
+  orca: { delivery: false, local: true, job: true },
 } as const;
 
 export type RuntimeName = keyof typeof capabilities;
@@ -15,14 +15,14 @@ export function runtimeName(value: unknown): RuntimeName {
 }
 
 export function selectRuntime(value: unknown, purpose: "delivery"): "paseo";
-export function selectRuntime(value: unknown, purpose: "local" | "job"): "paseo" | "herdr";
+export function selectRuntime(value: unknown, purpose: "local" | "job"): "paseo" | "herdr" | "orca";
 export function selectRuntime(value: unknown, purpose: "delivery" | "local" | "job") {
   const name = runtimeName(value);
   if (!capabilities[name][purpose])
     throw new IncompatibleRuntime(
       name === "herdr"
         ? "Herdr supports local Pi jobs and local delivery. PR delivery requires Paseo."
-        : "Orca has no Coffee Bean adapter. Use Paseo for PR delivery. Local work supports Paseo and Herdr.",
+        : "Orca supports local Pi work. PR delivery requires Paseo.",
     );
   return name;
 }

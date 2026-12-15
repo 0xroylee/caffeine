@@ -17,7 +17,7 @@ export type Tracker = {
   findComment?: (issueUrl: string, marker: string) => string | null | Promise<string | null>;
   comment?: (issueUrl: string, body: string) => string | Promise<string>;
 };
-export type IssueSnapshot = { title: string; body: string; open: boolean };
+export type IssueSnapshot = { title: string; body: string; open: boolean; labels?: string[] };
 
 export function issueReference(repo: string, value: string) {
   const short = /^#([1-9]\d*)$/.exec(value);
@@ -165,7 +165,8 @@ export function githubTracker(
             !["open", "closed"].includes(issue.state)
           )
             throw new Error("Invalid GitHub issue response.");
-          return { title: issue.title, body: issue.body ?? "", open: issue.state === "open" };
+          if (issue.labels !== undefined && (!Array.isArray(issue.labels) || issue.labels.some((x: unknown) => !x || typeof x !== "object" || typeof (x as { name?: unknown }).name !== "string"))) throw new Error("Invalid GitHub issue labels.");
+          return { title: issue.title, body: issue.body ?? "", open: issue.state === "open", ...(issue.labels === undefined ? {} : { labels: issue.labels.map((x: { name: string }) => x.name) }) };
         }),
       );
     },

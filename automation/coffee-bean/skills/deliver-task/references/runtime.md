@@ -6,7 +6,7 @@ A runtime owns the worker session. Coffee Bean owns the delivery rules. Check th
 | --- | --- | --- | --- |
 | Paseo | Coordinator dispatches workers | Supported, default | Supported |
 | Herdr | Dedicated Pi panes | Unsupported | Pi only, opt in on the host |
-| Orca | Unsupported | Unsupported | Unsupported |
+| Orca | Dedicated Pi slots | Unsupported | Pi only, opt in on the host |
 
 ## New delivery
 
@@ -26,7 +26,7 @@ Keep the current coordinator. From the clean project root, check the same task f
 bean runtime check --for local --repo . --task "$task_settings"
 ```
 
-For Herdr add the [host checks and pane assignments](#local-herdr-delivery) at start. For Paseo run the following commands.
+For Herdr or Orca add the [host checks and pane assignments](#local-herdr-delivery) at start. For Paseo run the following commands.
 
 ```sh
 bean delivery start --repo . --run "$run" --brief "$brief" --task "$task_settings" --json
@@ -34,7 +34,7 @@ required_checks="$run/required-checks.json"
 routes_pin="$run/routes.json"
 ```
 
-On both runtimes use `bean delivery status --run "$run" --json` to inspect the checkpoint, stage, goal, checks and remaining budget. Use `bean delivery resume --run "$run" --json` to continue the original run. Exit 2 means a pending assignment or incomplete evidence. Exit 1 calls for correction. Exit 3 means a refusal or operational error.
+On every runtime use `bean delivery status --run "$run" --json` to inspect the checkpoint, stage, goal, checks and remaining budget. Use `bean delivery resume --run "$run" --json` to continue the original run. Exit 2 means a pending assignment or incomplete evidence. Exit 1 calls for correction. Exit 3 means a refusal or operational error.
 
 Paseo start and resume return the coordinator assignment. They launch no workers. Use the saved routes and [Paseo workflow](#paseo-workflow) below, skipping `init` because start already ran it. On build and fix supply the actual `workerRunId`. Leave `tree` out to freeze the unstaged checkout automatically. Run the required checks and submit their receipts on that tree. For fixes follow `current.nextAction` and submit the fix decision with `advance`. At deliver, verify the final integrated result and advance with its reviewed tree. A local pass leaves a diff. Never publish from local evidence.
 
@@ -65,6 +65,8 @@ When `nextAction` is `return-to-fix`, an older run already submitted a previousl
 Follow `nextAction` from `current`. For `same-worker`, return the reproducer to the implementer. For `configured-fixer`, verify the distinct fix role specified by the blueprint. For `replan`, record `correction` with `failedTree`, `cause` and `plan` on the fix. Keep the same implementer. For `replan-and-escalate`, supply the same fields and a fresh implementer. To select a fallback from the original pin, use the [escalation command](../../intake-task/references/routes.md#recover-an-ineffective-correction). For `adjudicate`, follow the [disputed review procedure](review.md#resolve-a-disputed-review). For `stop`, preserve evidence and continue independent work within the original budget.
 
 ## Local Herdr delivery
+
+Orca uses the same commands with `runtime: orca` and unique slot names instead of Herdr pane IDs. Require an enabled dedicated Orca profile with a matching Pi status extension. Keep PR delivery on Paseo.
 
 Use this route for local changes with one or more independently testable checkpoints. Keep the confirmed brief, scope, check IDs, budget and run directory. The current coordinator owns progression. Use the approved provider and model in the host's `workers.yaml`. Verify Herdr 0.9.0 with Pi 1.7.0 or 1.10.0, its Pi integration, one implementer pane and one to three dedicated reviewer panes at the same clean checkout, and an allowlist containing `read` plus `edit` or `write`. Role route overrides are incompatible. Keep the normal planning, permissions, [review rules](review.md) and budget limits.
 

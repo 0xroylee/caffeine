@@ -172,7 +172,8 @@ function save(s: Delivery, name: string, data: unknown) {
   writeFileSync(join(folder(s), name), JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
 }
 
-export function scopes(settings: Settings, reviewerCount = 1) {
+const orcaAdvisorySkip = "Orca reserves the dedicated profile for required reviewers.";
+export function scopes(settings: Settings, reviewerCount = 1, backend?: "herdr" | "orca") {
   const required = new Map([
     ["correctness", "Verify behavior, regressions and every acceptance requirement."],
   ]);
@@ -187,12 +188,18 @@ export function scopes(settings: Settings, reviewerCount = 1) {
     if (scope.mode === "advisory") advisory.set(scope.id, scope.focus ?? scope.id);
     else required.set(scope.id, scope.focus ?? scope.id);
   }
-  if (reviewerCount === 1 || settings.workflow_policy?.review?.parallel === false) {
+  if (
+    backend === "orca" ||
+    reviewerCount === 1 ||
+    settings.workflow_policy?.review?.parallel === false
+  ) {
     for (const id of advisory.keys())
       skipped[id] =
-        settings.workflow_policy?.review?.parallel === false
-          ? "Sequential required reviews take priority over optional work."
-          : "No separate advisory reviewer is available.";
+        backend === "orca"
+          ? orcaAdvisorySkip
+          : settings.workflow_policy?.review?.parallel === false
+            ? "Sequential required reviews take priority over optional work."
+            : "No separate advisory reviewer is available.";
     advisory.clear();
   }
   return {
@@ -553,21 +560,25 @@ export async function advance(
   mkdirSync(folder(s), { recursive: true, mode: 0o700 });
   if (s.phase === "preflight") {
     const panes = s.reviewerPanes ?? [s.panes.reviewer];
-    const reviewers = s.reviewers ?? (s.reviewer ? [s.reviewer] : []);
-    const selected = scopes(s.settings, panes.length);
-    const requiredCount = Math.min(
-      panes.length - (selected.advisory.length ? 1 : 0),
-      selected.scopes.length,
+    const reviewers = (s.reviewers ?? (s.reviewer ? [s.reviewer] : [])).filter(
+      (actor) =>
+        s.profile.backend !== "orca" ||
+        !s.advisoryReviewer ||
+        (actor.job !== s.advisoryReviewer.job && actor.session !== s.advisoryReviewer.session),
     );
+    const reserved = scopes(s.settings, panes.length).advisory.length ? 1 : 0;
+    const selected = scopes(s.settings, panes.length, s.profile.backend);
+    const requiredCount = Math.min(panes.length - reserved, selected.scopes.length);
     const index = reviewers.length;
     const role = index < requiredCount ? "reviewer" : "implementer";
     const key = s.id + ":" + role + (role === "reviewer" && panes.length > 1 ? ":" + index : "");
     const plan = role === "reviewer" ? { ...s, panes: { ...s.panes, reviewer: panes[index]! } } : s;
     let optional: Awaited<ReturnType<typeof turn>>;
-    if (selected.advisory.length && !s.advisoryReviewer) {
+    const startOptional = () => {
+      if (!selected.advisory.length || s.advisoryReviewer) return Promise.resolve();
       const optionalKey = s.id + ":reviewer:" + requiredCount;
       const optionalPlan = { ...s, panes: { ...s.panes, reviewer: panes[requiredCount]! } };
-      void worker(
+      return worker(
         optionalPlan,
         "reviewer",
         undefined,
@@ -578,7 +589,10 @@ export async function advance(
           if (value?.reply.trim() === "READY " + optionalKey) optional = value;
         })
         .catch(() => {});
-    }
+    };
+    // Orca inventories the entire checkout at launch. Do not let an advisory
+    // launch change that inventory while the required worker is starting.
+    if (s.profile.backend !== "orca") void startOptional();
     const ready = await worker(
       plan,
       role,
@@ -611,7 +625,7 @@ export async function advance(
       return;
     }
     s.implementer = ready.actor;
-    if (s.advisoryReviewer) reviewers.push(s.advisoryReviewer);
+    if (s.profile.backend !== "orca" && s.advisoryReviewer) reviewers.push(s.advisoryReviewer);
     s.reviewers = reviewers;
     s.phase = "build";
     return;
@@ -732,8 +746,17 @@ export async function advance(
       s.workflow = step(s.workflow, "pass", tree);
       return;
     }
-    const reviewers = s.reviewers ?? [s.reviewer!];
-    const selected = scopes(s.settings, s.advisoryReviewer ? reviewers.length : 1);
+    const reviewers = (s.reviewers ?? [s.reviewer!]).filter(
+      (actor) =>
+        s.profile.backend !== "orca" ||
+        !s.advisoryReviewer ||
+        (actor.job !== s.advisoryReviewer.job && actor.session !== s.advisoryReviewer.session),
+    );
+    const selected = scopes(
+      s.settings,
+      s.advisoryReviewer ? reviewers.length : 1,
+      s.profile.backend,
+    );
     const assignments: ReviewPlan["assignments"] = [];
     const requiredSlots = Math.min(
       reviewers.length - (selected.advisory.length ? 1 : 0),
@@ -773,11 +796,33 @@ export async function advance(
   }
   if (s.phase === "review") {
     assertFrozen(s, tree);
-    const plan = s.plan!;
+    let plan = s.plan!;
     diffFile(s, tree, folder(s), true);
     const reviewers = s.reviewers ?? [s.reviewer!];
     const panes = s.reviewerPanes ?? [s.panes.reviewer];
     const reports = s.reports ?? {};
+    if (s.profile.backend === "orca") {
+      const skipped = plan.assignments.filter(
+        (a) => a.mode === "advisory" && !Object.hasOwn(reports, a.attempt),
+      );
+      if (skipped.length) {
+        const updated = {
+          ...plan,
+          assignments: plan.assignments.filter((a) => !skipped.includes(a)),
+          skipped: {
+            ...plan.skipped,
+            ...Object.fromEntries(
+              skipped.flatMap((a) => a.scopes.map((scope) => [scope.id, orcaAdvisorySkip])),
+            ),
+          },
+        };
+        if (!validPlan(updated, reviewSettings(s)))
+          throw new Refused("Invalid local review assignment.");
+        s.plan = updated;
+        plan = updated;
+        save(s, "review-plan.json", updated);
+      }
+    }
     const outstanding = plan.assignments.filter((a) => !Object.hasOwn(reports, a.attempt));
     const started = (a: ReviewPlan["assignments"][number]) => submitted(a.reviewerRunId, a.attempt);
     if (!repeated && !s.correctionContext) {
@@ -815,14 +860,21 @@ export async function advance(
       };
     };
     const advisoryResults: Awaited<ReturnType<typeof dispatch>>[] = [];
-    for (const a of pending.filter((a) => a.mode === "advisory"))
-      void dispatch(a)
-        .then((result) => {
-          advisoryResults.push(result);
-        })
-        .catch(() => {});
     const required = pending.filter((a) => a.mode === "required");
-    const results = await Promise.all((serial ? required.slice(0, 1) : required).map(dispatch));
+    const selectedRequired = serial ? required.slice(0, 1) : required;
+    let results: Awaited<ReturnType<typeof dispatch>>[];
+    if (s.profile.backend === "orca") {
+      results = [];
+      for (const a of selectedRequired) results.push(await dispatch(a));
+    } else {
+      for (const a of pending.filter((a) => a.mode === "advisory"))
+        void dispatch(a)
+          .then((result) => {
+            advisoryResults.push(result);
+          })
+          .catch(() => {});
+      results = await Promise.all(selectedRequired.map(dispatch));
+    }
     assertFrozen(s, tree);
     diffFile(s, tree, folder(s), true);
     for (const { assignment, reviewed } of [...results, ...advisoryResults])

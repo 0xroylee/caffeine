@@ -8,8 +8,118 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../../../..");
-const bean = join(root, "scripts/bean");
+const bean = process.env.BEAN_TEST_INSTALLED_CLI ?? join(root, "scripts/bean");
 const intake = join(root, "skills/intake-task/scripts");
+
+test("ticket-ready preview uses managed validation and confirmed acceptance", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "bean-preview-trigger-"));
+  try {
+    const repo = join(scratch, "project"),
+      factory = join(repo, ".coffee-bean");
+    for (const role of ["coordinator-long", "build", "plan", "review"]) {
+      const path = join(factory, "workers", role);
+      mkdirSync(path, { recursive: true });
+      writeFileSync(
+        join(path, "worker.md"),
+        `---\n${role === "coordinator-long" ? "workerRole: foreman\n" : ""}---\n`,
+      );
+    }
+    const config = join(factory, "factory.yaml");
+    const fixture = readFileSync(join(import.meta.dirname, "../workers/qa-factory.yaml"), "utf8");
+    const git = (...args: string[]) =>
+      execFileSync(
+        "git",
+        [
+          "-C",
+          repo,
+          "-c",
+          "user.name=Bean",
+          "-c",
+          "user.email=bean@example.invalid",
+          "-c",
+          "commit.gpgsign=false",
+          "-c",
+          "core.hooksPath=/dev/null",
+          ...args,
+        ],
+        { encoding: "utf8" },
+      );
+    const commit = (content: string) => {
+      writeFileSync(config, content);
+      git("add", ".coffee-bean");
+      git("commit", "-qm", "preview fixture");
+    };
+    git("init", "--quiet", "--template=");
+    const task = join(scratch, "task.json");
+    writeFileSync(task, JSON.stringify({ runtime: "paseo", requiredChecks: [] }));
+    const preview = (trigger: string, withTask: boolean) =>
+      spawnSync(
+        bean,
+        [
+          "blueprint",
+          "preview",
+          "delivery",
+          "--repo",
+          repo,
+          "--trigger",
+          trigger,
+          ...(withTask ? ["--task", task] : []),
+          "--json",
+        ],
+        { cwd: repo, encoding: "utf8" },
+      );
+    commit(
+      fixture.replace(
+        "  requiredChecks: [greeting]",
+        "  requiredChecks: [greeting]\n  workflowPolicy: {delivery: {target: local}}",
+      ),
+    );
+    for (const withTask of [false, true]) {
+      expect(preview("manual", withTask).status).toBe(0);
+      const rejected = preview("ticket.ready", withTask);
+      expect(rejected.status).not.toBe(0);
+      expect(rejected.stderr).toMatch(/local-only/);
+      expect(preview("ticket.ready", withTask).stderr).toBe(rejected.stderr);
+    }
+    commit(fixture.replace("check: greeting", "check: confirmed-acceptance"));
+    for (const withTask of [false, true]) {
+      const local = preview("manual", withTask);
+      expect(local.status).not.toBe(0);
+      expect(local.stderr).toMatch(/confirmed-acceptance/);
+      const ready = preview("ticket.ready", withTask);
+      expect(ready.status).toBe(0);
+      expect(JSON.parse(ready.stdout).stages.quality.check).toBe("confirmed-acceptance");
+      expect(preview("ticket.ready", withTask).stdout).toBe(ready.stdout);
+    }
+    for (const invalid of [
+      { requiredChecks: ["confirmed-acceptance", "confirmed-acceptance"] },
+      { requiredChecks: ["other"] },
+      { requiredChecks: [], workflowPolicy: { delivery: { target: "pr" } } },
+      { runtime: "paseo" },
+      { requiredChecks: [], runtime: "unknown" },
+      { requiredChecks: [], reviewScopes: "invalid" },
+    ]) {
+      writeFileSync(task, JSON.stringify(invalid));
+      const result = preview("ticket.ready", true);
+      expect(result.status).not.toBe(0);
+      expect(preview("ticket.ready", true).stderr).toBe(result.stderr);
+    }
+    writeFileSync(
+      task,
+      JSON.stringify({
+        runtime: "paseo",
+        reviewScopes: [],
+        requiredChecks: ["confirmed-acceptance"],
+      }),
+    );
+    expect(preview("ticket.ready", true).status).toBe(0);
+    expect(preview("ticket.ready", false).status).toBe(0);
+    expect(git("status", "--porcelain")).toBe("");
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
 for (const target of ["pr", "local"] as const)
   test(
     "Paseo " + target + " follows the same committed QA blueprint as Herdr across restarts",
@@ -80,6 +190,30 @@ function exercise(target: "pr" | "local") {
         }),
       );
     const preview = invoke("blueprint", "preview", "--repo", repo, "--task", task, "--json");
+    if (local) {
+      expect(invoke("blueprint", "list", "--json")).toContainEqual(
+        expect.objectContaining({
+          name: "delivery",
+          triggers: ["manual", "ticket.ready", "schedule"],
+        }),
+      );
+      for (const trigger of ["manual", "ticket.ready"]) {
+        expect(
+          invoke(
+            "blueprint",
+            "preview",
+            "delivery",
+            "--repo",
+            repo,
+            "--trigger",
+            trigger,
+            "--json",
+          ),
+        ).toEqual({ ...preview, selection: { name: "delivery", trigger } });
+      }
+      for (const args of [["bad"], ["delivery", "--trigger", "bad"]])
+        expect(() => invoke("blueprint", "preview", ...args, "--repo", repo, "--json")).toThrow();
+    }
     if (!local)
       execFileSync("node", [
         join(intake, "repo-config.mjs"),
@@ -131,14 +265,26 @@ function exercise(target: "pr" | "local") {
         "Herdr",
       );
     }
+    const named = (...names: string[]) =>
+      spawnSync(bean, ["blueprint", "run", ...names, "--run", run, "--json", ...start], {
+        cwd: repo,
+        encoding: "utf8",
+      });
+    if (local) {
+      expect(named("unknown").status).toBe(3);
+      expect(named().status).toBe(3);
+    }
     let flow = local
-      ? delivery("start", start).workflow
+      ? JSON.parse(named("delivery").stdout).workflow
       : invoke(
           ...workflow("init", "--checkpoints", json(join(scratch, "ids.json"), ["CP1", "CP2"])),
         );
     expect(flow.blueprint).toEqual(preview);
     expect(flow.target).toBe(target);
     if (local) {
+      const initialState = readFileSync(join(run, "paseo-state.json"), "utf8");
+      expect(named("delivery").status).toBe(3);
+      expect(readFileSync(join(run, "paseo-state.json"), "utf8")).toBe(initialState);
       expect(flow.policy.recovery.maxAttempts).toBe(20);
       expect(delivery("status")).toMatchObject({
         runtime: "paseo",

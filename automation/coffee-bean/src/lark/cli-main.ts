@@ -5,6 +5,8 @@ import { productClient } from "./product-action.ts";
 import { openBridge } from "./bridge.ts";
 import { githubTracker } from "./github.ts";
 import { createGrill } from "./grill-model.ts";
+import { linearTracker } from "../plugins/linear.ts";
+import { githubTicketTracker } from "../plugins/github.ts";
 
 class CliError extends Data.TaggedError("CliError")<{ message: string; usage: boolean }> {}
 
@@ -25,10 +27,12 @@ const source = process.env.COFFEE_LARK_SOURCE;
 const spoolDir = source?.startsWith("spool:") ? source.slice(6) : undefined;
 const invalidSource = source !== undefined && source !== "websocket" && !(spoolDir && isAbsolute(spoolDir));
 const spool = command === "listen" && spoolDir && !invalidSource ? createSpoolChannelFactory({ dir: spoolDir }) : undefined;
+const trackerKind = process.env.COFFEE_LARK_TRACKER ?? "github";
+const sharedPlugin = trackerKind === "linear" || process.env.COFFEE_LARK_READY_APPROVED === "1";
 const usage = 'Usage: node cli.mjs listen | list | reply ROOT_MESSAGE_ID EVENT_KEY "status text"' +
   ' | status ROOT_MESSAGE_ID | deliver ROOT_MESSAGE_ID | reconcile';
 
-if (invalidSource || !command || !(command in arities) || args.length !== arities[command]) {
+if (invalidSource || !["github", "linear"].includes(trackerKind) || !command || !(command in arities) || args.length !== arities[command]) {
   console.error(usage);
   process.exit(2);
 } else {
@@ -36,7 +40,7 @@ if (invalidSource || !command || !(command in arities) || args.length !== aritie
     const bridge = yield* Effect.acquireRelease(
       Effect.try({
         try: () => openBridge({
-          products: command === "listen" && process.env.COFFEE_LARK_INTAKE_CARDS === "1" && process.env.COFFEE_LARK_PRODUCTS
+          products: !sharedPlugin && command === "listen" && process.env.COFFEE_LARK_INTAKE_CARDS === "1" && process.env.COFFEE_LARK_PRODUCTS
             ? productClient(process.env.COFFEE_LARK_PRODUCTS, process.env.LARK_APP_ID!, process.env.COFFEE_LARK_CHAT_ID!) : undefined,
           appId: process.env.LARK_APP_ID,
           appSecret: process.env.LARK_APP_SECRET,
@@ -48,11 +52,24 @@ if (invalidSource || !command || !(command in arities) || args.length !== aritie
             ? githubTracker(process.env.COFFEE_GITHUB_REPO)
             : undefined,
           githubRequester: process.env.COFFEE_GITHUB_REQUESTER,
+          plugin: sharedPlugin ? {
+            settings: {
+              requester: process.env.COFFEE_GITHUB_REQUESTER ?? "",
+              namespace: `lark:${process.env.LARK_APP_ID}:${process.env.COFFEE_LARK_CHAT_ID}`,
+              githubRepo: process.env.COFFEE_GITHUB_REPO ?? "",
+              autoStartReady: process.env.COFFEE_LARK_READY_APPROVED === "1",
+              readyStates: (process.env.COFFEE_LARK_READY_STATES ?? "").split(",").map(s => s.trim()).filter(Boolean),
+              readyLabels: (process.env.COFFEE_LARK_READY_LABELS ?? "").split(",").map(s => s.trim()).filter(Boolean),
+            },
+            tracker: trackerKind === "linear"
+              ? linearTracker({ teamId: process.env.COFFEE_LINEAR_TEAM_ID ?? "", apiKey: process.env.LINEAR_API_KEY ?? "" })
+              : githubTicketTracker(process.env.COFFEE_GITHUB_REPO ?? ""),
+          } : undefined,
           deliveryStateDir: process.env.COFFEE_DELIVERY_STATE,
           deliveryBase: process.env.COFFEE_GITHUB_BASE,
           reportsEnabled: process.env.COFFEE_LARK_REPORTS === "1",
-          cards: command === "listen" && process.env.COFFEE_LARK_INTAKE_CARDS === "1",
-          grill: command === "listen" && process.env.COFFEE_LARK_GRILL_CONFIG
+          cards: !sharedPlugin && command === "listen" && process.env.COFFEE_LARK_INTAKE_CARDS === "1",
+          grill: !sharedPlugin && command === "listen" && process.env.COFFEE_LARK_GRILL_CONFIG
             ? createGrill(process.env.COFFEE_LARK_GRILL_CONFIG, undefined, {
                 cards: process.env.COFFEE_LARK_INTAKE_CARDS === "1",
                 products: Boolean(process.env.COFFEE_LARK_PRODUCTS),

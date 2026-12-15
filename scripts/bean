@@ -39,6 +39,10 @@ case ${1:-} in
     blueprint|workflow)
         command_name=$1
         shift
+        if [ "$command_name" = blueprint ] && [ "${1:-}" = run ] && [ "${2:-}" = delivery ]; then
+            shift
+            exec node "$repo/automation/coffee-bean/workers/delivery.mjs" run "$@"
+        fi
         if [ "$command_name" = workflow ]; then
             if [ "${1:-}" != paseo ]; then
                 echo "Usage: bean workflow paseo init|current|advance|escalate [options]" >&2
@@ -70,8 +74,23 @@ case ${1:-} in
         fi
         exec node "$repo/automation/coffee-bean/score/cli.mjs" "$@"
         ;;
-    bench)
+    plugin)
         shift
+        case ${1:-} in
+            slack) listener=slack ;;
+            lark) listener=cli ;;
+            *) echo "Usage: bean plugin slack|lark listen" >&2; exit 2 ;;
+        esac
+        shift
+        entry="$repo/automation/coffee-bean/lark/$listener.mjs"
+        if [ ! -f "$entry" ]; then
+            echo "Install the full runtime for messaging plugins." >&2
+            exit 1
+        fi
+        exec node "$entry" "$@"
+        ;;
+    benchmark|bench|upgrade)
+        if [ "$1" != upgrade ]; then shift; fi
         if ! command -v node >/dev/null 2>&1; then
             echo "bean bench requires Node.js 24 or later." >&2
             exit 1
@@ -84,7 +103,12 @@ case ${1:-} in
         echo "       bean route ls|verify|pick [options]"
         echo "       bean board [options] (see bean board --help)"
         echo "       bean checkpoint save|show --run DIR (see bean checkpoint --help)"
-        echo "       bean blueprint preview --repo DIR [--base REV] [--task FILE] [--json]"
+        echo "       bean blueprint list | run | preview [delivery|review|triage] [options]"
+        echo "       bean blueprint run delivery [delivery start options]"
+        echo "       bean blueprint run review|triage --repo DIR --brief FILE --run DIR [--base REF] [--json]"
+        echo "       bean plugin slack|lark listen"
+        echo "       bean benchmark run|compare [options]"
+        echo "       bean upgrade propose|status|rollback [options]"
         echo "       bean workflow paseo init|current|advance|escalate [options]"
         echo "       bean runtime check [--for delivery|local|job] [--runtime NAME]"
         echo "       bean delivery start|resume|status|correct (see bean delivery --help)"

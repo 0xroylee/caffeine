@@ -7,7 +7,7 @@ import { Refused } from "../workers/runtime.ts";
 import type { JobView } from "../workers/store.ts";
 
 const usage = `Usage:
-  bean job start --key KEY --brief FILE [--checkout DIR] [--backend paseo|herdr] [--pane ID]
+  bean job start --key KEY --brief FILE [--checkout DIR] [--backend paseo|herdr|orca] [--pane ID]
   bean job send JOB --key KEY PROMPT
   bean job status JOB
   bean job resume JOB

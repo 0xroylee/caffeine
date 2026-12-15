@@ -1,5 +1,17 @@
 # Bug FAQ
 
+## Why did a queued delivery start after the ready label was removed?
+
+In the initial #146 candidate, fail the first backend call before it returns a run ID, remove the ready label and resume. The queue retried without checking the ticket. The [queue](../automation/coffee-bean/src/lark/delivery-queue.ts) now asks the [plugin](../automation/coffee-bean/src/plugins/flow.ts) to recheck approval before launch. The [retry tests](../automation/coffee-bean/test/plugins/flow.test.ts) hold closed, edited and unlabelled tickets and verify that a recorded run can still recover. They also switch Lark to its default listener and revoke readiness between reads. The queue persists the verification requirement, and the final ticket read checks both contents and readiness.
+
+## Why could a changed Linear ticket get stuck after linking GitHub?
+
+Change the ticket body while its link comment is being posted. The original confirmation became stale and another thread could not take over the claim. Send revised checks in the original thread. The [brief handler](../automation/coffee-bean/src/plugins/flow.ts) now presents the current snapshot for confirmation. The [restart test](../automation/coffee-bean/test/plugins/flow.test.ts) checks that the old approval cannot launch work and the new approval reuses one issue and link.
+
+## Why did Lark ask for a GitHub URL in Linear mode?
+
+Mention the bot with `釐清` and a Linear URL. The legacy GitHub handler used to consume the command before shared intake. The [bridge](../automation/coffee-bean/src/lark/bridge.ts) now passes the reference to the configured tracker. The [Lark test](../automation/coffee-bean/test/lark/plugin-linear.test.ts) covers both a URL and an identifier and verifies that opening the brief starts no extra work.
+
 ## Why did publishing a preview fail with HTTP 415?
 
 During the private release rehearsal, requesting the preview ZIP with `Accept: application/octet-stream` returned 415 before a draft was created. The [GitHub client](../scripts/release/controller.mjs) requests the Actions redirect with the GitHub JSON media type and uses the binary header only for release assets. Both downloads return bytes. Run `node --test tests/publish.test.mjs` to [check both request headers](../tests/publish.test.mjs), then verify a fresh preview and publication in a disposable repository.

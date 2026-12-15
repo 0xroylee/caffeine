@@ -82,7 +82,7 @@ try {
       if (!settings[runtime].enabled)
         throw new IncompatibleRuntime(runtime + " is disabled in workers.yaml.");
     }
-    if (purpose === "local" && runtime === "herdr") localProfile();
+    if (purpose === "local" && runtime !== "paseo") localProfile(runtime);
     const operation =
       purpose === "delivery"
         ? "managed delivery"
