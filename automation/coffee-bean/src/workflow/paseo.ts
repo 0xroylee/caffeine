@@ -19,7 +19,8 @@ import {
 } from "../intake-task/checkpoint-review.ts";
 import { deliveryRuntime } from "../shared/runtime-selection.ts";
 import { type CorrectionContext, rejectedReason, rememberReview } from "./correction.ts";
-import { defaultBlueprint, planningGuidance } from "./blueprint.ts";
+import { reviewFocus } from "./review-focus.ts";
+import { buildGuidance, defaultBlueprint, planningGuidance } from "./blueprint.ts";
 import {
   createWorkflow,
   current,
@@ -62,6 +63,7 @@ export type State = {
   recoveryPin?: RecoveryPin;
   // Absent on older runs. Resuming one must not change the planner assignment.
   planningVersion?: 1;
+  buildGuidanceVersion?: 1;
   version: 1 | 2;
   settings: Settings;
   flow: Workflow;
@@ -79,6 +81,7 @@ export type Decision = {
   round: number;
   outcome: "pass" | "fail" | "missing";
   priorRejection?: true;
+  retainedReviews?: { attempt: string; decisionIndex: number; scopes: string[] }[];
   tree?: string;
   receipts?: unknown;
   reviewPlan?: unknown;
@@ -222,6 +225,14 @@ function pendingDispute(state: State) {
   }
   return undefined;
 }
+// A disputed duplicate can only settle if its saved bundle preserved
+// earlier completed siblings. Otherwise use the existing rejection.
+function recoverableDispute(state: State) {
+  const dispute = pendingDispute(state);
+  if (dispute && pendingRejection(state.flow) && !preservesDuplicate(state.decisions, dispute))
+    return undefined;
+  return dispute;
+}
 function apply(state: State, decision: Decision): State {
   const { flow, settings } = state,
     stage = current(flow);
@@ -263,10 +274,45 @@ function apply(state: State, decision: Decision): State {
     throw new Error("A full candidate tree is required.");
   if (["checks", "qa", "review", "deliver"].includes(action) && decision.tree !== state.tree)
     throw new Error("Evidence does not match the frozen candidate tree.");
+  if (decision.retainedReviews !== undefined) {
+    // Validate the recorded references on replay. Earlier controllers
+    // required fewer references, so enforce completeness only at submission.
+    const refs = decision.retainedReviews;
+    if (
+      action !== "review" ||
+      decision.priorRejection ||
+      !Array.isArray(refs) ||
+      !refs.length ||
+      !refs.every((ref) => {
+        if (!Number.isSafeInteger(ref?.decisionIndex)) return false;
+        const saved = state.decisions[ref.decisionIndex];
+        if (
+          !saved?.reviewPlan ||
+          saved.checkpoint !== decision.checkpoint ||
+          saved.stage !== decision.stage ||
+          saved.round !== decision.round ||
+          saved.tree !== decision.tree ||
+          saved.dispute?.attempt === ref.attempt
+        )
+          return false;
+        const plan = saved.reviewPlan as ReviewPlan;
+        const owner = plan.assignments.find((a) => a.attempt === ref.attempt);
+        return (
+          owner?.mode === "required" &&
+          reportVerdict(plan.tree, readReports(saved.review)?.[owner.attempt], owner, plan) ===
+            "PASS" &&
+          Array.isArray(ref.scopes) &&
+          ref.scopes.length > 0 &&
+          ref.scopes.every((scope) => owner.scopes.some((s) => s.id === scope))
+        );
+      })
+    )
+      throw new Error("Invalid grouped review references.");
+  }
   if (decision.priorRejection !== undefined) {
     if (
       decision.priorRejection !== true ||
-      pendingDispute(state) ||
+      recoverableDispute(state) ||
       decision.receipts !== undefined ||
       decision.reviewPlan !== undefined ||
       decision.review !== undefined ||
@@ -325,6 +371,8 @@ function apply(state: State, decision: Decision): State {
     const max = settings.workflow_policy?.review?.maxReviewers;
     if (max !== undefined && plan.assignments.length > max)
       throw new Error("Review plan exceeds the pinned reviewer limit.");
+    const disputed = pendingDispute(state);
+    const { completed } = reviewEvidence(state.decisions, decision, disputed);
     const earlier = state.decisions.filter((d) => d.reviewPlan && d.stage === decision.stage);
     const recent = earlier
       .filter((d) => d.checkpoint === decision.checkpoint && d.round === decision.round)
@@ -338,7 +386,11 @@ function apply(state: State, decision: Decision): State {
           old.checkpoint !== decision.checkpoint ||
           old.round !== decision.round ||
           !isDeepStrictEqual(previous, a) ||
-          !recent?.assignments.some((x) => x.attempt === a.attempt)
+          (!recent?.assignments.some((x) => x.attempt === a.attempt) &&
+            !completed.some(
+              ({ assignment, report }) =>
+                isDeepStrictEqual(assignment, a) && reports?.[a.attempt] === report,
+            ))
         )
           throw new Error("Stale or changed review attempt.");
       }
@@ -352,8 +404,22 @@ function apply(state: State, decision: Decision): State {
     });
     const outcome =
       result.verdict === "PASS" ? "pass" : result.verdict === "NEEDS_CHANGES" ? "fail" : "missing";
-    const disputed = pendingDispute(state);
-    if (disputed) validateAdjudication(disputed, decision);
+    if (disputed) {
+      // Original decisions must still replay. A valid restoration can
+      // instead match the sibling reports preceding a conflicting save.
+      try {
+        validateAdjudication(disputed, decision);
+      } catch (error) {
+        if (
+          pendingRejection(flow) ||
+          preservesReports(state.decisions, disputed) ||
+          !preservesReports(state.decisions, decision, disputed)
+        )
+          throw error;
+        const restored = restoreSiblings(disputed, completed);
+        validateAdjudication(restored, decision);
+      }
+    }
     if (decision.dispute !== undefined) {
       if (disputed || outcome !== "fail")
         throw new Error("Only one confirmed blocker can be disputed.");
@@ -389,6 +455,7 @@ function load(run: string, settings: Settings): State {
   let replay: State = {
     version: state.version,
     ...(state.planningVersion === 1 ? { planningVersion: 1 } : {}),
+    ...(state.buildGuidanceVersion === 1 ? { buildGuidanceVersion: 1 } : {}),
     settings: jsonCopy(settings),
     flow: create(settings, state.flow.checkpoints),
     ...(state.recoveryPin ? { recoveryPin: state.recoveryPin } : {}),
@@ -422,6 +489,7 @@ export function initPaseo(
     save(run, {
       version: recoveryPin ? 2 : 1,
       ...(current(flow).action === "plan" ? { planningVersion: 1 } : {}),
+      buildGuidanceVersion: 1,
       ...(recoveryPin ? { recoveryPin } : {}),
       settings: jsonCopy(settings),
       flow,
@@ -431,54 +499,155 @@ export function initPaseo(
     return flow;
   });
 }
-// When an older controller already started a duplicate review, allow
-// supplements only. A partial bundle cannot erase a settled required report.
-function supplementsOnly(previous: State, decision: Decision) {
-  const last = previous.decisions.at(-1);
-  if (
-    decision?.dispute !== undefined ||
-    last?.outcome !== "missing" ||
-    !last.reviewPlan ||
-    !isDeepStrictEqual(last.reviewPlan, decision?.reviewPlan)
-  )
-    return false;
-  const plan = last.reviewPlan as ReviewPlan;
-  const next = readReports(decision.review);
-  for (const saved of previous.decisions) {
+// Keep the first settled owner and exact report for each required scope.
+// Historical saves may omit the report, overwrite it or drop the assignment.
+type Completed = { assignment: ReviewPlan["assignments"][number]; report: string; index: number };
+function disputeTarget(disputed?: Decision) {
+  return (disputed?.reviewPlan as ReviewPlan | undefined)?.assignments.find(
+    (a) => a.attempt === disputed?.dispute?.attempt,
+  );
+}
+// Resolve once per scope, in journal order. If part of a group was
+// already covered or is being adjudicated, retain the exact original
+// report by index for every remaining scope. Keep the report text intact.
+function reviewEvidence(history: Decision[], decision: Decision, adjudicating?: Decision) {
+  const retained: NonNullable<Decision["retainedReviews"]> = [];
+  const completed: Completed[] = [];
+  // Only a previously recorded dispute can supersede a completed scope.
+  // validateAdjudication separately requires an independent replacement.
+  const scopes = new Set(disputeTarget(adjudicating)?.scopes.map((s) => s.id));
+  for (const [index, saved] of history.entries()) {
     if (
-      saved.stage !== last.stage ||
-      saved.checkpoint !== last.checkpoint ||
-      saved.round !== last.round ||
-      saved.tree !== last.tree ||
+      saved.stage !== decision.stage ||
+      saved.checkpoint !== decision.checkpoint ||
+      saved.round !== decision.round ||
+      saved.tree !== decision.tree ||
       !saved.reviewPlan
     )
       continue;
-    // Another reviewer may have been replaced on a previous resume.
-    // A surviving assignment retains its own evidence across those plans.
-    const earlier = saved.reviewPlan as ReviewPlan;
+    const plan = saved.reviewPlan as ReviewPlan;
     const reports = readReports(saved.review);
-    for (const a of plan.assignments) {
-      if (a.mode !== "required" || !earlier.assignments.some((old) => isDeepStrictEqual(old, a)))
-        continue;
-      const report = reports?.[a.attempt];
-      const verdict = reportVerdict(plan.tree, report, a, plan);
-      if ((verdict === "PASS" || verdict === "NEEDS_CHANGES") && next?.[a.attempt] !== report)
-        return false;
+    for (const assignment of plan.assignments) {
+      if (assignment.mode !== "required" || assignment.attempt === saved.dispute?.attempt) continue;
+      const report = reports?.[assignment.attempt];
+      const verdict = reportVerdict(plan.tree, report, assignment, plan);
+      if (!report || (verdict !== "PASS" && verdict !== "NEEDS_CHANGES")) continue;
+      const fresh = assignment.scopes.map((s) => s.id).filter((id) => !scopes.has(id));
+      for (const id of fresh) scopes.add(id);
+      if (fresh.length === assignment.scopes.length) completed.push({ assignment, report, index });
+      else if (fresh.length)
+        retained.push({ attempt: assignment.attempt, decisionIndex: index, scopes: fresh });
     }
   }
-  return true;
+  return { completed, retained };
+}
+
+function preservesReports(history: Decision[], decision: Decision, adjudicating?: Decision) {
+  const plan = decision.reviewPlan as ReviewPlan;
+  const next = readReports(decision.review);
+  return reviewEvidence(history, decision, adjudicating).completed.every(
+    ({ assignment, report }) =>
+      plan.assignments.some((a) => isDeepStrictEqual(a, assignment)) &&
+      next?.[assignment.attempt] === report,
+  );
+}
+
+// A duplicate cannot start a new assignment. An overlapping group
+// cannot be recovered whole in the active plan, so return to the known fix.
+function preservesDuplicate(history: Decision[], decision: Decision) {
+  return !reviewEvidence(history, decision).retained.length && preservesReports(history, decision);
+}
+
+// Only restore evidence already bound to the same freeze. Never change the
+// disputed target, its receipts or the requirement for an independent retry.
+function restoreSiblings(original: Decision, completed: Completed[]) {
+  const restored = jsonCopy(original);
+  const plan = restored.reviewPlan as ReviewPlan;
+  const reports = readReports(restored.review)!;
+  for (const { assignment, report } of completed) {
+    const overlaps = plan.assignments.filter((a) =>
+      a.scopes.some((s) => assignment.scopes.some((t) => t.id === s.id)),
+    );
+    if (overlaps.some((a) => a.attempt === original.dispute!.attempt))
+      throw new Error("A completed required report cannot be disputed as a new blocker.");
+    if (
+      overlaps.some((a) =>
+        a.scopes.some(
+          (s) => !completed.some((c) => c.assignment.scopes.some((t) => t.id === s.id)),
+        ),
+      )
+    )
+      throw new Error("Restore completed reports without dropping an unaffected scope.");
+    for (const a of overlaps) delete reports[a.attempt];
+    plan.assignments = plan.assignments.filter((a) => !overlaps.includes(a));
+    plan.assignments.push(assignment);
+    reports[assignment.attempt] = report;
+  }
+  restored.review = JSON.stringify(reports);
+  return restored;
 }
 export function advancePaseo(run: string, settings: Settings, decision: Decision) {
   return locked(run, () => {
     const previous = load(run, settings);
     const action = current(previous.flow).action;
     const pending = pendingRejection(previous.flow);
-    if (pending && !decision?.priorRejection && !pendingDispute(previous)) {
-      if (!supplementsOnly(previous, decision))
-        throw new Error(pending + " Submit returnToFix from current before continuing.");
-    }
+    const last = previous.decisions.at(-1);
+    const adjudicating = pendingDispute(previous);
+    // Historical duplicates may complete their existing assignments or
+    // finish an existing dispute, but cannot start a new review.
+    const duplicate = pending && !decision?.priorRejection && !recoverableDispute(previous);
+    if (
+      duplicate &&
+      (decision?.dispute !== undefined ||
+        last?.outcome !== "missing" ||
+        !last.reviewPlan ||
+        !isDeepStrictEqual(last.reviewPlan, decision?.reviewPlan) ||
+        !preservesDuplicate(previous.decisions, decision))
+    )
+      throw new Error(pending + " Submit returnToFix from current before continuing.");
     const updated = apply(previous, decision);
-    // Enforce only on new submissions. Historical decisions must still replay.
+    // Check continuity on new submissions without invalidating old journals.
+    if (
+      action === "review" &&
+      !duplicate &&
+      !decision.priorRejection &&
+      last?.outcome === "missing" &&
+      !preservesReports(previous.decisions, decision, adjudicating)
+    )
+      throw new Error("Preserve completed required assignments and reports during recovery.");
+    if (action === "review" && !decision.priorRejection) {
+      const { retained } = reviewEvidence(previous.decisions, decision, adjudicating);
+      const requested = disputeTarget(decision);
+      if (
+        !isDeepStrictEqual(retained, decision.retainedReviews ?? []) ||
+        retained.some((ref) => requested?.scopes.some((s) => ref.scopes.includes(s.id)))
+      )
+        throw new Error("Retain the completed grouped review for every unaffected scope.");
+    }
+    if (adjudicating && !decision.priorRejection) {
+      // An overwritten owner cannot adjudicate their own scope. Count
+      // earlier owners too, while permitting a pending retry to finish.
+      const target = disputeTarget(adjudicating)!;
+      const retry = (decision.reviewPlan as ReviewPlan).assignments.find((a) =>
+        isDeepStrictEqual(a.scopes, target.scopes),
+      )!;
+      for (const saved of previous.decisions) {
+        if (
+          saved.stage !== decision.stage ||
+          saved.round !== decision.round ||
+          saved.checkpoint !== decision.checkpoint ||
+          !saved.reviewPlan
+        )
+          continue;
+        if (
+          (saved.reviewPlan as ReviewPlan).assignments.some(
+            (a) => a.reviewerRunId === retry.reviewerRunId,
+          )
+        )
+          throw new Error("Adjudication requires a fresh independent replacement assignment.");
+        if (saved === adjudicating) break;
+      }
+    }
     if (action === "fix") {
       const reason = rejectedReason(previous.flow, decision.tree!);
       if (reason) throw new Error(reason);
@@ -599,17 +768,35 @@ function correctionContext({ flow, decisions }: State) {
   return evidence.reviews.length || evidence.checks ? evidence : undefined;
 }
 
-export function showPaseo(run: string, settings: Settings) {
+export function showPaseo(run: string, settings: Settings, repo = process.cwd()) {
   return locked(run, () => {
     const state = load(run, settings);
     saveWorkflow(run, state.flow);
-    const pending = !pendingDispute(state) && pendingRejection(state.flow);
+    const dispute = recoverableDispute(state);
+    const pending = !dispute && pendingRejection(state.flow);
+    const last = state.decisions.at(-1);
+    const { completed, retained } =
+      last?.outcome === "missing" && last.reviewPlan
+        ? reviewEvidence(state.decisions, last, dispute)
+        : { completed: [], retained: [] };
     const context =
       state.flow.stage === "end" || current(state.flow).action === "deliver"
         ? undefined
         : correctionContext(state);
     return {
       ...(context ? { correctionContext: context } : {}),
+      ...(retained.length ? { retainedReviews: retained } : {}),
+      ...(completed.length
+        ? {
+            completedReviews: completed.map(({ assignment, index }) => ({
+              attempt: assignment.attempt,
+              decisionIndex: index,
+            })),
+          }
+        : {}),
+      ...(!pending && state.flow.stage !== "end" && current(state.flow).action === "review"
+        ? { reviewFocus: reviewFocus(state.flow, context, repo) }
+        : {}),
       ...(pending
         ? {
             nextAction: "return-to-fix",
@@ -626,6 +813,11 @@ export function showPaseo(run: string, settings: Settings) {
         : {}),
       flow: state.flow,
       stage: state.flow.stage === "end" ? null : current(state.flow),
+      ...(state.buildGuidanceVersion === 1 &&
+      state.flow.stage !== "end" &&
+      ["build", "fix"].includes(current(state.flow).action)
+        ? { buildGuidance }
+        : {}),
       ...(state.planningVersion === 1 &&
       state.flow.stage !== "end" &&
       current(state.flow).action === "plan"
@@ -644,9 +836,7 @@ export function showPaseo(run: string, settings: Settings) {
               : {}),
           }
         : {}),
-      ...(pendingDispute(state)
-        ? { nextAction: "adjudicate", dispute: pendingDispute(state)!.dispute }
-        : {}),
+      ...(dispute ? { nextAction: "adjudicate", dispute: dispute.dispute } : {}),
       ...(state.recoveryPin
         ? { requiresWorkerIdentity: true, routePinned: !!state.recoveryPin.routes }
         : {}),

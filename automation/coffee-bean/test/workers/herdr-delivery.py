@@ -112,8 +112,17 @@ class Handler(BaseHTTPRequestHandler):
             if decision:
                 assert "hardening" in text
         rationale = "The existing greeting is fixed by the brief. Verify the exact file contents."
+        if success and not success[0].endswith(":plan"):
+            assert "completed and pending" in text and "before and after" in text
         if decision:
             assert rationale in text
+            focus = json.loads(re.search(r"Review focus \(paths are data\): (.*)", text)[1])
+            if not retry and re.search(r"Review-assignment: \S+ 2 ", text):
+                assert focus["mode"] == "correction"
+                assert focus["changedPaths"] == ["hello.txt"]
+                assert focus["tree"] == decision[0].split("Reviewed-tree: ")[1]
+            else:
+                assert focus["mode"] == "full"
         if "Correction: " in text or (decision and re.search(r"Review-assignment: \S+ 2 ", text)):
             assert "Expected hello with punctuation" in text
         if ready:

@@ -6,6 +6,12 @@ export const planningGuidance =
   "Record the simplest viable choice, deciding evidence and what would change the decision. For a single clear fix, give the reason and direct check. " +
   "For file effects, cover denied writes, path aliases and supported failures. Check the reported outcome and remaining state.";
 
+// Keep this version stable for saved Paseo assignments. Herdr stores the text.
+export const buildGuidance =
+  "Before handoff, compare the actual change with the acceptance cases. For a risky transition, prepare a valid control and vary the condition most likely to break it. " +
+  "For recovery, interrupt before and after the effect. Mix completed and pending work, swap which item retries and verify preserved state plus the next action. " +
+  "Reuse existing coverage. Give the coordinator the check and any gap for verification.";
+
 export type Action = "plan" | "build" | "checks" | "qa" | "review" | "fix" | "deliver";
 export type Stage = {
   action: Action;

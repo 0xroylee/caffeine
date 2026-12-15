@@ -30,6 +30,18 @@ flowchart LR
 
 The default graph runs without a QA stage. Optional planning runs once. Each checkpoint starts at build, freezes a Git tree, runs its checks and obtains independent review. A correction replaces the candidate and requires fresh verification. Supplementing incomplete evidence on an unchanged tree retains the round. Only a review failure advances the review round. An earlier check failure consumes an implementation attempt. The final checkpoint covers the integrated tree.
 
+### Before the first review
+
+For new runs, `bean workflow paseo current` includes `buildGuidance` at build and fix stages. Herdr saves the same guidance at launch. The implementer identifies a risky assumption and prepares the smallest relevant test. The coordinator checks it before review. A retry test should show both that interrupted work can finish and that completed work survives. A simple change with sufficient coverage needs no extra test.
+
+For Coffee Bean’s own recovery code, run `bun run test:recovery` from `automation/coffee-bean`. This selects existing regression tests. Other projects use their own checks. No new stage, approval, or command permission is added. Existing runs keep their original prompts.
+
+### Review a correction
+
+The first review covers the full change. A reviewer who finds a blocker checks related paths for the same failure and reports them together. After a fix, `bean workflow paseo current` and new Herdr reviewer assignments include `reviewFocus`. In `correction` mode the reviewer starts with the paths changed since the last required rejection and checks affected callers, including unchanged ones. A renamed file lists both paths. The controller falls back to `full` for incomplete reports, unavailable comparisons or an oversized list. A replacement reviewer covers the full scope.
+
+This changes where inspection starts. Every required reviewer still verifies the current tree and its check results. [Correction review](../automation/coffee-bean/skills/deliver-task/references/review.md#reviewing-a-correction) explains when earlier observations still apply.
+
 ## What the project controls
 
 The supported Open Factory 0.1 subset uses a root `worker`, `start.to` and flat `stages`. A stage declares its worker, prompt, optional display name, typed action in `x-coffee-bean.action` and outgoing `to`. Use a single destination for unconditional success, or a list of `{when, stage}` entries. Conditions are the exact outcomes `pass`, `fail` and `missing`. Free text in a prompt is guidance. It cannot grant permissions or add commands.

@@ -3,7 +3,12 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openJobs, readJobs, operationSubmitted } from "../../src/workers/store.ts";
+import {
+  openJobs,
+  readJobs,
+  operationPrompt,
+  operationSubmitted,
+} from "../../src/workers/store.ts";
 import type { Binding, Runtime } from "../../src/workers/runtime.ts";
 
 const paseo: Runtime = { backend: "paseo", enabled: true, host: null, provider: "pi" };
@@ -141,6 +146,9 @@ test("a disabled backend cannot strand a new operation after refusing a send", (
       () => {},
     );
     expect(operationSubmitted(state, job.id, "not-dispatched")).toBe(false);
+    expect(operationPrompt(state, job.id, "completed")).toBe("first follow-up");
+    expect(operationPrompt(state, job.id, "")).toBe("initial brief");
+    expect(operationPrompt(state, job.id, "not-dispatched")).toBeUndefined();
     expect(operationSubmitted(state, job.id, "completed")).toBe(true);
     store.receipt(job.id, follow.seq, { input: "in", output: "out" });
     expect(operationSubmitted(state, job.id, "completed")).toBe(true);

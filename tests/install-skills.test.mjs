@@ -84,6 +84,8 @@ test('both hosts expose deliver-task and resolve old handoffs to the same workfl
       assert.match(planning, /^### Compare approaches$/m);
       assert.ok(planning.includes('(acceptance.md#test-filesystem-effects)'));
       assert.match(readFileSync(guide, 'utf8'), /^## Test filesystem effects$/m);
+      assert.match(readFileSync(guide, 'utf8'), /^## Test recovery before review$/m);
+      assert.ok(planning.includes('(acceptance.md#test-recovery-before-review)'));
       for (const stage of ['plan', 'implement', 'review']) {
         const source = readFileSync(join(entry, 'references', stage + '.md'), 'utf8');
         const reference = source.match(/\]\((acceptance\.md)(?:#[^)]+)?\)/);

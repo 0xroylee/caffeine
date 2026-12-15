@@ -1,5 +1,11 @@
 # Bug FAQ
 
+## Why could a resumed Paseo review replace a completed reviewer?
+
+At `a128f87`, save a required pass from reviewer A while B is missing. On a previously rejected tree, replay a legacy save that replaces A, then supply passes for the replacement and B. The controller reached delivery because it looked only for assignments still present in the latest plan.
+
+[The recovery guard](../automation/coffee-bean/src/workflow/paseo.ts) now checks completed required assignments and their original reports before accepting supplements. Use the `completedReviews` references in `current` to restore A’s assignment and exact report in an ordinary partial review. Replace B alone. A dispute can replace only the disputed report. When saved assignments overlap or a dispute split a completed group, include the exact `retainedReviews` references for the other scopes. If a legacy duplicate or its dispute lost or rewrote A’s report, use the recorded return to correction. This keeps the remaining review round available. [The regression cases](../automation/coffee-bean/test/workflow/paseo.test.ts) check both replacement directions, preserve replay and keep advisory reports nonblocking.
+
 ## Why did a running coordinator still show `message-not-observed`?
 
 On Paseo 0.21.1, a managed handoff from another agent reached the coordinator once, but `--check-delivery` returned `pending` and exit 2. The [receipt matcher](../automation/coffee-bean/src/intake-task/initial-delivery.ts) only recognized user messages. Paseo recorded the assignment as a completed `agent_message` tool call with the packet in `agentMessage.text`.

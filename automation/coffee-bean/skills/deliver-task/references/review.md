@@ -24,6 +24,8 @@ Group compatible questions of the same mode into one to three author-independent
 
 ### Dispatch a reviewer
 
+When a supported case fails, trace that rule through the other affected paths before returning the verdict. For example, a resume bug may also occur after a partial save, a reviewer replacement or an older journal. Check what must survive a change, including evidence that might be replaced or dropped. Check a valid control. Finish the assigned scope and report all demonstrated violations together, grouped by cause. Avoid an exhaustive matrix of unrelated inputs.
+
 Independent review needs an author-independent verdict for the frozen candidate. The coordinator can review a candidate it did not write when the route permits it. Reuse the recorded review only when its author, route, attempt, scope, frozen identity and required checks still match. When a separate reviewer is needed, use the verified route and remaining budget. For review-only requests, freeze the named tree or PR and return the verdict.
 
 The reviewer needs the following evidence and authority:
@@ -45,7 +47,11 @@ If Capture or screen access is unavailable, use matching supplied evidence or re
 
 ### Reviewing a correction
 
-Generate a short packet before dispatch (Node.js and Git). Run the [helper](../scripts/review-context.mjs) from the installed skill, using a fresh output directory outside the reviewed checkout:
+For a managed Git review, start with [the recorded comparison](runtime.md#recover-a-managed-checkpoint) when `reviewFocus.mode` is `correction`. Verify the prior checkpoint, tree, assignment and report. Compare the two frozen trees directly with `git diff --no-relative --no-ext-diff --no-textconv --ignore-submodules=none --binary "$fromTree" "$tree" --`. Give the reviewer this diff, the prior findings and fresh check receipts. Keep the complete baseline diff available. A small path list guides attention but cannot establish that a caller is unaffected.
+
+If an identity, reviewer or scope changed beyond the correction, coverage is uncertain or the controller requests `full`, inspect the full assigned scope. Every required owner must return a verdict on the new tree. The final integration review still covers all checkpoints.
+
+For archived snapshots, generate a short packet before dispatch (Node.js and Git). Run the [helper](../scripts/review-context.mjs) from the installed skill, using a fresh output directory outside the reviewed checkout:
 
 ```sh
 node "$skill_dir/scripts/review-context.mjs" "$prev" "$current" \

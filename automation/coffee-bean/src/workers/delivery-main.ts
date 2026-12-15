@@ -17,7 +17,7 @@ import {
 import { assertFrozen, baselineTree, validateChecks } from "./delivery-git.ts";
 import { jobStatePath, localProfile, Refused } from "./runtime.ts";
 import { openJobs } from "./store.ts";
-import { planningGuidance } from "../workflow/blueprint.ts";
+import { buildGuidance, planningGuidance } from "../workflow/blueprint.ts";
 import { createWorkflow, saveWorkflow, validateWorkflow } from "../workflow/engine.ts";
 import { recordDelivery } from "../performance/collect.ts";
 
@@ -126,6 +126,7 @@ function start(run: string, options: Record<string, string>, reviewerPanes: stri
     checks,
     brief: task,
     planningGuidance,
+    buildGuidance,
     round: 1,
     phase: "preflight",
     receipts: [],

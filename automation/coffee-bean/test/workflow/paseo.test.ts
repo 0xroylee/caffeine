@@ -6,6 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveRoutes } from "../../src/routes/resolve.ts";
 import { appendEvents } from "../../src/routes/pick.ts";
+import { type ReviewPlan } from "../../src/intake-task/checkpoint-review.ts";
+import { type CorrectionContext, rememberReview } from "../../src/workflow/correction.ts";
+import { reviewFocus } from "../../src/workflow/review-focus.ts";
 import { resolveBlueprint } from "../../src/workflow/blueprint.ts";
 import {
   advancePaseo,
@@ -219,6 +222,29 @@ test("planning guidance accompanies the pinned prompt only during planning", () 
   expect(showPaseo(f.run, pin).planningGuidance).toBe(current.planningGuidance);
   advancePaseo(f.run, pin, { stage: "plan", checkpoint: "CP1", round: 1, outcome: "pass" });
   expect(showPaseo(f.run, pin)).not.toHaveProperty("planningGuidance");
+});
+
+test("new builds and fixes get prevention guidance without changing saved assignments", () => {
+  const f = fixture();
+  const pinned = initPaseo(f.run, settings, ["CP1"]);
+  const status = () => showPaseo(f.run, settings);
+  const initial = status();
+  expect(initial.buildGuidance).toContain("before and after");
+  expect(initial.buildGuidance).toContain("completed and pending");
+  expect(initial.stage?.prompt).toBe(pinned.blueprint.stages.make!.prompt);
+  const path = join(f.run, "paseo-state.json");
+  const saved = JSON.parse(readFileSync(path, "utf8"));
+  const legacy = structuredClone(saved);
+  delete legacy.buildGuidanceVersion;
+  writeFileSync(path, JSON.stringify(legacy));
+  initPaseo(f.run, settings, ["CP1"]);
+  expect(status()).not.toHaveProperty("buildGuidance");
+  writeFileSync(path, JSON.stringify(saved));
+  f.send("pass", { tree });
+  expect(status()).not.toHaveProperty("buildGuidance");
+  f.send("fail", { tree, receipts: receipts(tree, "FAIL") });
+  expect(status().buildGuidance).toBe(initial.buildGuidance);
+  expect(status().flow.blueprint.digest).toBe(pinned.blueprint.digest);
 });
 
 test("coordinator CLI persists a real stage decision and resumes", () => {
@@ -818,7 +844,7 @@ test("a failed check can be rerun on unchanged files and a dispute is not a reje
   expect(showPaseo(f.run, settings).nextAction).toBe("adjudicate");
 });
 
-test("a legacy duplicate pending verification returns to fix without a new review or fabricated receipts", () => {
+test("recovery case · a legacy duplicate pending verification returns to fix without a new review or fabricated receipts", () => {
   for (const stage of ["checks", "qa", "review", "interrupted"]) {
     const f = fixture();
     const pin = { ...settings, workflow_policy: { recovery: { maxReviewRounds: 2 } } };
@@ -877,6 +903,134 @@ test("a legacy duplicate pending verification returns to fix without a new revie
         scopes: [{ id: "storage", focus: "transactions" }],
       });
       Object.assign(partial.decisions.at(-1), bundle);
+      // Replaying a legacy assignment that replaced a settled reviewer is
+      // allowed. A supplement cannot substitute that reviewer's evidence.
+      const substituted = structuredClone(partial);
+      const replaced = structuredClone(substituted.decisions.at(-1));
+      const assignment = replaced.reviewPlan.assignments[0];
+      assignment.attempt = "other";
+      assignment.reviewerRunId = "other";
+      replaced.review = "{}";
+      substituted.decisions.push(replaced);
+      substituted.flow.history.push(structuredClone(substituted.flow.history.at(-1)));
+      writeFileSync(path, JSON.stringify(substituted));
+      expect(showPaseo(f.run, pin).nextAction).toBe("return-to-fix");
+      const altered = JSON.stringify({
+        other: reports["CP1-2"]
+          .replace("reviewer required", "other required")
+          .replace("CP1-2", "other"),
+        storage: reports["CP1-2"]
+          .replace("reviewer required", "storage required")
+          .replace("CP1-2", "storage")
+          .replace("correctness", "storage"),
+      });
+      expect(() =>
+        send("review", {
+          round: 2,
+          receipts: receipts(tree),
+          reviewPlan: replaced.reviewPlan,
+          review: altered,
+        }),
+      ).toThrow(/already rejected/);
+      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(substituted);
+      const groupedHistory = structuredClone(partial);
+      const joined = structuredClone(groupedHistory.decisions.at(-1));
+      Object.assign(joined.reviewPlan.assignments[0], { attempt: "group", reviewerRunId: "group" });
+      joined.reviewPlan.assignments[0].scopes.push({ id: "data", focus: "data" });
+      joined.review = JSON.stringify({
+        group: reports["CP1-2"]
+          .replace("reviewer required", "group required")
+          .replace("CP1-2", "group")
+          .replace("correctness", "correctness,data"),
+      });
+      const split = structuredClone(groupedHistory.decisions.at(-1));
+      split.reviewPlan.assignments.push({
+        attempt: "data",
+        reviewerRunId: "data",
+        mode: "required",
+        scopes: [{ id: "data", focus: "data" }],
+      });
+      split.review = JSON.stringify(reports);
+      // Preserve the overlapping group in the journal before the split.
+      const groupedIndex = groupedHistory.decisions.length;
+      groupedHistory.decisions.push(joined, split);
+      for (let n = 0; n < 2; n++)
+        groupedHistory.flow.history.push(structuredClone(groupedHistory.flow.history.at(-1)));
+      writeFileSync(path, JSON.stringify(groupedHistory));
+      const duplicateRoute = showPaseo(f.run, pin);
+      const extra = (id: string) =>
+        reports["CP1-2"]
+          .replace("reviewer required", id + " required")
+          .replace("CP1-2", id)
+          .replace("correctness", id);
+      expect(() =>
+        send("review", {
+          round: 2,
+          receipts: receipts(tree),
+          reviewPlan: split.reviewPlan,
+          retainedReviews: [{ attempt: "group", decisionIndex: groupedIndex, scopes: ["data"] }],
+          review: JSON.stringify({ ...reports, storage: extra("storage"), data: extra("data") }),
+        }),
+      ).toThrow(/already rejected/);
+      advancePaseo(f.run, pin, duplicateRoute.returnToFix!);
+      expect(showPaseo(f.run, pin).flow.stage).toBe("fix");
+      for (const change of ["rewrite", "replace", "keep"]) {
+        const disputed = structuredClone(partial);
+        const original = structuredClone(disputed.decisions.at(-1));
+        const first = reports["CP1-2"];
+        const reply = (who: string) =>
+          first
+            .replace("reviewer required", who + " required")
+            .replace("CP1-2", who)
+            .replace("correctness", "storage");
+        const key = change === "replace" ? "other" : "CP1-2";
+        if (change === "replace")
+          Object.assign(original.reviewPlan.assignments[0], { attempt: key, reviewerRunId: key });
+        const saved =
+          change === "replace"
+            ? first.replace("reviewer required", "other required").replace("CP1-2", key)
+            : (change === "rewrite" ? "Changed\n" : "") + first;
+        original.review = JSON.stringify({
+          [key]: saved,
+          storage: reply("storage").replace("PASS", "NEEDS_CHANGES"),
+        });
+        original.dispute = { attempt: "storage", reason: "Scope disputed" };
+        disputed.decisions.push(original);
+        disputed.flow.history.push(structuredClone(disputed.flow.history.at(-1)));
+        writeFileSync(path, JSON.stringify(disputed));
+        const route = showPaseo(f.run, pin);
+        const replacement = structuredClone(original.reviewPlan);
+        Object.assign(replacement.assignments[1], { reviewerRunId: "new", attempt: "new" });
+        const settle = () =>
+          send("review", {
+            round: 2,
+            receipts: receipts(tree),
+            reviewPlan: replacement,
+            review: JSON.stringify({ [key]: saved, new: reply("new") }),
+          });
+        if (change === "keep") {
+          expect(route.nextAction).toBe("adjudicate");
+          expect(route).not.toHaveProperty("returnToFix");
+          expect(() => advancePaseo(f.run, pin, current.returnToFix!)).toThrow(
+            /previous rejection/,
+          );
+          expect(settle().stage).toBe("deliver");
+        } else {
+          expect(route.nextAction).toBe("return-to-fix");
+          expect(route).not.toHaveProperty("dispute");
+          expect(settle).toThrow(/already rejected/);
+          expect(() => advancePaseo(f.run, pin, { ...route.returnToFix!, review: "{}" })).toThrow(
+            /previous rejection/,
+          );
+          expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(disputed);
+          advancePaseo(f.run, pin, route.returnToFix!);
+          const fixed = showPaseo(f.run, pin);
+          expect(fixed.flow.stage).toBe("fix");
+          expect(fixed.flow.round).toBe(2);
+          expect(fixed.recovery.reviewRoundsRemaining).toBe(route.recovery.reviewRoundsRemaining);
+          expect(fixed.correctionContext?.reviews).toHaveLength(1);
+        }
+      }
       for (const attempt of ["storage", "recovered"]) {
         if (attempt === "recovered") {
           // A legacy controller replaced only the unfinished reviewer
@@ -982,5 +1136,378 @@ test("a legacy duplicate pending verification returns to fix without a new revie
     expect(corrected.correctionContext?.reviews).toHaveLength(1);
     send("fix", { round: 2, tree: nextTree });
     expect(showPaseo(f.run, pin).stage?.action).toBe("checks");
+  }
+});
+
+test("recovery case · review focus follows the last rejected tree, resets for recovery and never authorizes a pass", () => {
+  const f = fixture();
+  const git = (...args: string[]) => {
+    const result = spawnSync("git", ["-C", f.dir, ...args], { encoding: "utf8" });
+    expect(result.status).toBe(0);
+    return result.stdout.trim();
+  };
+  git("init", "--quiet", "--template=");
+  const name = "line\nbreak";
+  writeFileSync(join(f.dir, name), "content");
+  git("add", "--", name);
+  const first = git("write-tree");
+  git("mv", name, "renamed");
+  const second = git("write-tree");
+  initPaseo(f.run, settings, ["CP1", "CP2"]);
+  const focus = () => showPaseo(f.run, settings, f.dir).reviewFocus;
+  const propose = (candidate: string) => {
+    f.send("pass", { tree: candidate });
+    f.send("pass", { tree: candidate, receipts: receipts(candidate) });
+    f.send("pass", { tree: candidate, receipts: receipts(candidate) });
+  };
+  propose(first);
+  expect(focus()?.mode).toBe("full");
+  const prior = review("CP1", 1, first, "NEEDS_CHANGES");
+  const reports = JSON.parse(prior.review);
+  reports["CP1-1"] = "Wrong file name\n" + reports["CP1-1"];
+  f.send("fail", {
+    tree: first,
+    receipts: receipts(first),
+    ...prior,
+    review: JSON.stringify(reports),
+  });
+  expect(focus()).toBeUndefined();
+  propose(second);
+  expect(focus()).toMatchObject({
+    mode: "correction",
+    fromTree: first,
+    tree: second,
+    changedPaths: [name, "renamed"],
+  });
+  expect(showPaseo(f.run, settings, join(f.dir, "absent")).reviewFocus?.mode).toBe("full");
+  const snapshot = showPaseo(f.run, settings, f.dir);
+  const context = snapshot.correctionContext!;
+  for (const verdict of ["absent", "INSUFFICIENT_EVIDENCE", "PASS"]) {
+    const plan = structuredClone(prior.reviewPlan);
+    plan.assignments.push({
+      reviewerRunId: "storage",
+      attempt: "storage",
+      mode: "required",
+      scopes: [{ id: "storage", focus: "transactions" }],
+    });
+    const context: CorrectionContext = { reviews: [] };
+    const extra = reports["CP1-1"]
+      .replace("reviewer required", "storage required")
+      .replace("CP1-1", "storage")
+      .replace("correctness", "storage")
+      .replace("NEEDS_CHANGES", verdict);
+    rememberReview(
+      context,
+      plan as ReviewPlan,
+      verdict === "absent" ? reports : { ...reports, storage: extra },
+    );
+    expect(reviewFocus(snapshot.flow, context, f.dir).mode).toBe(
+      verdict === "PASS" ? "correction" : "full",
+    );
+  }
+  context.reviews[0]!.findings[0]!.truncated = true;
+  expect(reviewFocus(snapshot.flow, context, f.dir).mode).toBe("full");
+  context.reviews[0]!.findings[0]!.truncated = false;
+  for (let i = 0; i < 31; i++) writeFileSync(join(f.dir, "many-" + i), "changed");
+  git("add", "--", "many-*");
+  expect(reviewFocus({ ...snapshot.flow, tree: git("write-tree") }, context, f.dir).mode).toBe(
+    "full",
+  );
+  expect(() =>
+    f.send("pass", { tree: second, receipts: receipts(second), ...review("CP1", 1, first) }),
+  ).toThrow();
+  const current = review("CP1", 2, second);
+  f.send("missing", { tree: second, receipts: receipts(second), ...current, review: "{}" });
+  expect(focus()?.mode).toBe("full");
+  f.send("pass", { tree: second, receipts: receipts(second), ...current });
+  expect(focus()).toBeUndefined();
+  propose(first);
+  expect(focus()?.mode).toBe("full");
+});
+
+test("recovery case · resume replaces only incomplete assignments and preserves prior required reports", () => {
+  const f = fixture();
+  initPaseo(f.run, settings, ["CP1"]);
+  f.send("pass", { tree });
+  f.send("pass", { tree, receipts: receipts(tree) });
+  f.send("pass", { tree, receipts: receipts(tree) });
+  const original = review("CP1", 1, tree);
+  const reports = JSON.parse(original.review);
+  original.reviewPlan.assignments.push({
+    mode: "required",
+    reviewerRunId: "second",
+    attempt: "second",
+    scopes: [{ id: "data", focus: "data" }],
+  });
+  f.send("missing", { ...original, tree, receipts: receipts(tree) });
+  const replaced = structuredClone(original.reviewPlan);
+  Object.assign(replaced.assignments[0]!, { attempt: "new", reviewerRunId: "new" });
+  expect(() =>
+    f.send("missing", { tree, receipts: receipts(tree), reviewPlan: replaced, review: "{}" }),
+  ).toThrow(/completed required/);
+  const next = structuredClone(original.reviewPlan);
+  Object.assign(next.assignments[1]!, { attempt: "new", reviewerRunId: "new" });
+  // Older controllers sometimes saved only the retried assignment plan.
+  const path = join(f.run, "paseo-state.json");
+  const legacy = JSON.parse(readFileSync(path, "utf8"));
+  legacy.decisions.push({ ...legacy.decisions.at(-1), reviewPlan: next, review: "{}" });
+  legacy.flow.history.push(structuredClone(legacy.flow.history.at(-1)));
+  writeFileSync(path, JSON.stringify(legacy));
+  expect(() =>
+    f.send("missing", {
+      tree,
+      receipts: receipts(tree),
+      reviewPlan: next,
+      review: JSON.stringify({ "CP1-1": "changed\n" + reports["CP1-1"] }),
+    }),
+  ).toThrow(/completed required/);
+  const fresh = reports["CP1-1"]
+    .replace("reviewer required", "new required")
+    .replace("CP1-1", "new")
+    .replace("correctness", "data");
+  f.send("pass", {
+    tree,
+    receipts: receipts(tree),
+    reviewPlan: next,
+    review: JSON.stringify({ ...reports, new: fresh }),
+  });
+  expect(showPaseo(f.run, settings).flow.stage).toBe("deliver");
+});
+
+test("recovery case · ordinary legacy recovery restores the first completed report across a conflicting save or dispute", () => {
+  for (const dispute of [false, true])
+    for (const replace of [false, true]) {
+      const f = fixture();
+      initPaseo(f.run, settings, ["CP1"]);
+      f.send("pass", { tree });
+      f.send("pass", { tree, receipts: receipts(tree) });
+      f.send("pass", { tree, receipts: receipts(tree) });
+      const original = review("CP1", 1, tree);
+      const first = JSON.parse(original.review)["CP1-1"];
+      const second = (name: string) =>
+        first
+          .replace("reviewer required", name + " required")
+          .replace("CP1-1", name)
+          .replace("correctness", "data");
+      original.reviewPlan.assignments.push({
+        mode: "required",
+        reviewerRunId: "second",
+        attempt: "second",
+        scopes: [{ id: "data", focus: "data" }],
+      });
+      f.send("missing", { tree, receipts: receipts(tree), ...original });
+      const path = join(f.run, "paseo-state.json");
+      const legacy = JSON.parse(readFileSync(path, "utf8"));
+      const changed = structuredClone(legacy.decisions.at(-1));
+      if (replace)
+        Object.assign(changed.reviewPlan.assignments[0], {
+          attempt: "other",
+          reviewerRunId: "other",
+        });
+      const wrong = replace
+        ? { other: first.replace("reviewer required", "other required").replace("CP1-1", "other") }
+        : { "CP1-1": "changed\n" + first };
+      if (dispute) {
+        const contested = structuredClone(legacy);
+        const save = structuredClone(changed);
+        const id = replace ? "other" : "CP1-1";
+        save.review = JSON.stringify({
+          [id]: Object.values(wrong)[0]!.replace("PASS", "NEEDS_CHANGES"),
+          second: second("second"),
+        });
+        save.dispute = { attempt: id, reason: "Correctness disputed" };
+        contested.decisions.push(save);
+        contested.flow.history.push(structuredClone(contested.flow.history.at(-1)));
+        writeFileSync(path, JSON.stringify(contested));
+        const route = showPaseo(f.run, settings);
+        expect(route.nextAction).toBe("adjudicate");
+        const settle = (actor: string) => {
+          const plan = structuredClone(save.reviewPlan);
+          Object.assign(plan.assignments[0], { attempt: "retry", reviewerRunId: actor });
+          const reply = first
+            .replace("reviewer required", actor + " required")
+            .replace("CP1-1", "retry");
+          return f.send("pass", {
+            tree,
+            receipts: receipts(tree),
+            reviewPlan: plan,
+            review: JSON.stringify({ retry: reply, second: second("second") }),
+          });
+        };
+        expect(() => settle("reviewer")).toThrow();
+        expect(route.completedReviews?.map((x) => x.attempt)).toEqual(["second"]);
+        expect(settle("independent").stage).toBe("deliver");
+        expect(showPaseo(f.run, settings).flow.stage).toBe("deliver");
+      }
+      changed.review = JSON.stringify({
+        ...wrong,
+        ...(dispute ? { second: second("second").replace("PASS", "NEEDS_CHANGES") } : {}),
+      });
+      if (dispute) changed.dispute = { attempt: "second", reason: "Review scope disputed" };
+      legacy.decisions.push(changed);
+      legacy.flow.history.push(structuredClone(legacy.flow.history.at(-1)));
+      writeFileSync(path, JSON.stringify(legacy));
+      expect(showPaseo(f.run, settings).completedReviews).toContainEqual({
+        attempt: "CP1-1",
+        decisionIndex: 3,
+      });
+      const send = (restore: boolean) => {
+        const reviewPlan = structuredClone(restore ? original.reviewPlan : changed.reviewPlan);
+        Object.assign(reviewPlan.assignments[1], { attempt: "retry", reviewerRunId: "retry" });
+        return f.send("pass", {
+          tree,
+          receipts: receipts(tree),
+          reviewPlan,
+          review: JSON.stringify({
+            ...(restore ? { "CP1-1": first } : wrong),
+            retry: second("retry"),
+          }),
+        });
+      };
+      expect(() => send(false)).toThrow(/completed required/);
+      expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(legacy);
+      expect(send(true).stage).toBe("deliver");
+      expect(showPaseo(f.run, settings).flow.stage).toBe("deliver");
+    }
+});
+
+test("recovery case · partial legacy adjudication keeps the original grouped evidence for unaffected scopes", () => {
+  const f = fixture();
+  initPaseo(f.run, settings, ["CP1"]);
+  f.send("pass", { tree });
+  f.send("pass", { tree, receipts: receipts(tree) });
+  f.send("pass", { tree, receipts: receipts(tree) });
+  const saved = review("CP1", 1, tree);
+  const pass = JSON.parse(saved.review)["CP1-1"];
+  const assignment = (id: string) => ({
+    attempt: id,
+    reviewerRunId: id,
+    mode: "required",
+    scopes: [{ id, focus: id }],
+  });
+  const report = (id: string, scope = id) =>
+    pass
+      .replace("reviewer required", id + " required")
+      .replace("CP1-1", id)
+      .replace("correctness", scope);
+  for (const overlap of [false, true]) {
+    const path = join(f.run, "paseo-state.json");
+    const baseState = JSON.parse(readFileSync(path, "utf8"));
+    const first = structuredClone(saved);
+    first.reviewPlan.assignments.push(assignment("storage"));
+    if (overlap) f.send("missing", { tree, receipts: receipts(tree), ...first });
+    const group = overlap ? "group" : "CP1-1";
+    const grouped = overlap
+      ? report("group", "correctness,data")
+      : pass.replace("correctness", "correctness,data");
+    const plan = structuredClone(first.reviewPlan);
+    plan.assignments[0]!.scopes.push({ id: "data", focus: "data" });
+    if (overlap) Object.assign(plan.assignments[0]!, { attempt: group, reviewerRunId: group });
+    const legacy = JSON.parse(readFileSync(path, "utf8"));
+    legacy.decisions.push({
+      stage: "review",
+      checkpoint: "CP1",
+      round: 1,
+      tree,
+      outcome: "missing",
+      receipts: receipts(tree),
+      reviewPlan: plan,
+      review: JSON.stringify({ [group]: grouped }),
+    });
+    legacy.flow.history.push({
+      stage: "review",
+      checkpoint: "CP1",
+      round: 1,
+      tree,
+      outcome: "missing",
+    });
+    writeFileSync(path, JSON.stringify(legacy));
+    const expected = [{ attempt: group, decisionIndex: overlap ? 4 : 3, scopes: ["data"] }];
+    if (overlap) {
+      const ordinary = structuredClone(first.reviewPlan);
+      ordinary.assignments.push(assignment("data"));
+      const supplement = (extra: Partial<Decision> = {}) =>
+        f.send("pass", {
+          tree,
+          receipts: receipts(tree),
+          reviewPlan: ordinary,
+          review: JSON.stringify({
+            "CP1-1": pass,
+            storage: report("storage"),
+            data: report("data"),
+          }),
+          ...extra,
+        });
+      expect(() => supplement()).toThrow(/grouped/);
+      expect(showPaseo(f.run, settings).retainedReviews).toEqual(expected);
+      expect(() =>
+        f.send("missing", {
+          tree,
+          receipts: receipts(tree),
+          reviewPlan: ordinary,
+          retainedReviews: expected,
+          review: JSON.stringify({
+            "CP1-1": pass,
+            storage: report("storage"),
+            data: report("data").replace("PASS", "NEEDS_CHANGES"),
+          }),
+          dispute: { attempt: "data", reason: "Reopen completed data" },
+        }),
+      ).toThrow(/grouped/);
+      expect(supplement({ retainedReviews: expected }).stage).toBe("deliver");
+      expect(showPaseo(f.run, settings).flow.stage).toBe("deliver");
+    }
+    const conflict = structuredClone(legacy.decisions.at(-1));
+    const split = review("CP1", 1, tree).reviewPlan;
+    Object.assign(split.assignments[0]!, { attempt: "blocker", reviewerRunId: "blocker" });
+    split.assignments.push(assignment("storage"), assignment("data"));
+    conflict.reviewPlan = split;
+    const siblings = { storage: report("storage"), data: report("data") };
+    conflict.review = JSON.stringify({
+      ...siblings,
+      blocker: report("blocker", "correctness").replace("PASS", "NEEDS_CHANGES"),
+    });
+    conflict.dispute = { attempt: "blocker", reason: "Check interpretation" };
+    legacy.decisions.push(conflict);
+    legacy.flow.history.push(structuredClone(legacy.flow.history.at(-1)));
+    writeFileSync(path, JSON.stringify(legacy));
+    const proposal = structuredClone(split);
+    Object.assign(proposal.assignments[0]!, { attempt: "retry", reviewerRunId: "retry" });
+    const settle = (extra: Partial<Decision> = {}) =>
+      f.send("pass", {
+        tree,
+        receipts: receipts(tree),
+        reviewPlan: proposal,
+        review: JSON.stringify({ ...siblings, retry: report("retry", "correctness") }),
+        ...extra,
+      });
+    expect(() => settle()).toThrow(/grouped/);
+    const { retainedReviews } = showPaseo(f.run, settings);
+    expect(retainedReviews).toEqual(expected);
+    expect(() => settle({ retainedReviews: [] })).toThrow(/grouped/);
+    expect(settle({ retainedReviews: retainedReviews! }).stage).toBe("deliver");
+    expect(showPaseo(f.run, settings).flow.stage).toBe("deliver");
+    expect(JSON.parse(readFileSync(path, "utf8")).decisions[overlap ? 4 : 3].review).toContain(
+      grouped.replaceAll("\n", "\\n"),
+    );
+    if (overlap) {
+      // Older adjudication recorded only the group split directly by the
+      // dispute. Replay still validates its original reference.
+      const settled = JSON.parse(readFileSync(path, "utf8"));
+      const before = settled.decisions[3];
+      before.reviewPlan.assignments[0].scopes.push({ id: "policy", focus: "policy" });
+      before.review = JSON.stringify({
+        "CP1-1": pass.replace("correctness", "correctness,policy"),
+      });
+      settled.decisions.at(-1).retainedReviews = [
+        { attempt: "CP1-1", decisionIndex: 3, scopes: ["policy"] },
+      ];
+      writeFileSync(path, JSON.stringify(settled));
+      expect(showPaseo(f.run, settings).flow.stage).toBe("deliver");
+      settled.decisions.at(-1).retainedReviews[0].attempt = "bogus";
+      writeFileSync(path, JSON.stringify(settled));
+      expect(() => showPaseo(f.run, settings)).toThrow(/grouped/);
+    }
+    writeFileSync(path, JSON.stringify(baseState));
   }
 });

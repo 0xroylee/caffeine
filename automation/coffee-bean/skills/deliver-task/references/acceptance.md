@@ -16,6 +16,16 @@ Start from the [accepted boundary](plan.md#define-the-acceptance-boundary). For 
 
 For a rejected import, move the invalid row through a valid batch and compare the complete persisted state with the same initial snapshot each time. For a read-only preview, test both a directory link and a file link. Compare the counts with an actual import on an equivalent disposable snapshot. Include state outside the immediate target when the promise protects it. Keep one variation for independent verification when practical. A reviewer may find a valid counterexample outside the prepared examples.
 
+## Test recovery before review
+
+When a change affects retries, saved state or ownership, choose one transition where work could be lost or repeated. Start with a successful retry. Interrupt immediately before and after the effect, reopen the saved state and check both the next action and what must stay unchanged. A refusal alone is insufficient if the caller must still be able to finish.
+
+- With mixed work, complete A and interrupt B. Recover B, then swap the roles. Compare the original completed result and the pending request identity. Check the exact request bytes when the system promises identical retries.
+- For grouped work, try partial overlap. If A covered X and B covered X and Y, verify that recovering X keeps the first valid evidence for Y.
+- For compatibility changes, use a supported older save as well as a new one. Verify that settled history replays and that a new invalid submission leaves it intact.
+
+Use only applicable variations. Reuse tests that already prove the rule. Before the first review, compare the actual diff with the cases and exercise the smallest missing case through the affected entry point. Share results with the required checks. A matching result from the same candidate can serve both purposes.
+
 ## Test filesystem effects
 
 When the behavior depends on files, identify what the operation reads, creates, updates or removes, including temporary and indirectly referenced state. Generate a normal case and the smallest relevant failures from those effects. Reuse coverage and combine cases that exercise the same decision.

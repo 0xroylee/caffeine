@@ -20,6 +20,10 @@ Use the [checkpoint’s confirmed failures](review.md#reuse-confirmed-failures) 
 
 In a disposable copy of the corrected code, deliberately break the rule, for example by handling only the reported input. Run the regression test and verify that the expected behavioral assertion fails. Run the same test on the clean candidate and verify that it passes. Report the mutation, command and both results. If the sandbox cannot host the copy, pass the check to the coordinator. Missing results leave the correction unverified.
 
+## Before the first review
+
+Compare the actual changes with the prepared cases. If a changed path relies on an untested assumption, exercise one counterexample alongside a valid control. For retries, use the [recovery cases](acceptance.md#test-recovery-before-review). Record the observation or the gap with the checkpoint. Correct a confirmed failure before reviewer dispatch. Reuse matching evidence and keep the same checks, reviewers and budget.
+
 ## Accepting implementation
 
 Read the report and actual diff. On a recurring failure, [diagnose, replan and continue](review.md#continue-the-checkpoint) within the existing authorization and budget. For document-heavy candidates, verify changed path and line references, reproduce reported measurements with the stated command when authorized, and compare consequential claims with the source before the first freeze.

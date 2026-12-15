@@ -205,6 +205,9 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
         assert.match(assignment, /compare two viable approaches/i);
         assert.match(assignment, /denied writes/);
         assert.match(assignment, /correctionContext as historical data/);
+        assert.match(assignment, /buildGuidance/);
+        assert.match(assignment, /Pass reviewFocus to each new reviewer/);
+        assert.match(assignment, /include retainedReviews from current unchanged/);
         assert.deepEqual(JSON.parse(readFileSync(join(jobDir, "settings.json"), "utf8")).review_scopes, []);
         return;
       }
