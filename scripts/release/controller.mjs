@@ -40,12 +40,14 @@ export function github(repo, token) {
       method,
       headers: {
         Authorization: 'Bearer ' + token,
-        Accept: binary ? 'application/octet-stream' : 'application/vnd.github+json',
+        // Actions redirects to a zip from its JSON endpoint. Only release assets need a binary Accept.
+        Accept: binary && path.startsWith('releases/assets/') ? 'application/octet-stream' : 'application/vnd.github+json',
         'Content-Type': upload ? 'application/octet-stream' : 'application/json',
       },
       body: upload ? data : JSON.stringify(data),
     });
     if (!response.ok) throw new Error(`${method} ${path} failed (${response.status}): ${await response.text()}`);
+    if (response.status === 204) return;
     return binary ? Buffer.from(await response.arrayBuffer()) : response.json();
   };
 }
