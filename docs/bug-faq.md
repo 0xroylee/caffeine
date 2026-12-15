@@ -1,5 +1,13 @@
 # Bug FAQ
 
+## Why did the missing-command test invoke GitHub CLI on Ubuntu?
+
+At `43f3e19`, run `bun test ./test/lark/process-parity.test.ts` from the automation package on a runner with `gh` in `/usr/bin`. The [Ubuntu job](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49444973899/job/152203663463) saw a login prompt instead of `spawnSync gh ENOENT`. The fixture removed its fake command but still searched system directories. The [parity test](../automation/coffee-bean/test/lark/process-parity.test.ts) now searches only its fixture directory for every missing-command case. Run it under both runtimes through the same Bun test and check that the missing command is reported even with the real CLI installed.
+
+## Why did the Herdr board test exit with a null status?
+
+In the same Ubuntu job at `43f3e19`, the [board test](../automation/coffee-bean/test/lark/board-herdr.test.ts) timed out after five seconds while launching successive snapshot commands. The runner killed a child and the assertion saw a null status. The test allows 30 seconds for all snapshots. Run `bun test ./test/lark/board-herdr.test.ts` on the runner to verify that the unique pane, duplicate and offline assertions all finish.
+
 ## Why could a resumed Paseo review replace a completed reviewer?
 
 At `a128f87`, save a required pass from reviewer A while B is missing. On a previously rejected tree, replay a legacy save that replaces A, then supply passes for the replacement and B. The controller reached delivery because it looked only for assignments still present in the latest plan.
