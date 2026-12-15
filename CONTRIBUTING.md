@@ -17,6 +17,8 @@ node workflow/board.mjs --view blueprint --snapshot
 
 Use a full `bun install --frozen-lockfile` and `bun run build` before working on the plugin or running the full test suite.
 
+The [Core isolation workflow](.github/workflows/core-isolation.yml) runs on every pull request with production dependencies only. It builds in a temporary directory without Lark source, checks listener dependencies and tests the installed CLI. The [live Lark regression check](automation/coffee-bean/lark/README.md#verify-saved-deliveries-against-lark) runs separately on a configured host.
+
 ## Check the README
 
 Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24. The pull request workflow checks local links, heading anchors, artwork, installation URLs, command names and the default workflow diagram. It runs offline and does not execute examples from Markdown. Check external links and rendered diagrams separately.

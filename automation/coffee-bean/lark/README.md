@@ -352,3 +352,16 @@ To stop it for this login, run `launchctl bootout "gui/$(id -u)/dev.coffeebean.l
 ## Develop and test locally
 
 Developer commands, checks and code pointers are in the [automation guide](../AGENTS.md).
+
+### Verify saved deliveries against Lark
+
+On the listener host, use a separate checkout with the full dependencies installed. From `automation/coffee-bean`, run the [read-only check](../test/lark/live-board.ts) against a group with at least one completed PR notification.
+
+```sh
+bun run build
+node --env-file="$HOME/.config/coffee-bean/lark.env" test/lark/live-board.ts --live
+```
+
+The check compares up to four recent deliveries in the local receipts database with `bean board`, the legacy board command and `bean job list --scope`. It reads each original message and PR reply from Lark and verifies the group, bot, thread and PR URL. A missing receipt, inaccessible message or mismatch fails the check.
+
+This check sends no messages and leaves the listener running. It covers existing deliveries. It does not exercise new inbound events or outbound sends. Keep the listener settings on the host. CI uses no Lark credentials.
