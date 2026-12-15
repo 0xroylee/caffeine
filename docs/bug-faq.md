@@ -1,5 +1,9 @@
 # Bug FAQ
 
+## Why do three Lark parity checks fail with identical output on Node 24?
+
+At `0693846`, run `bun run parity` from the automation package with `NODE_NO_WARNINGS=1`. The [Ubuntu job](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49446842702/job/152210079245) reported empty stderr for `lark-list`, `lark-status` and `lark-reply-null`, where the fixtures expected Node's experimental SQLite warning. The [comparator](../automation/coffee-bean/test/parity/run.ts) treats that exact standalone warning as empty. Run parity with warnings enabled and disabled. A new CLI diagnostic must still fail the comparison.
+
 ## Why did the missing-command test invoke GitHub CLI on Ubuntu?
 
 At `43f3e19`, run `bun test ./test/lark/process-parity.test.ts` from the automation package on a runner with `gh` in `/usr/bin`. The [Ubuntu job](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49444973899/job/152203663463) saw a login prompt instead of `spawnSync gh ENOENT`. The fixture removed its fake command but still searched system directories. The [parity test](../automation/coffee-bean/test/lark/process-parity.test.ts) now searches only its fixture directory for every missing-command case. Run it under both runtimes through the same Bun test and check that the missing command is reported even with the real CLI installed.
