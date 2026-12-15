@@ -1,6 +1,6 @@
 # How Coffee Bean Factory works
 
-Coffee Bean Factory turns a request into a reviewed local change or pull request. It has no agent loop, no model client and no process host of its own. Claude Code, Codex, Pi and OpenCode write the code. Paseo and Herdr host the agents. Bean decides what gets built, who checks it, when to stop and what may leave the machine.
+Coffee Bean Factory turns a request into a reviewed local change or pull request. It has no agent loop, no model client and no process host of its own. Claude Code, Codex, Pi and OpenCode write the code. Paseo, Herdr and Orca host the agents. Bean decides what gets built, who checks it, when to stop and what may leave the machine.
 
 This page walks through that split one layer at a time. It uses the vocabulary of akari's article [Harness, Loop and Graph](https://x.com/akarixbt/status/2129927765109416007). A harness is the space an agent works in. A loop is how long it keeps trying and when it stops. A graph is the order of steps and who picks the next one.
 
@@ -26,7 +26,7 @@ flowchart TB
 
 Project knowledge such as `AGENTS.md` and the feature map sits beside the stack. See [Beside the layers](#beside-the-layers).
 
-Coffee Bean’s core owns layer 4. It uses the runtime and harness CLIs to start work and collect evidence. The optional Lark plugin connects a group to that workflow at layer 5. Its [intake interview](../automation/coffee-bean/src/lark/grill-model.ts) runs in a Pi subprocess.
+Coffee Bean’s core owns layer 4. It uses the runtime and harness CLIs to start work and collect evidence. The [chat and ticket plugins](plugins.md) connect Slack, Lark, GitHub and Linear at layer 5. Its [intake interview](../automation/coffee-bean/src/lark/grill-model.ts) runs in a Pi subprocess.
 
 ## Layer 1: models
 
@@ -45,6 +45,10 @@ Bean also keeps worker context small. Ordinary planner, builder, fixer and revie
 When a harness improves, Bean gets the improvement without a code change. Change a role's model or provider in the route file and the next run uses it.
 
 ## Shared execution
+
+A [Blueprint](executable-blueprints.md) selects a preset when a trigger matches. Manual delivery and chat requests keep the same approval rules. The [Pi harness adapter](../automation/coffee-bean/src/workers/pi-harness.ts) verifies native sessions and receipts independently of Herdr or Orca. The host adapters manage workers through the existing runtime contract. Paseo retains its own managed transcript verification.
+
+A [Benchmark and Upgrade](benchmark-upgrade.md) operate on resolved delivery graphs. Matched trials run outside the target checkout. Each approved version is local to the project host. A run keeps the graph it started with.
 
 The [executable blueprint](executable-blueprints.md) defines the stages for both runtimes. A deterministic [engine](../automation/coffee-bean/src/workflow/engine.ts) consumes verified outcomes and checks the candidate tree, transition, checkpoint and round. The [Herdr controller](../automation/coffee-bean/src/workers/delivery.ts) and [Paseo coordinator commands](../automation/coffee-bean/src/workflow/paseo.ts) own effect receipts and recovery. Each adapter saves a projection for the board. Publication remains a separate guarded operation.
 
@@ -133,13 +137,17 @@ A corrected candidate needs a new freeze. Concurrent reviewers share a round. An
 
 ## What Bean doesn't build
 
+Coffee Bean owns three decisions. A **Blueprint** defines when engineering work starts and how to verify it. A **Benchmark** measures outcomes on comparable tasks. An **Upgrade** decides whether a tested revision can replace the active one. Run state, approval and independent review belong to the Blueprint.
+
+For changes to Bean, follow the [engineering principles](../AGENTS.md#engineering-principles). Start with the smallest useful path through the existing code. For example, the manual delivery preset calls the local delivery controller and a ready ticket uses the existing delivery queue. They share workflow rules and retain their own authorization checks. A new entry point needs neither a new execution engine nor a second queue.
+
 | Job | Owner | What Bean does with it |
 | --- | --- | --- |
 | Model inference | Model providers, through the harness | Names a model and effort per role |
 | Agent loop, tool calls, file edits, context, subagents | Claude Code, Codex, Pi, OpenCode | Sends an assignment and reads the result |
-| Agent processes, workspaces, worktrees, timelines | Paseo, Herdr | Calls their CLIs and reads timelines as evidence |
+| Agent processes, workspaces, worktrees, timelines | Paseo, Herdr, Orca | Calls their CLIs and reads timelines as evidence |
 | Issues, branches, PRs | GitHub | Uses the issue as the task record and the PR as the output |
-| Chat | Claude Code, Codex, Lark | Runs intake where the request arrives |
+| Chat | Claude Code, Codex, Slack, Lark | Runs intake where the request arrives |
 | Interview method | `grilling` | Loads it when a decision is open |
 | Repo settings format | [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec) | Reads supported fields and Coffee Bean Factory extensions from the product repo |
 

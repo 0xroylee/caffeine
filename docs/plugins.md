@@ -1,0 +1,57 @@
+# Chat and ticket plugins
+
+Coffee Bean can receive requests in Lark or Slack and file them in GitHub or Linear. Each chat chooses one tracker and one allowlisted requester. GitHub remains the default for Lark. A Linear ticket is not a delivery job: delivery still needs a GitHub issue and the existing reviewed delivery queue.
+
+The bot asks for the observable outcome and acceptance checks, posts a brief, and waits for the requester to reply `confirm` or `確認，只建 Issue`. Confirmation files or links the configured ticket; it does not itself authorize delivery unless the team's ready-ticket policy below was already enabled and disclosed in the brief. After the ticket link arrives, `start delivery` or `開始實作` authorizes delivery. `status` or `進度` reports the job in the same thread. Only the configured requester can issue commands; bot messages, edits and messages from other users are ignored. Lark messages must mention the bot.
+
+On Linear, a request containing one Linear issue URL or consisting of an identifier such as `ABC-1` binds that existing issue in the configured team and presents its current contents for review. A start rechecks the confirmed ticket, reuses a single matching GitHub issue link in the ticket or creates one in the configured repository, and records the GitHub link as a Linear comment before queueing. A linked GitHub issue must be open and match the confirmed title and acceptance. On GitHub, a request consisting of `#123`, or containing one issue URL in the configured repository, links that existing open issue and shows its current contents for review. Otherwise the bot creates a new issue. The queue uses the confirmed brief and the existing delivery Blueprint and review gates. If the ticket changes or closes before dispatch, the bot holds the start.
+
+## Slack Socket Mode
+
+Provide a private JSON configuration file and set `COFFEE_SLACK_CONFIG` to its absolute path. One process can serve several explicitly configured channels:
+
+```json
+{
+  "stateDir": "/absolute/private/slack-state",
+  "deliveryStateDir": "/absolute/private/delivery-state",
+  "chats": [
+    { "channelId": "C123", "requester": "U123", "githubRepo": "acme/app", "tracker": "github" },
+    { "channelId": "C456", "requester": "U456", "githubRepo": "acme/app", "tracker": "linear", "linearTeamId": "linear-team-id", "linearApiKeyEnv": "LINEAR_API_KEY" }
+  ]
+}
+```
+
+Set `SLACK_APP_TOKEN` and `SLACK_BOT_TOKEN` in the host environment, plus the named Linear API key for each Linear chat. Run `bean plugin slack listen`. Enable Socket Mode and provide the Slack event subscriptions and token permissions needed for mentions, messages in the chosen channels, and thread replies. The listener uses `@chat-adapter/slack` in socket mode; it does not expose a webhook. Slack intake currently handles text, not file attachments or the model interview. The optional `deliveryStateDir` enables delivery; without it the bot can file tickets but cannot start work.
+
+## Lark with Linear
+
+Keep the existing Lark credentials and group configuration, set `COFFEE_GITHUB_REPO` and `COFFEE_GITHUB_REQUESTER`, and opt into Linear for that listener:
+
+```sh
+export COFFEE_LARK_TRACKER=linear
+export COFFEE_LINEAR_TEAM_ID=your-team-id
+# Supply LINEAR_API_KEY through your host's secret mechanism.
+bean plugin lark listen
+```
+
+Set `COFFEE_DELIVERY_STATE` to an absolute private directory to enable the delivery queue. Without `COFFEE_LARK_TRACKER=linear` or ready-ticket preapproval, the existing Lark intake and GitHub behavior remain in place. The Linear mode uses the shared text brief flow; it does not use Lark's interactive intake cards, attachments or model interview.
+
+## Preapproved ready tickets
+
+By default, ticket status or labels never start delivery. A team may preapprove ready transitions per chat. For Slack, add `"autoStartReady": true` and `"readyStates": ["Ready"]` and/or `"readyLabels": ["ready-for-bean"]` to that chat. For Lark with either tracker, set `COFFEE_LARK_READY_APPROVED=1` and comma-separated `COFFEE_LARK_READY_STATES` and/or `COFFEE_LARK_READY_LABELS`. Enabling it selects the shared text brief flow for that Lark listener. Values match exactly. GitHub issue state is `open` or `closed`; choose a specific label if all open issues should not start automatically.
+
+The requester sees the preapproval and its exact states and labels in the brief before confirming. That presented policy is saved with the summary; changing host settings before confirmation cannot change what was approved. Older unconfirmed summaries without a saved policy need a fresh summary before confirmation, and old confirmations without one cannot auto-start; an explicit start remains available. Polling only considers a confirmed ticket already bound to that chat thread, after its ticket link was delivered, and only while the configured ready rules match those at confirmation. It rechecks the ticket before queueing. It does not discover arbitrary ready tickets or create new chat threads.
+
+## Recovery
+
+Before retrying a queued start with no run ID, Bean checks the open ticket, confirmed contents, linked GitHub issue and applicable ready policy again. If the ready label was removed, restore it or send `start delivery` on the unchanged open ticket. Switching Lark back to the default listener holds queued plugin starts until the plugin listener returns. After a run ID is saved, recovery follows that run.
+
+If Linear changes while Bean is linking GitHub and no job has been queued, reply in the original thread with the revised acceptance checks. Review the new ticket snapshot and confirm again. Bean retains the GitHub issue and link. Make sure the issue title and acceptance still match before delivery. In shared Lark mode, `釐清` followed by a Linear URL or identifier opens the configured tracker’s brief.
+
+Ticket creation, GitHub issue creation and Linear linking use durable claims and markers. On an interrupted or ambiguous write, reconciliation searches for the marker; it does not repeat an uncertain external write when no match is visible. The thread remains pending until it can be reconciled. The Slack SDK's automatic retries are disabled. A proven HTTP 429 with an integer Retry-After of 1–86400 seconds is saved and retried after that delay, at most twice, including across restarts. Other delay values stay pending for operator review. Other lost Slack or Lark reply receipts remain pending rather than being sent twice, and a missing summary or ticket-link receipt prevents confirmation or start. Check the remote system and host state before resolving an uncertain operation.
+
+Plugin chats sharing one delivery state directory validate an existing GitHub link before reserving the Linear ticket by its canonical ID, then reserve it before any GitHub issue or Linear link write, and also share durable GitHub-issue claims, so a second plugin thread does not start a second delivery for the same issue. A claim is retained across restarts; the original thread can recover its queued operation. Keep the state directory private and persistent. The existing default Lark queue has its own issue deduplication within its group state.
+
+## Install the listener dependencies
+
+After installing the full runtime, run `npm ci --prefix "$(bean where)/automation/coffee-bean/lark"` for the chat SDKs. Neither listener begins until you run the corresponding plugin command. Use separate private directories for individual chat state and one common delivery directory for delivery claims on the host.

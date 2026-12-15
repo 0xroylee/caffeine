@@ -4,6 +4,43 @@ A project can add a QA stage, choose review concurrency and change recovery limi
 
 ## Try it
 
+List the presets, then check which graph will run for a confirmed request. Preview never starts work.
+
+```sh
+bean blueprint list
+bean blueprint preview delivery --repo . --trigger ticket.ready
+bean blueprint run delivery --repo . --task /path/to/task.json --brief /path/to/confirmed-brief.txt --run /path/to/new-run --json
+```
+
+The manual command starts a [reviewed local delivery](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) from a clean checkout. Supply a task such as `{"runtime":"paseo","requiredChecks":["test"]}` and a new run directory outside the checkout. On Paseo, exit 2 means the coordinator has an assignment. Use `bean delivery status --run DIR` and `bean delivery resume --run DIR` to continue it. A local pass leaves the reviewed changes in the checkout.
+
+The `ticket.ready` trigger uses the existing GitHub issue and delivery queue. In a configured Lark thread the authorized requester confirms the issue and requests implementation with `開始實作`. The listener checks the issue again before dispatch. Previewing that trigger grants no authority to publish. A ticket preview accepts only the runtime, review scopes and the worker's checks. Its task file must set `requiredChecks` to `[]` or `["confirmed-acceptance"]`. See [chat and ticket plugins](plugins.md) for team preapproval.
+
+### Review and triage
+
+Run these advisory presets with a signed-in Claude CLI. They use the existing tool-free scorer client, with `claude-haiku-5-5` by default. Choose another approved Claude model with `--model`. Each invocation sends the brief and, for review, the tracked Git diff against the selected base to the model. Review excludes untracked files. Use only material the model is authorized to read.
+
+```sh
+bean blueprint run triage --repo . --brief /tmp/ticket.txt --run /tmp/triage-1
+bean blueprint run review --repo . --base main --brief /tmp/brief.txt --run /tmp/review-1
+```
+
+The output is a report, saved in `report.json` outside the checkout. Repeating the same request returns the saved report. If a request was interrupted before the report arrived, inspect that attempt before using a new run directory. Advisory results cannot authorize a delivery or replace independent verification.
+
+### Events and schedules
+
+Use `--trigger ticket.created --event-id ID` for triage or `--trigger pull_request.opened --event-id ID` for review. A trusted host passes a unique, provider-qualified event ID along with the prepared brief and checkout. The CLI consumes the supplied event. It does not subscribe to every ticket or pull request in an organization.
+
+For a timed run, have the host scheduler invoke the command once a minute. Bean evaluates the five-field UTC expression using Effect Cron. For example, the following command is due on weekdays at 09:00 UTC.
+
+```sh
+bean blueprint run triage --repo . --brief /tmp/ticket.txt --run /tmp/bean-runs --schedule '0 9 * * 1-5'
+```
+
+For event and scheduled runs, create the parent directory first. Bean chooses a stable child directory per project, preset and event or scheduled minute. Missed ticks are skipped. Repeated ticks cannot launch a second delivery for the same minute. Scheduled delivery uses the usual local task and approved brief. Keep managed ticket approvals in the chat integration.
+
+### Preview a custom delivery
+
 From a product checkout run the following commands. Preview reads committed files, requires no running host and starts no worker.
 
 ```sh

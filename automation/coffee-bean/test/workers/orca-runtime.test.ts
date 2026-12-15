@@ -1,0 +1,423 @@
+import { expect, test } from "bun:test";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+  appendFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { startJob, statusJob, resumeJob, sendJob } from "../../src/workers/jobs.ts";
+import { createOrcaRuntime, orcaRuntime } from "../../src/workers/orca-runtime.ts";
+import { openJobs, type SavedJob } from "../../src/workers/store.ts";
+import type { OrcaInventory } from "../../src/workers/orca-identity.ts";
+import { turn } from "../../src/workers/delivery-worker.ts";
+import { workerSettings } from "../../src/workers/runtime.ts";
+
+test("controlled Orca and Pi reconcile lost response, duplicate inventory and restart", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "orca-double-")));
+  const checkout = join(root, "checkout"),
+    state = join(root, "state"),
+    bin = join(root, "bin"),
+    profile = join(root, "profile");
+  for (const dir of [checkout, bin, profile]) mkdirSync(dir);
+  const config = join(root, "workers.yaml"),
+    extension = join(root, "status.ts");
+  writeFileSync(extension, "// simulated integration\n");
+  writeFileSync(
+    config,
+    `schemaVersion: 1\nbackends:\n  orca: {enabled: true, dedicated: true, userDataPath: ${profile}, statusExtension: ${extension}, provider: test, model: fixture, tools: [read, edit], startTimeoutMs: 1000}\n`,
+  );
+  for (const [name, version] of [
+    ["orca", "1.4.310"],
+    ["pi", "1.10.0"],
+  ] as const) {
+    const path = join(bin, name);
+    writeFileSync(path, `#!/bin/sh\nprintf '%s\\n' '${version}'\n`);
+    chmodSync(path, 0o700);
+  }
+  const names = [
+    "PATH",
+    "COFFEE_WORKER_STATE",
+    "COFFEE_WORKER_CONFIG",
+    "COFFEE_WORKER_ASSETS",
+    "ORCA_USER_DATA_PATH",
+  ] as const;
+  const old = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  Object.assign(process.env, {
+    PATH: bin + ":" + old.PATH,
+    COFFEE_WORKER_STATE: state,
+    COFFEE_WORKER_CONFIG: config,
+    COFFEE_WORKER_ASSETS: join(import.meta.dirname, "../../workers"),
+    ORCA_USER_DATA_PATH: profile,
+  });
+  const original = { ...orcaRuntime };
+  let generation = 0,
+    submissions = 0,
+    loseResponse = true,
+    loseLaunch = true,
+    duplicate = false,
+    rotateOnSubmit = false,
+    exitOnSubmit = false,
+    partialOnSubmit = false,
+    truncateOnExit = false,
+    truncated = false,
+    appearAfter = -1,
+    unknownTerminal = false,
+    busyOnSubmit = false,
+    hideOnSubmit = false;
+  const exited = new Set<number>();
+  let worker:
+    | {
+        job: SavedJob;
+        identity: {
+          pane: string;
+          cwd: string;
+          session: string;
+          file: string;
+          generation: string;
+          endpoint: string;
+          ready: boolean;
+          verified: boolean;
+          processId: number;
+        };
+      }
+    | undefined;
+  const io = {
+    inventory: (): OrcaInventory => ({
+      truncated,
+      hostScope: { hostIds: ["local"], omittedHostIds: [] },
+      terminals: [
+        ...(worker ? [worker.identity.pane, ...(duplicate ? ["tab:copy"] : [])] : []),
+        ...(unknownTerminal || appearAfter-- === 0 ? ["tab:unknown"] : []),
+      ].map((pane) => ({
+        tabId: "tab",
+        leafId: pane.split(":")[1]!,
+        connected: true,
+        executionHostId: "local",
+        worktreePath: checkout,
+        agentIdentity: "pi",
+      })),
+    }),
+    snapshot: async () => (worker ? [worker] : []),
+    processExited: (pid: number) => exited.has(pid),
+    create: (job: SavedJob) => {
+      generation++;
+      const file = job.sessionFile!;
+      let session: string;
+      try {
+        session = JSON.parse(readFileSync(file, "utf8").split("\n")[0]!).id;
+      } catch {
+        session = randomUUID();
+        writeFileSync(file, JSON.stringify({ type: "session", id: session }) + "\n");
+      }
+      worker = {
+        job,
+        identity: {
+          pane: `tab:p${generation}`,
+          cwd: checkout,
+          session,
+          file,
+          generation: `generation-${generation}`,
+          endpoint: `/fixture/${generation}`,
+          ready: true,
+          verified: true,
+          processId: 50_000 + generation,
+        },
+      };
+      if (loseLaunch) {
+        loseLaunch = false;
+        throw new Error("lost launch response");
+      }
+    },
+    submit: async (_job: SavedJob, _endpoint: string, request: Record<string, unknown>) => {
+      if (rotateOnSubmit) {
+        rotateOnSubmit = false;
+        worker!.identity.generation = "replaced-at-submit";
+        return { refused: "Worker identity changed." };
+      }
+      submissions++;
+      const input = randomUUID(),
+        output = randomUUID();
+      appendFileSync(
+        worker!.identity.file,
+        JSON.stringify({
+          type: "message",
+          id: input,
+          parentId: null,
+          message: { role: "user", content: request.text },
+        }) +
+          "\n" +
+          (partialOnSubmit
+            ? ""
+            : JSON.stringify({
+                type: "message",
+                id: output,
+                parentId: input,
+                message: {
+                  role: "assistant",
+                  content: "fixture",
+                  stopReason: "stop",
+                  provider: "test",
+                  model: "fixture",
+                },
+              }) + "\n"),
+      );
+      if (exitOnSubmit) {
+        exited.add(worker!.identity.processId);
+        worker = undefined;
+        exitOnSubmit = false;
+        if (truncateOnExit) truncated = true;
+        throw new Error("response lost after worker exit");
+      }
+      if (busyOnSubmit) {
+        worker!.identity.ready = false;
+        busyOnSubmit = false;
+        throw new Error("response lost while worker remains active");
+      }
+      if (hideOnSubmit) {
+        worker = undefined;
+        hideOnSubmit = false;
+        throw new Error("worker is alive but its endpoint is unavailable");
+      }
+      if (loseResponse) {
+        loseResponse = false;
+        throw new Error("lost response");
+      }
+      return { submitted: true };
+    },
+  };
+  Object.assign(orcaRuntime, createOrcaRuntime(io));
+  try {
+    // An interrupted advisory launch may leave a terminal without a native
+    // identity. Preserve the same required request through operator recovery.
+    unknownTerminal = true;
+    for (let retry = 0; retry < 2; retry++) {
+      await expect(
+        startJob({ checkout, key: "first", content: "hello", backend: "orca", pane: "builder" }),
+      ).rejects.toThrow(/tab:unknown.*resume the same run/);
+    }
+    expect(submissions).toBe(0);
+    unknownTerminal = false;
+    // The first inventory is clean, the second includes an abandoned pane.
+    // Neither verification may consume the launch request.
+    appearAfter = 1;
+    await expect(
+      startJob({ checkout, key: "first", content: "hello", backend: "orca", pane: "builder" }),
+    ).rejects.toThrow(/tab:unknown.*resume the same run/);
+    expect(generation).toBe(0);
+    expect(submissions).toBe(0);
+    let view = await startJob({
+      checkout,
+      key: "first",
+      content: "hello",
+      backend: "orca",
+      pane: "builder",
+    });
+    expect(view.operation?.state).toBe("completed");
+    expect(
+      (
+        await startJob({
+          checkout,
+          key: "first",
+          content: "hello",
+          backend: "orca",
+          pane: "builder",
+        })
+      ).id,
+    ).toBe(view.id);
+    expect(submissions).toBe(1);
+    const db = openJobs(state);
+    const job = db.byId(view.id);
+    db.close();
+    const { processId: _legacyPid, ...legacyBinding } = job.binding!;
+    expect(await orcaRuntime.finishedAfterExit!(job, legacyBinding)).toBe(false);
+    await expect(
+      orcaRuntime.submit(job, { ...job.binding!, generation: "stale" }, "bad"),
+    ).rejects.toThrow(/identity changed/);
+    rotateOnSubmit = true;
+    expect((await sendJob(view.id, "stale", "must not arrive")).operation?.state).toBe("refused");
+    expect(submissions).toBe(1);
+    expect((await resumeJob(view.id)).status).toBe("idle");
+    duplicate = true;
+    expect((await statusJob(view.id)).status).toMatch(/inventory and live Pi processes differ/);
+    duplicate = false;
+    expect((await statusJob(view.id)).status).toBe("idle");
+    expect(submissions).toBe(1);
+    worker = undefined;
+    view = await resumeJob(view.id);
+    expect(view.status).toBe("idle");
+    expect(view.target).not.toBe(job.binding!.target);
+    view = await sendJob(view.id, "second", "continue");
+    expect(view.operation?.state).toBe("completed");
+    expect((await sendJob(view.id, "second", "continue")).operation?.state).toBe("completed");
+    expect(submissions).toBe(2);
+    worker = undefined;
+    const plan = {
+      id: "delivery",
+      repo: checkout,
+      run: root,
+      baseline: "base",
+      inputTree: "tree",
+      profile: workerSettings().orca,
+      panes: { implementer: "implementer", reviewer: "reviewer" },
+    };
+    const result = await turn(plan, "reviewer", undefined, "preflight", "delivery prompt");
+    expect(result?.reply).toBe("fixture");
+    expect(result?.verifiedModel).toEqual({ provider: "test", model: "fixture" });
+    const sentBeforePause = submissions;
+    unknownTerminal = true;
+    for (let retry = 0; retry < 2; retry++) {
+      await expect(
+        turn(plan, "reviewer", result!.actor, "review-attempt", "review result"),
+      ).rejects.toThrow(/tab:unknown.*resume the same run/);
+    }
+    expect(submissions).toBe(sentBeforePause);
+    unknownTerminal = false;
+    exitOnSubmit = true;
+    const review = await sendJob(result!.actor.job, "review-attempt", "review result", "delivery");
+    expect(review.operation?.state).toBe("completed");
+    const beforeRecovery = generation;
+    unknownTerminal = true;
+    await expect(
+      turn(plan, "reviewer", result!.actor, "review-attempt", "review result"),
+    ).rejects.toThrow(/inventory/);
+    expect(generation).toBe(beforeRecovery);
+    unknownTerminal = false;
+    const recovered = await turn(
+      plan,
+      "reviewer",
+      result!.actor,
+      "review-attempt",
+      "review result",
+    );
+    expect(recovered?.reply).toBe("fixture");
+    expect(generation).toBe(beforeRecovery);
+    busyOnSubmit = true;
+    let active = await startJob({
+      checkout,
+      key: "active",
+      content: "still running",
+      backend: "orca",
+      pane: "active",
+    });
+    expect(active.operation?.state).toBe("accepted");
+    expect((await statusJob(active.id)).operation?.state).toBe("accepted");
+    worker!.identity.ready = true;
+    active = await statusJob(active.id);
+    expect(active.operation?.state).toBe("completed");
+    worker = undefined;
+    hideOnSubmit = true;
+    const hidden = await startJob({
+      checkout,
+      key: "hidden",
+      content: "still alive",
+      backend: "orca",
+      pane: "hidden",
+    });
+    expect(hidden.operation?.state).toBe("accepted");
+    expect((await statusJob(hidden.id)).operation?.state).toBe("accepted");
+    // A native final reply survives an exit, but incomplete inventories and
+    // partial transcripts must remain pending until proof is available.
+    worker = undefined;
+    exitOnSubmit = true;
+    truncateOnExit = true;
+    let finished = await startJob({
+      checkout,
+      key: "exit",
+      content: "finished before exit",
+      backend: "orca",
+      pane: "exit",
+    });
+    expect(finished.operation?.state).toBe("accepted");
+    expect((await statusJob(finished.id)).operation?.state).toBe("accepted");
+    truncated = false;
+    unknownTerminal = true;
+    expect((await statusJob(finished.id)).operation?.state).toBe("accepted");
+    unknownTerminal = false;
+    const savedStore = openJobs(state);
+    const savedExit = savedStore.byId(finished.id);
+    savedStore.close();
+    worker = {
+      job: { ...savedExit, id: "other" },
+      identity: {
+        pane: "tab:copy",
+        cwd: checkout,
+        session: savedExit.binding!.session!,
+        file: savedExit.sessionFile!,
+        generation: "copy",
+        endpoint: "/fixture/copy",
+        ready: false,
+        verified: true,
+        processId: 60_001,
+      },
+    };
+    expect((await statusJob(finished.id)).operation?.state).toBe("accepted");
+    worker = undefined;
+    finished = await statusJob(finished.id);
+    expect(finished.operation?.state).toBe("completed");
+    expect(
+      (
+        await startJob({
+          checkout,
+          key: "exit",
+          content: "finished before exit",
+          backend: "orca",
+          pane: "exit",
+        })
+      ).id,
+    ).toBe(finished.id);
+    const sendsAfterExit = submissions;
+    expect((await statusJob(finished.id)).operation?.state).toBe("completed");
+    expect(submissions).toBe(sendsAfterExit);
+    worker = undefined;
+    partialOnSubmit = true;
+    exitOnSubmit = true;
+    truncateOnExit = false;
+    const partial = await startJob({
+      checkout,
+      key: "partial",
+      content: "interrupted",
+      backend: "orca",
+      pane: "partial",
+    });
+    expect(partial.operation?.state).toBe("accepted");
+    await expect(resumeJob(partial.id)).rejects.toThrow(/Resolve the last submitted prompt/);
+    partialOnSubmit = false;
+    writeFileSync(join(bin, "orca"), "#!/bin/sh\nprintf '9.0.0\\n'\n");
+    const unsupported = await startJob({
+      checkout,
+      key: "unsupported",
+      content: "no launch",
+      backend: "orca",
+      pane: "other",
+    });
+    expect(unsupported.status).toBe("refused");
+    expect(unsupported.reason).toMatch(/1\.4\.310/);
+    expect(submissions).toBe(sendsAfterExit + 1);
+    rmSync(join(bin, "orca"));
+    process.env.PATH = bin;
+    const absent = await startJob({
+      checkout,
+      key: "missing",
+      content: "no launch",
+      backend: "orca",
+      pane: "missing",
+    });
+    expect(absent.status).toBe("refused");
+    expect(absent.reason).toMatch(/executable is unavailable/);
+  } finally {
+    Object.assign(orcaRuntime, original);
+    for (const name of names) {
+      const value = old[name];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});

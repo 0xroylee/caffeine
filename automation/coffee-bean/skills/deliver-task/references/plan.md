@@ -18,6 +18,8 @@ Resolve technical uncertainty from evidence. Ask only when a product decision or
 
 ### Compare approaches
 
+When the target project has a reuse policy, apply it to each new capability. Name the existing code and dependencies checked, what can be extended in place, and the first independently usable outcome. For Coffee Bean itself, follow the target checkout's `AGENTS.md` engineering principles. Record the requester's exception before building a missing non-core capability. Keep unrelated work moving.
+
 Before accepting a plan, compare two viable approaches to each consequential decision. Include the simplest change that could meet the requirement. Judge both against the same supported cases, failure effects, existing interfaces and cost of verifying and maintaining them. Ask whether either design can remove an operation that might fail. Keep the choice, the deciding evidence and one observation that would change it with the checkpoint. Give the builder and reviewer that reasoning.
 
 Use the existing plan and budget. A known fix with one credible path needs only the constraint that settles it and its direct check. Reuse a comparison while its assumptions hold. On correction revisit the choice if the failure invalidated an assumption. Resolve technical choices without another approval.

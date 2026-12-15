@@ -495,8 +495,9 @@ async function* bridgeCases() {
       deliveryStateDir: join(tmp, "delivery"),
       deliveryBackend: {
         repo: tracker.repo,
-        async advance(job: { root: string }) {
+        async advance(job: { root: string; blueprint: string }) {
           deliveryCalls++;
+          assert.equal(job.blueprint, "delivery");
           assert.ok(["om_delivery", "om_recovery_sent"].includes(job.root));
           return {
             state: "review-ready",

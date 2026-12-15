@@ -89,6 +89,8 @@ export default function (pi: Pi) {
     const token = pi.getFlag("coffee-worker-token");
     const sessionFile = pi.getFlag("coffee-worker-session");
     const session = ctx.sessionManager.getSessionId();
+    const pane = process.env.ORCA_PANE_KEY;
+    const cwd = process.cwd();
     if (
       typeof path !== "string" ||
       typeof token !== "string" ||
@@ -116,7 +118,9 @@ export default function (pi: Pi) {
             active !== server ||
             request.token !== token ||
             ctx.sessionManager.getSessionId() !== session ||
-            ctx.sessionManager.getSessionFile() !== sessionFile
+            ctx.sessionManager.getSessionFile() !== sessionFile ||
+            process.cwd() !== cwd ||
+            (request.pane !== undefined && request.pane !== pane)
           )
             return reply({ refused: "Worker identity changed." });
           const profile = request.profile;
@@ -134,7 +138,7 @@ export default function (pi: Pi) {
           if (profile) managed = profile;
           const ready = ctx.isIdle() && !ctx.hasPendingMessages();
           if (request.kind === "identify")
-            return reply({ session, generation, ready, verified: !!profile });
+            return reply({ session, generation, ready, verified: !!profile, pane, cwd, file: sessionFile, processId: process.pid });
           if (
             request.kind !== "submit" ||
             request.session !== session ||
@@ -162,7 +166,7 @@ export default function (pi: Pi) {
     server.listen(endpoint, () => {
       chmodSync(endpoint, 0o600);
       const temporary = path + "." + generation;
-      writeFileSync(temporary, JSON.stringify({ endpoint, generation, session }), {
+      writeFileSync(temporary, JSON.stringify({ endpoint, generation, session, processId: process.pid }), {
         mode: 0o600,
         flag: "wx",
       });

@@ -1,4 +1,5 @@
 import { planningGuidance } from "../workflow/blueprint.ts";
+import { selectDelivery, ticketTask } from "../workflow/presets.ts";
 import { deliveryRuntime, IncompatibleRuntime } from "../shared/runtime-selection.ts";
 import { readReports, type ReviewPlan } from "../intake-task/checkpoint-review.ts";
 import { claudeEvidence } from "../routes/verify/claude.ts";
@@ -43,6 +44,7 @@ type Job = {
   issueUrl: string;
   request: string;
   accepted: string;
+  blueprint?: string;
   expectedRunId?: string;
 };
 type Config = { repo: string; stateDir: string; base?: string | undefined };
@@ -54,6 +56,7 @@ const env = () =>
       "HOME",
       "TMPDIR",
       "XDG_CONFIG_HOME",
+      "XDG_STATE_HOME",
       "GH_CONFIG_DIR",
       "GH_TOKEN",
       "GITHUB_TOKEN",
@@ -211,6 +214,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
   return {
     advance(job: Job) {
       return Effect.gen(function* () {
+        selectDelivery(job.blueprint ?? "delivery", "ticket.ready");
         const number = issueNumber(repo, job?.issueUrl);
         if (![job.root, job.request, job.accepted].every((x) => typeof x === "string" && x.trim()))
           throw new Error("Missing confirmed job");
@@ -365,11 +369,11 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             try: () => (!legacyAssignment && taskScopes ? JSON.parse(taskScopes[1]!) : []),
             catch: failure,
           });
-          settings = yield* resolveConfigAsyncEffect(checkout, baseline, {
+          settings = yield* resolveConfigAsyncEffect(checkout, baseline, ticketTask({
             ...(legacyAssignment ? {} : { reviewScopes }),
             ...(runtime ? { runtime } : {}),
             requiredChecks: ["confirmed-acceptance"],
-          }).pipe(Effect.mapError((error) => failure(error.cause)));
+          })).pipe(Effect.mapError((error) => failure(error.cause)));
         }
         deliveryRuntime(settings.runtime);
         if (settings.baseline_commit !== baseline) return { state: "blocked", reason: "Pinned project checks differ from the baseline configuration." };
@@ -985,6 +989,7 @@ export function createPaseoDelivery({ repo, stateDir, base }: Config) {
   }
   return {
     async advance(job: Job) {
+      selectDelivery(job.blueprint ?? "delivery", "ticket.ready");
       const path = process.versions.bun
         ? resolve(root, "src/lark/delivery-worker-main.ts")
         : resolve(root, "lark/delivery-worker.mjs");

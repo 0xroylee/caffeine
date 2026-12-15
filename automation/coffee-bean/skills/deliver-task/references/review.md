@@ -16,6 +16,8 @@ For the Git helper, keep `tracked.diff`, `untracked/`, `status`, `sha256` and th
 
 ## Assign checkpoint reviews
 
+Include the target project's reuse rules in correctness review when present. For Coffee Bean itself, check the new behavior against the existing implementation and dependencies. Flag a demonstrated duplicate implementation or a new non-core service without the required exception as a blocker. Cite the code and violated rule. A preference for a different library alone stays advisory. Check that the first usable outcome works and that each simplification preserves required behavior.
+
 Use the planned behavior and actual diff to propose review questions. Always require **correctness** (ID `correctness`) for the complete checkpoint, including supported behavior, agreed acceptance criteria, project rules and required checks. Add focused questions where another review could catch a different failure, for example compatibility with existing consumers or rounding on a refund. Give each scope an ID, activation condition, focus and mode. Default concrete risks to required and optional improvements to advisory.
 
 Apply the pinned [project and task settings](../../intake-task/references/repo-config.md#review-scopes) by ID over these proposals. Explicit task instructions win, including natural-language changes to a mode, focus or activation condition. Record when a condition does not apply and why. A disabled scope stays disabled. No override can remove correctness, required checks or mandatory evidence. Scope configuration grants no new permissions. Proceed without asking for reviewer selection.

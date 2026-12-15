@@ -1,5 +1,13 @@
 # Working in Coffee Bean
 
+## Engineering principles
+
+1. **Build only our core.** Coffee Bean owns Blueprint, Benchmark and Upgrade. Integrate existing tools with thin adapters. If none can provide a supporting capability, document the gap and obtain an explicit exception from the requester before building it. Continue independent work.
+2. **Reuse before rewriting.** Search this checkout and its dependencies first. Extend or refactor the working path, preserve its contracts and remove one redundant element at a time. Keep each removal only after checking behavior and quality.
+3. **Ship the smallest useful improvement first.** Choose a user action that can work end to end, including installation and recovery. Add an abstraction when a concrete integration needs it.
+
+During planning and review, apply the [ownership boundaries](docs/architecture.md#what-bean-doesnt-build). These are rules for developing Coffee Bean itself.
+
 When creating or changing any bundled skill, follow [author-skill](skills/author-skill/SKILL.md). This includes the Coffee Bean skills.
 
 To find an outcome, entry point or evidence, pull the matching row from the [feature map](docs/feature-map.md) with `rg` on its ID or a keyword. Each row is one line. Read the whole map only for a map review or sync. Use the [README](README.md) for installation and invocation.

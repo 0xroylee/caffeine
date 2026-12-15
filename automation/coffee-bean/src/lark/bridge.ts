@@ -23,6 +23,8 @@ import { createDeliveryQueue } from "./delivery-queue.ts";
 import { createPaseoDelivery } from "./paseo-delivery.ts";
 import { createProgress, reportPeriod } from "./progress.ts";
 import { groupDirectory } from "./state-paths.ts";
+import { createPluginFlow } from "../plugins/flow.ts";
+import type { PluginSettings, TicketTracker } from "../plugins/contracts.ts";
 
 type BridgeOptions = {
   appId?: string | undefined;
@@ -45,6 +47,7 @@ type BridgeOptions = {
   deliveryBackend?: DeliveryBackend | undefined;
   reportsEnabled?: boolean | undefined;
   now?: (() => number) | undefined;
+  plugin?: { settings: PluginSettings; tracker: TicketTracker } | undefined;
 };
 
 type Incoming = {
@@ -115,6 +118,7 @@ export function openBridge({
   deliveryBackend,
   reportsEnabled,
   now = Date.now,
+  plugin,
 }: BridgeOptions) {
   if (![appId, appSecret, chatId, stateDir].every((v) => typeof v === "string" && v.trim()))
     throw new Error("Missing Lark pilot settings.");
@@ -193,7 +197,7 @@ export function openBridge({
     }
     const backend = local({ dir: join(dir, "board") });
     const team = board({ backend });
-    const cards = enableCards && grill ? createCards(db, chatId!, now) : undefined;
+    const cards = !plugin && enableCards && grill ? createCards(db, chatId!, now) : undefined;
     function handleCardAction(evt: CardActionEvent) {
       // Keep a contended database from exhausting Lark's three-second deadline.
       try {
@@ -257,9 +261,9 @@ export function openBridge({
       return channel.downloadResourceToFile(messageId, fileKey, type, dest);
     }) });
     const issues = createIssueFlow(db, status, tracker, githubRequester, digest(appId, chatId), attachments, now);
-    const intake = createIntake(db, status, issues, grill, attachments, cards ? products : undefined);
+    const intake = createIntake(db, status, issues, plugin ? undefined : grill, attachments, cards ? products : undefined);
     const deliveryRepo = tracker?.repo ?? "";
-    const queue = deliveryStateDir
+    const queue = deliveryStateDir && !plugin
       ? createDeliveryQueue({
           db,
           issues,
@@ -282,6 +286,18 @@ export function openBridge({
           },
         })
       : null;
+    if (plugin && !tracker) throw new Error("A GitHub delivery tracker is required.");
+    const pluginFlow = plugin ? createPluginFlow({
+      db, settings: plugin.settings, tracker: plugin.tracker, github: tracker!,
+      transport: { send: status },
+      receipt: (root, event) => {
+        const saved = db.prepare("SELECT claimed,receipt FROM deliveries WHERE id=?").get(digest("status", appId, chatId, root, event));
+        return saved?.claimed ? (saved.receipt ? "sent" : "pending") : null;
+      },
+      ...(deliveryStateDir ? { stateDir: deliveryStateDir, backend: deliveryBackend ?? {
+        ...createPaseoDelivery({ repo: deliveryRepo, stateDir: deliveryStateDir, base: deliveryBase || undefined }), repo: deliveryRepo,
+      } } : {}),
+    }) : null;
     const progress = createProgress(db, deliveryRepo);
     let reportTick: Promise<void> | undefined;
     let nextReportCheck = 0;
@@ -320,9 +336,10 @@ export function openBridge({
     }
     let timer: Fiber.Fiber<void, never> | undefined;
     function startReconciliation() {
-      if ((!queue && !reportsEnabled) || timer) return;
+      if ((!queue && !pluginFlow && !reportsEnabled) || timer) return;
       const tick = () => {
         queue?.reconcile().catch((error) => console.error("Delivery tick failed:", error.message));
+        pluginFlow?.reconcile().catch((error) => console.error("Plugin reconciliation failed:", error.message));
         const stamp = now();
         if (reportsEnabled && stamp >= nextReportCheck) {
           nextReportCheck = stamp + 30_000;
@@ -362,6 +379,7 @@ export function openBridge({
         !["text", "post", "file", "image"].includes(msg.raw.rawContentType) ||
         msg.author.isMe ||
         msg.raw.senderIsBot ||
+        (plugin && msg.author.userId !== plugin.settings.requester) ||
         (msg.raw.senderType && msg.raw.senderType !== "user") ||
         (!msg.text.trim() && !["file", "image"].includes(msg.raw.rawContentType))
       ) {
@@ -585,13 +603,13 @@ export function openBridge({
         await attachments.settle(root);
       }
       const text = msg.text.trim().normalize("NFKC");
-      const response = readCommand(root, command);
+      const response = pluginFlow ? undefined : readCommand(root, command);
       if (response !== undefined) {
         await commandReply(root, msg, response);
         return;
       }
       const existing = /^(?:釐清|開始實作)\s+(.+)$/u.exec(text);
-      if (root === msg.id && msg.raw.mentionedBot && existing) {
+      if (!pluginFlow && root === msg.id && msg.raw.mentionedBot && existing) {
         await prepareExisting(root, msg, existing[1]!);
         return;
       }
@@ -627,7 +645,14 @@ export function openBridge({
         const before = outbound.get(root) ?? 0;
         const firstTime = !decided();
         try {
-          if (root === msg.id) await request();
+          if (pluginFlow) {
+            if (type === "text" || type === "post") await pluginFlow.handle({
+              id: msg.id, root, user: msg.author.userId,
+              text: root === msg.id && existing ? existing[1]! : msg.text,
+              timestamp: Number(msg.raw.createTime), mention: msg.raw.mentionedBot === true,
+              ...(msg.raw.replyToMessageId ? { parent: msg.raw.replyToMessageId } : {}),
+            });
+          } else if (root === msg.id) await request();
           else await reply();
         } finally {
           if (firstTime && !decided()) {
@@ -875,13 +900,15 @@ export function openBridge({
       status,
       acknowledge,
       ask: intake.ask,
-      issueUrl: (root: string) => issues.row(root)?.url ?? null,
-      deliveryStatus: (root: string) => queue?.status(root) ?? null,
+      issueUrl: (root: string) => pluginFlow?.issueUrl(root) ?? issues.row(root)?.url ?? null,
+      deliveryStatus: (root: string) => pluginFlow?.status(root) ?? queue?.status(root) ?? null,
       startDelivery: (root: string) => {
+        if (pluginFlow) return pluginFlow.resume(root);
         if (!queue) throw new Error("Delivery is not configured.");
         return queue.resume(root);
       },
       reconcile: () => {
+        if (pluginFlow) return pluginFlow.reconcile();
         if (!queue) throw new Error("Delivery is not configured.");
         return queue.reconcile();
       },
@@ -899,6 +926,7 @@ export function openBridge({
         await reportTick;
         await Promise.allSettled(pending.values());
         await queue?.close();
+        await pluginFlow?.close();
         await backend.close();
         await Effect.runPromise(Scope.close(scope, Exit.void));
       },

@@ -30,15 +30,18 @@ import {
   type Workflow,
 } from "../workflow/engine.ts";
 import { recordDelivery } from "../performance/collect.ts";
+import { triggeredRun } from "../workflow/trigger.ts";
+import { selectDelivery } from "../workflow/presets.ts";
 
 const usage = `Usage: bean delivery start --run NEW_DIR --repo DIR --brief FILE --task FILE
        bean delivery resume|status --run DIR
-       bean delivery correct --run DIR --brief FILE (Herdr only)
+       bean delivery correct --run DIR --brief FILE (local Pi workers)
 Options: --json, --checkpoints FILE (JSON array of goals), --max-attempts N (default 20)
 Local delivery only. Start from a clean checkout with an external run directory.
 Paseo: the coordinator dispatches work and records decisions with bean workflow paseo advance.
-Herdr: also supply --checks FILE --implementer-pane w1:p1 --reviewer-pane w2:p1.
-Repeat --reviewer-pane for additional reviewers. --wait-ms N defaults to 30000 on Herdr.`;
+Herdr or Orca: also supply --checks FILE --implementer-pane w1:p1 --reviewer-pane w2:p1.
+Orca: use distinct worker slot names with the same pane options; Orca creates its own terminals.
+Repeat --reviewer-pane for additional reviewers. --wait-ms N defaults to 30000 for Pi workers.`;
 
 function brief(path: string) {
   const text = readFileSync(path, "utf8").trim();
@@ -68,7 +71,7 @@ function start(
       (options["wait-ms"] !== undefined && Number(options["wait-ms"]) !== 0))
   )
     throw new Refused(
-      "Only Herdr accepts --checks, pane assignments and positive wait times. Check the selected runtime.",
+      "Only Herdr and Orca local Pi delivery accept --checks, worker assignments and positive wait times. Check the selected runtime.",
     );
   const policy = settings.workflow_policy;
   if (policy?.checkpoints?.strategy === "explicit" && !options.checkpoints)
@@ -139,17 +142,25 @@ function start(
     initPaseo(run, local, checkpoints, pin);
     return;
   }
-  if (runtime !== "herdr" || !options.checks || !options["implementer-pane"])
+  if (
+    (runtime !== "herdr" && runtime !== "orca") ||
+    !options.checks ||
+    !options["implementer-pane"]
+  )
     throw new Refused(usage);
-  const profile = localProfile();
+  const profile = localProfile(runtime);
   const panes = { implementer: options["implementer-pane"]!, reviewer: reviewerPanes[0]! };
   if (
     reviewerPanes.length < 1 ||
     reviewerPanes.length > 3 ||
     new Set([panes.implementer, ...reviewerPanes]).size !== reviewerPanes.length + 1 ||
-    ![panes.implementer, ...reviewerPanes].every((x) => /^w[1-9]\d*:p[1-9]\d*$/.test(x))
+    ![panes.implementer, ...reviewerPanes].every((x) =>
+      (runtime === "herdr" ? /^w[1-9]\d*:p[1-9]\d*$/ : /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/).test(x),
+    )
   )
-    throw new Refused("Use distinct Herdr panes for the implementer and one to three reviewers.");
+    throw new Refused(
+      "Use distinct worker panes or slots for the implementer and one to three reviewers.",
+    );
   const checks = JSON.parse(readFileSync(options.checks!, "utf8"));
   validateChecks(settings.required_checks, checks);
   if (!outside(realpathSync(options.checks)))
@@ -286,6 +297,7 @@ async function main() {
       "max-attempts": { type: "string" },
       "wait-ms": { type: "string" },
       json: { type: "boolean" },
+      schedule: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -293,14 +305,15 @@ async function main() {
     console.log(usage);
     return;
   }
-  const [cmd] = positionals;
+  const [requested] = positionals;
+  const cmd = requested === "run" ? "start" : requested;
   const args = ["repo", "brief", "task"];
   const options = values as Record<string, string>;
   const reviewerPanes = values["reviewer-pane"] ?? [];
   const wait = Number(values["wait-ms"] ?? 30000);
   if (
     !cmd ||
-    positionals.length !== 1 ||
+    (requested === "run" ? positionals.length !== 2 : positionals.length !== 1) ||
     !["start", "resume", "status", "correct"].includes(cmd) ||
     !values.run ||
     (cmd !== "start" &&
@@ -318,10 +331,25 @@ async function main() {
     )
   )
     throw new Refused(usage);
-  const path = resolve(values.run);
+  if (values.schedule !== undefined && requested !== "run") throw new Refused(usage);
+  let selectedRun = values.run;
+  if (cmd === "start") {
+    const name = selectDelivery(positionals[1] ?? "delivery", "manual");
+    const entry = triggeredRun(name, {
+      repo: options.repo!,
+      run: selectedRun,
+      schedule: values.schedule,
+    });
+    if (!entry) {
+      console.log(values.json ? '{"status":"not-due"}' : "Not due");
+      return;
+    }
+    selectedRun = entry.run;
+  }
+  const path = resolve(selectedRun);
   const run =
     cmd === "start" ? join(realpathSync(dirname(path)), basename(path)) : realpathSync(path);
-  // Only a private Herdr controller record can supply executable check commands.
+  // Only a private local controller record can supply executable check commands.
   const root = jobStatePath();
 
   const file = join(root, "delivery-" + createHash("sha256").update(run).digest("hex") + ".sqlite");
@@ -393,7 +421,7 @@ async function main() {
               revision: s.workflow!.history.length,
               ...usage(event.checkpoint),
               effort: "off",
-              runtime: "herdr",
+              runtime: s.profile.backend,
               category: "checkpoint",
               status: event.outcome === "pass" ? "passed" : "failed",
               retries: Math.max(
@@ -424,7 +452,7 @@ async function main() {
             revision: s.workflow?.history.length ?? s.round,
             ...usage(),
             effort: "off",
-            runtime: "herdr",
+            runtime: s.profile.backend,
             category: "run",
             status,
             retries: s.workflow
@@ -444,7 +472,7 @@ async function main() {
         }
       }
       const summary = {
-        runtime: "herdr",
+        runtime: s.profile.backend,
         run,
         id: s.id,
         phase: s.phase,

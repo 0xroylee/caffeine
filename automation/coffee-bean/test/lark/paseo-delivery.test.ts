@@ -14,6 +14,17 @@ import { appendEvents } from "../../src/routes/pick.ts";
 import { createPaseoDelivery } from "../../src/lark/paseo-delivery.ts";
 import { validatePaseoPublication } from "../../src/workflow/paseo.ts";
 
+test("rejects a different preset before starting the delivery worker", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "delivery-preset-"));
+  try {
+    const d = createPaseoDelivery({ repo: "owner/repo", stateDir: dir });
+    await assert.rejects(d.advance({ root: "r", issueUrl: "https://github.com/owner/repo/issues/1", request: "r", accepted: "a", blueprint: "other" }), /Unknown blueprint/);
+    assert.deepEqual((await import("node:fs")).readdirSync(dir), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("rejects untrusted issue URLs before accessing the host", async () => {
   const d = createPaseoDelivery({ repo: "owner/repo", stateDir: tmpdir() });
   for (

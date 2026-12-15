@@ -1,6 +1,8 @@
 import { emitKeypressEvents } from "node:readline";
 import type { Key } from "node:readline";
 import { parseArgs } from "node:util";
+import { status as upgradeStatus } from "../upgrade/state.ts";
+import { resolveBaseline } from "../intake-task/repo-config.ts";
 import { readBlueprint } from "../board/board-blueprint.ts";
 import { readHerdrSessions } from "../board/board-herdr.ts";
 import { emptyBoard, loadLocalProgress } from "../board/board-view.ts";
@@ -13,18 +15,20 @@ import { readSamples } from "../performance/store.ts";
 const usage = [
   "Usage: bean board [--blueprint FILE] [--view NAME] [--herdr] [--snapshot]",
   "       bean board --run RUN_DIRECTORY [--snapshot]   Show local checkpoint progress.",
+  "       bean board --repo DIR [--snapshot]   Show the project's active upgrade and latest benchmark.",
   "       bean board --scope GROUP_DIRECTORY [--thread ROOT_ID]   Read saved Lark records.",
   "Views: " + pages.join(", ").toLowerCase() + ". A snapshot with --view prints only that page.",
   "Performance filters: --category NAME --complexity NAME --lookback DAYS --source delivery|trial --role NAME --status passed|failed|pending.",
   "Add --herdr to show matching open Pi sessions on the Workers page (read-only).",
   "The optional Lark plugin can infer --scope from COFFEE_LARK_STATE, LARK_APP_ID and COFFEE_LARK_CHAT_ID.",
-  "With no settings, display the workflow blueprint. COFFEE_DELIVERY_STATE adds worker evidence.",
+  "With no settings, display the default delivery workflow. COFFEE_DELIVERY_STATE adds worker evidence.",
   "Set COFFEE_BOARD_BLUEPRINT or use --blueprint to load a local YAML blueprint.",
 ].join("\n");
 async function run() {
   const { values } = parseArgs({
     options: {
       run: { type: "string" },
+      repo: { type: "string" },
       scope: { type: "string" },
       thread: { type: "string" },
       blueprint: { type: "string" },
@@ -67,6 +71,7 @@ async function run() {
   const { stdin, stdout } = process;
   const printSnapshot = values.snapshot || !stdin.isTTY || !stdout.isTTY;
   let page = selectedPage ? pages.indexOf(selectedPage) : 0;
+  const project = values.repo === undefined ? undefined : resolveBaseline(values.repo).repo;
   const blueprintPath = values.blueprint ?? process.env.COFFEE_BOARD_BLUEPRINT;
   let root = values.thread;
   const load = () => {
@@ -82,6 +87,11 @@ async function run() {
     if (view.workflow && blueprintPath) view.notices.push("Showing the pinned run. The display-only blueprint applies to standalone previews.");
     if (!scope && !values.run && pages[page] !== "Performance")
       view.notices.push("Blueprint only. Use --run DIR to see a saved run.");
+    if (project) {
+      const state = upgradeStatus(project);
+      view.notices.push("Upgrade · " + (state.active ? "Active " + state.active.slice(0,12) : "Using repository defaults"));
+      if (state.lastTrial) view.notices.push("Benchmark · " + clean(state.lastTrial));
+    }
     if (root && !view.selected) throw new Error("Unknown thread in this group: " + root);
     if (pages[page] === "Performance" || (printSnapshot && !selectedPage)) {
       const filters = [values.category && `category ${values.category}`, values.complexity && `complexity ${values.complexity}`, days !== undefined && `last ${days} days`, values.source && `source ${values.source}`, values.role && `role ${values.role}`, values.status && `status ${values.status}`].filter(Boolean).join(" · ") || "all samples";

@@ -8,7 +8,7 @@ export type Sample = {
   id: string;
   at: string;
   source: "delivery" | "trial";
-  runtime: "paseo" | "herdr";
+  runtime: "paseo" | "herdr" | "orca";
   role: string;
   model: string;
   provider: string;
@@ -75,7 +75,7 @@ function clean(input: unknown): Sample | undefined {
     typeof s.at !== "string" ||
     !Number.isFinite(Date.parse(s.at)) ||
     !["delivery", "trial"].includes(s.source as string) ||
-    !["paseo", "herdr"].includes(s.runtime as string) ||
+    !["paseo", "herdr", "orca"].includes(s.runtime as string) ||
     !["passed", "failed", "pending"].includes(s.status as string)
   )
     return;
