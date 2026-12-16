@@ -3,8 +3,8 @@ import { parseArgs } from "node:util";
 import { resolveBaseline, resolveConfig, resolveLocalConfig } from "../intake-task/repo-config.ts";
 import { defaultBlueprint } from "./blueprint.ts";
 import { advise } from "./advisory.ts";
-import { triggeredRun } from "./trigger.ts";
-import { presets, selectPreset, ticketTask } from "./presets.ts";
+import { previewTrigger, triggeredRun } from "./trigger.ts";
+import { presets, ticketTask } from "./presets.ts";
 
 try {
   const [command, ...args] = process.argv.slice(2);
@@ -14,7 +14,14 @@ try {
     console.log(
       args[0] === "--json"
         ? JSON.stringify(presets, null, 2)
-        : presets.map((p) => [p.name, p.description, p.triggers.join(", ")].join(" · ")).join("\n"),
+        : presets
+            .map((p) => {
+              const triggers = p.triggers.map((t) =>
+                t === "ticket.ready" ? "ticket.ready (managed queue)" : t,
+              );
+              return [p.name, p.description, triggers.join(", ")].join(" · ");
+            })
+            .join("\n"),
     );
   } else if (command === "run") {
     const { values: v, positionals: n } = parseArgs({
@@ -57,7 +64,7 @@ try {
   } else {
     if (command !== "preview")
       throw new Error(
-        "Usage: bean blueprint list | preview [delivery|review|triage] --repo DIR [--trigger EVENT] [--base REV] [--task FILE] [--json]",
+        "Usage: bean blueprint list | preview [delivery|review|triage] --repo DIR [--schedule EXPR | --trigger EVENT [--event-id ID]] [--base REV] [--task FILE] [--json]",
       );
     const { values: options, positionals } = parseArgs({
       args,
@@ -67,22 +74,38 @@ try {
         task: { type: "string" },
         json: { type: "boolean" },
         trigger: { type: "string" },
+        schedule: { type: "string" },
+        "event-id": { type: "string" },
       },
       allowPositionals: true,
     });
     if (!options.repo || positionals.length > 1)
       throw new Error(
-        "Usage: bean blueprint preview [delivery|review|triage] --repo DIR [--trigger EVENT] [--base REV] [--task FILE] [--json]",
+        "Usage: bean blueprint preview [delivery|review|triage] --repo DIR [--schedule EXPR | --trigger EVENT [--event-id ID]] [--base REV] [--task FILE] [--json]",
       );
-    const selection = selectPreset(positionals[0] ?? "delivery", options.trigger ?? "manual");
+    const { selection, schedule } = previewTrigger(positionals[0] ?? "delivery", {
+      trigger: options.trigger,
+      schedule: options.schedule,
+      eventId: options["event-id"],
+    });
+    const scheduleText = schedule
+      ? `${schedule.expression} · ${schedule.timezone} · ${schedule.due ? "due now" : "not due now"}`
+      : undefined;
     const { repo, base } = resolveBaseline(options.repo, options.base);
     if (selection.name !== "delivery") {
       if (options.task) throw new Error("Only delivery accepts task settings.");
       const preset = presets.find((p) => p.name === selection.name)!;
       console.log(
         options.json
-          ? JSON.stringify({ selection, base, description: preset.description })
-          : [selection.name, selection.trigger, preset.description, base].join(" · "),
+          ? JSON.stringify({
+              selection,
+              base,
+              description: preset.description,
+              ...(schedule ? { schedule } : {}),
+            })
+          : [selection.name, selection.trigger, preset.description, base, scheduleText]
+              .filter(Boolean)
+              .join(" · "),
       );
     } else {
       const task = options.task
@@ -98,7 +121,10 @@ try {
           JSON.stringify(
             {
               ...blueprint,
-              ...(positionals.length || options.trigger ? { selection } : {}),
+              ...(positionals.length || options.trigger || options.schedule !== undefined
+                ? { selection }
+                : {}),
+              ...(schedule ? { schedule } : {}),
               ...(pin.adaptive ? { adaptive: pin.adaptive } : {}),
               ...(pin.workflow_policy === undefined
                 ? {}
@@ -112,6 +138,7 @@ try {
         process.stdout.write(
           `Blueprint ${selection.name} (${selection.trigger}) ${blueprint.digest} (start: ${blueprint.start})\n`,
         );
+        if (scheduleText) process.stdout.write(`Schedule ${scheduleText}\n`);
         if (pin.workflow_policy?.acceptance)
           process.stdout.write(
             "Acceptance " + JSON.stringify(pin.workflow_policy.acceptance) + "\n",

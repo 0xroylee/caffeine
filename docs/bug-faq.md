@@ -56,6 +56,12 @@ The [board layout test](../automation/coffee-bean/test/lark/board-layout.test.ts
 
 In the same Ubuntu job at `43f3e19`, the [board test](../automation/coffee-bean/test/lark/board-herdr.test.ts) timed out after five seconds while launching successive snapshot commands. The runner killed a child and the assertion saw a null status. The test allows 30 seconds for all snapshots. Run `bun test ./test/lark/board-herdr.test.ts` on the runner to verify that the unique pane, duplicate and offline assertions all finish.
 
+## Why did four delivery route tests fail together on Ubuntu?
+
+On [PR #167](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49801484381/job/153434799372) and [PR #169](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49804928696/job/153446556572), the first route recovery case hit Bun’s five-second limit before the remaining cases reported missing files or worker failures. Each case calls the delivery worker repeatedly and temporarily changes the process environment. Check the first timeout before diagnosing the later failures.
+
+From the built automation package, run `bun test ./test/route-delivery.test.ts`. Each [route recovery case](../automation/coffee-bean/test/route-delivery.test.ts) now has 30 seconds, matching the other multi-process delivery tests. In a disposable copy, a 5.2-second delay before the first worker call reproduced the timeout. The same case finished with the longer limit and still failed when the expected launch count was wrong.
+
 ## Why could a resumed Paseo review replace a completed reviewer?
 
 At `a128f87`, save a required pass from reviewer A while B is missing. On a previously rejected tree, replay a legacy save that replaces A, then supply passes for the replacement and B. The controller reached delivery because it looked only for assignments still present in the latest plan.
