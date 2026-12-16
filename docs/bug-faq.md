@@ -1,5 +1,13 @@
 # Bug FAQ
 
+## Why did Lark block a PR that passed review?
+
+In [issue #156](https://github.com/0xroylee/coffee-bean-factory/issues/156), Pi put matching begin and end markers around its findings. The saved report contained the same findings and review details without the markers. In [issue #161](https://github.com/0xroylee/coffee-bean-factory/issues/161), Pi wrapped the entire report instead. The [worker](../automation/coffee-bean/src/lark/paseo-delivery.ts) accepts one matching pair for the assigned attempt around the findings or the full report. The findings and review details must still match the saved text. The [worker tests](../automation/coffee-bean/test/lark/paseo-delivery.test.ts) change a marker, finding or verdict to check that the PR stays blocked.
+
+The same pilot used a worker title like `builder: Lark example`. The role check missed the colon after `builder`. This title form now requires a matching verification record for that worker and role. A wrong ID, workspace or route still blocks the link.
+
+Previously, a sent blocker notice stopped all checks. The [queue test](../automation/coffee-bean/test/lark/delivery-queue.test.ts) restarts with that notice recorded and verifies that the same run can recover once its evidence passes. The listener checks the handoff, reviews and published head again before sharing the link. Leave the saved reports and queue untouched. If the head changes during recovery, a [delayed Slack retry](../automation/coffee-bean/test/plugins/outbound.test.ts) cannot replace the new reason with the old one.
+
 ## Why did Lark ask which repository to use and offer Paseo or Herdr?
 
 In the [handbook pilot](https://github.com/0xroylee/coffee-bean-factory/issues/152), the listener already knew where to file. The [interview](../automation/coffee-bean/src/lark/grill-model.ts) used the destination to select feature-map evidence but omitted it from the prompt when no row matched. It now passes the configured repository whenever it matches the GitHub thread, including on a format retry. The [listener test](../automation/coffee-bean/test/lark/workflow.test.ts) checks that this context reaches the interview before confirmation and stays out of Board requests. [Replay both cases](../examples/benchmarks/lark-intake/README.md#configured-repository) to check that a clear request gets a brief and a conflicting destination still prompts a question.

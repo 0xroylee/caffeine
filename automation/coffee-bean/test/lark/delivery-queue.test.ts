@@ -7,6 +7,118 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createDeliveryQueue, type DeliveryResult } from "../../src/lark/delivery-queue.ts";
 
+for (const reason of [
+  "Independent reviewer report could not be verified.",
+  "Worker identity, workspace or role could not be verified.",
+]) test(`review recovery rechecks only pinned jobs and preserves receipts across restart: ${reason}`, async () => {
+  const db = new DatabaseSync(":memory:");
+  const prUrl = "https://github.com/org/repo/pull/9";
+  const sent: string[] = [];
+  const checks: unknown[] = [];
+  let outcome: DeliveryResult = { state: "blocked", reason, runId: "original" };
+  const open = () => createDeliveryQueue({
+    db, stateDir: tmpdir(),
+    issues: { enabledFor: () => false, row: () => undefined },
+    verifyStart: async () => { throw new Error("unexpected kickoff"); },
+    receipt: () => null,
+    send: async (root, event) => {
+      sent.push(root + "/" + event);
+      return { state: "sent", sentAt: 100 };
+    },
+    backend: { repo: "org/repo", advance: async job => {
+      checks.push(job);
+      return outcome;
+    } },
+  })!;
+  let queue = open();
+  try {
+    const insert = db.prepare(
+      "INSERT INTO implementation_jobs(root,issue_url,request,accepted,state,run_id,reason,notified,verify_start,final_notice) " +
+        "VALUES(?,?,'request','accepted','blocked',?,?,1,1,'sent')",
+    );
+    const issueUrl = "https://github.com/org/repo/issues/1";
+    insert.run("blocked", issueUrl, "original", reason);
+    insert.run("no-run", issueUrl + "1", null, reason);
+    insert.run("other", issueUrl + "2", "other", "Review or required check evidence does not pass.");
+    await queue.close();
+    queue = open();
+    await Promise.all([queue.reconcile(), queue.reconcile()]);
+    assert.deepEqual(checks, [{
+      root: "blocked", issueUrl, request: "request", accepted: "accepted",
+      blueprint: "delivery", expectedRunId: "original", verifyOnly: true,
+    }]);
+    await queue.reconcile();
+    assert.equal(checks.length, 1, "persistent failure must back off");
+    for (outcome of [
+      { state: "running", runId: "original" },
+      { state: "review-ready", runId: "other", prUrl },
+      { state: "review-ready", prUrl },
+      { state: "review-ready", runId: "original", prUrl: "https://github.com/elsewhere/repo/pull/9" },
+    ]) {
+      db.exec("UPDATE implementation_jobs SET next_at=0 WHERE root='blocked'");
+      await queue.reconcile();
+      assert.equal(queue.status("blocked")?.state, "blocked");
+      assert.equal(queue.status("blocked")?.finalNotification, "sent");
+      assert.deepEqual(sent, []);
+    }
+    outcome = { state: "review-ready", runId: "original", prUrl };
+    db.exec("UPDATE implementation_jobs SET next_at=0 WHERE root='blocked'");
+    await queue.reconcile();
+    await queue.close();
+    queue = open();
+    await queue.reconcile();
+    assert.equal(queue.status("blocked")?.state, "review-ready");
+    assert.equal(queue.status("blocked")?.runId, "original");
+    assert.equal(queue.status("blocked")?.prUrl, prUrl);
+    assert.deepEqual(sent, ["blocked/implementation-pr-v1"]);
+    assert.equal(checks.length, 6);
+  } finally {
+    await queue.close();
+    db.close();
+  }
+});
+
+test("a recovered review rechecks an unsent PR and holds an ambiguous receipt", async () => {
+  const db = new DatabaseSync(":memory:");
+  const events: string[] = [];
+  const calls: unknown[] = [];
+  let receipt: string | null = null;
+  const queue = createDeliveryQueue({
+    db, stateDir: tmpdir(), issues: { enabledFor: () => false, row: () => undefined },
+    receipt: (_root, event) => event === "implementation-pr-v1" ? receipt : null,
+    send: async (_root, event) => {
+      events.push(event);
+      if (events.length === 1) return { state: "pending", retryAt: 1 };
+      receipt = "pending";
+      throw new Error("lost response");
+    },
+    backend: { repo: "org/repo", advance: async job => {
+      calls.push(job.verifyOnly);
+      if (calls.length === 2) return { state: "running" };
+      return { state: "review-ready", runId: "pinned", prUrl: "https://github.com/org/repo/pull/9" };
+    } },
+  })!;
+  try {
+    db.exec(`INSERT INTO implementation_jobs(root,issue_url,request,accepted,state,run_id,reason)
+      VALUES('r','https://github.com/org/repo/issues/1','q','a','blocked','pinned',
+      'Independent reviewer report could not be verified.')`);
+    for (let i = 0; i < 4; i++) {
+      db.exec("UPDATE implementation_jobs SET next_at=0");
+      await queue.reconcile();
+      assert.equal(queue.status("r")?.state, "review-ready");
+    }
+    assert.deepEqual(calls, [true, true, true]);
+    assert.deepEqual(events, ["implementation-pr-v1", "implementation-pr-v1"]);
+    assert.equal(queue.status("r")?.finalNotification, "pending");
+    receipt = "sent";
+    await queue.reconcile();
+    assert.equal(queue.status("r")?.finalNotification, "sent");
+  } finally {
+    await queue.close();
+    db.close();
+  }
+});
+
 test("combined queued authorization survives restart and requires its original verifier before launch and retry", async () => {
   const db = new DatabaseSync(":memory:");
   const dir = mkdtempSync(join(tmpdir(), "combined-queue-"));
