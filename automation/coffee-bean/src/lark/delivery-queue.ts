@@ -81,6 +81,7 @@ import { createHash } from "node:crypto";
 
 const WORKSPACE_AMBIGUITY = "Expected exactly one local Paseo workspace for the isolated checkout.";
 export const REVIEW_UNVERIFIED = "Independent reviewer report could not be verified.";
+export const WORKER_UNVERIFIED = "Worker identity, workspace or role could not be verified.";
 const GUIDANCE_EVENT = "implementation-guidance-v1";
 const GUIDANCE_TEXT = "如需我實作、驗證並建立 PR，請在此討論串回「開始實作」。";
 
@@ -405,8 +406,8 @@ export function createDeliveryQueue({
     const core = Effect.gen(function* () {
       const job = row(root);
       if (!job || closed) return;
-      const recheck = !freshResult && job.state === "blocked" && job.reason === REVIEW_UNVERIFIED &&
-        !!job.run_id?.trim();
+      const recheck = !freshResult && job.state === "blocked" && !!job.run_id?.trim() &&
+        (job.reason === REVIEW_UNVERIFIED || job.reason === WORKER_UNVERIFIED);
       const verifyOnly = recheck || (job.state === "review-ready" && !!job.run_id);
       if (job.state === "review-ready" && !freshResult) {
         // A previous send may have landed before our queue row was updated.
@@ -462,7 +463,7 @@ export function createDeliveryQueue({
         throw new Error("Delivery backend returned a different run ID.");
       }
       if ((verifyOnly && result.state === "running") ||
-        (recheck && result.state === "blocked" && result.reason === REVIEW_UNVERIFIED)) {
+        (recheck && result.state === "blocked" && result.reason === job.reason)) {
         // Missing activity cannot turn a verification retry into a new start.
         defer(job);
         if (recheck && !job.notified) yield* advanceProgram(root, true);
@@ -539,10 +540,10 @@ export function createDeliveryQueue({
         const jobs = db
           .prepare(
             "SELECT root FROM implementation_jobs WHERE next_at<=? AND (notified=0 OR " +
-              "(state='blocked' AND reason=? AND length(trim(run_id, char(9,10,13,32)))>0)) " +
+              "(state='blocked' AND reason IN (?,?) AND length(trim(run_id, char(9,10,13,32)))>0)) " +
               "ORDER BY next_at LIMIT 16",
           )
-          .all(Date.now(), REVIEW_UNVERIFIED) as Array<{ root: string; guide?: number }>;
+          .all(Date.now(), REVIEW_UNVERIFIED, WORKER_UNVERIFIED) as Array<{ root: string; guide?: number }>;
         // The transport owns the retry deadline and count. Unknown sends stay pending.
         const invitations = db.prepare(
           "SELECT root FROM implementation_guidance WHERE state='retry' " +

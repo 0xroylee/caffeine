@@ -7,9 +7,11 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createDeliveryQueue, type DeliveryResult } from "../../src/lark/delivery-queue.ts";
 
-test("review recovery rechecks only pinned jobs and preserves receipts across restart", async () => {
+for (const reason of [
+  "Independent reviewer report could not be verified.",
+  "Worker identity, workspace or role could not be verified.",
+]) test(`review recovery rechecks only pinned jobs and preserves receipts across restart: ${reason}`, async () => {
   const db = new DatabaseSync(":memory:");
-  const reason = "Independent reviewer report could not be verified.";
   const prUrl = "https://github.com/org/repo/pull/9";
   const sent: string[] = [];
   const checks: unknown[] = [];

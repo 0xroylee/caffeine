@@ -2,7 +2,9 @@
 
 ## Why did Lark block a PR that passed review?
 
-In [issue #156](https://github.com/0xroylee/coffee-bean-factory/issues/156), Pi put matching begin and end markers around its findings. The saved report contained the same findings and review details without the markers. The [worker](../automation/coffee-bean/src/lark/paseo-delivery.ts) now accepts that pair only for the assigned attempt. The [worker tests](../automation/coffee-bean/test/lark/paseo-delivery.test.ts) change a marker, finding or verdict to check that the PR stays blocked.
+In [issue #156](https://github.com/0xroylee/coffee-bean-factory/issues/156), Pi put matching begin and end markers around its findings. The saved report contained the same findings and review details without the markers. In [issue #161](https://github.com/0xroylee/coffee-bean-factory/issues/161), Pi wrapped the entire report instead. The [worker](../automation/coffee-bean/src/lark/paseo-delivery.ts) accepts one matching pair for the assigned attempt around the findings or the full report. The findings and review details must still match the saved text. The [worker tests](../automation/coffee-bean/test/lark/paseo-delivery.test.ts) change a marker, finding or verdict to check that the PR stays blocked.
+
+The same pilot used a worker title like `builder: Lark example`. The role check missed the colon after `builder`. This title form now requires a matching verification record for that worker and role. A wrong ID, workspace or route still blocks the link.
 
 Previously, a sent blocker notice stopped all checks. The [queue test](../automation/coffee-bean/test/lark/delivery-queue.test.ts) restarts with that notice recorded and verifies that the same run can recover once its evidence passes. The listener checks the handoff, reviews and published head again before sharing the link. Leave the saved reports and queue untouched. If the head changes during recovery, a [delayed Slack retry](../automation/coffee-bean/test/plugins/outbound.test.ts) cannot replace the new reason with the old one.
 

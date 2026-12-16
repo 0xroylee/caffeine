@@ -21,7 +21,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import { runsRoot, runDirName } from "./run-paths.ts";
-import { REVIEW_UNVERIFIED } from "./delivery-queue.ts";
+import { REVIEW_UNVERIFIED, WORKER_UNVERIFIED } from "./delivery-queue.ts";
 export { runDirName } from "./run-paths.ts";
 import { join, resolve } from "node:path";
 import { checkAcceptance } from "../intake-task/open-reviewed-pr.ts";
@@ -35,20 +35,26 @@ export function matchesReviewerReport(latest: string, report: string, attempt?: 
   // marker-bearing text on both sides before accepting equality.
   const fields = ["Review-assignment", "Review-attempt", "Review-scopes", "Reviewed-tree", "VERDICT"];
   const parseFrame = (text: string): { framed: boolean; plain: string } | undefined => {
-    const lines = text.trim().split("\n");
+    // Keep each original newline with its line for byte-for-byte comparison.
+    const parts = text.trim().split(/(?<=\n)/);
+    const lines = parts.map((part) => part.replace(/\r?\n$/, ""));
     const marker = /^\s*=+\s*(BEGIN|END)\s+REVIEW\s+REPORT\b/i;
     if (!lines.some((line) => marker.test(line))) return { framed: false, plain: text.trim() };
-    const trailer = lines.slice(-fields.length);
-    if (
-      lines[0] !== `=====BEGIN REVIEW REPORT ${attempt}=====` ||
-      lines.at(-fields.length - 1) !== `=====END REVIEW REPORT ${attempt}=====` ||
+    if (lines[0] !== `=====BEGIN REVIEW REPORT ${attempt}=====`) return undefined;
+    const endIndex = lines.indexOf(`=====END REVIEW REPORT ${attempt}=====`);
+    if (endIndex < 1) return undefined;
+    if (lines.some((line, i) => i !== 0 && i !== endIndex && marker.test(line))) return undefined;
+    // A findings-only frame must end immediately before the metadata. A
+    // whole-report frame preserves the accepted report's own trailing space.
+    const trailer = lines.slice(endIndex + 1);
+    if (trailer.length && (
+      trailer.length !== fields.length ||
       !fields.every((field, i) => trailer[i]?.startsWith(field + ": ")) ||
       trailer[1] !== "Review-attempt: " + attempt ||
       trailer.at(-1) !== "VERDICT: PASS"
-    ) return undefined;
-    const findings = lines.slice(1, -fields.length - 1);
-    if (findings.some((line) => marker.test(line))) return undefined;
-    return { framed: true, plain: [...findings, ...trailer].join("\n").trim() };
+    )) return undefined;
+    parts.splice(endIndex, 1);
+    return { framed: true, plain: parts.slice(1).join("").trim() };
   };
   const actual = parseFrame(latest), saved = parseFrame(report);
   if (!actual || !saved) return false;
@@ -884,9 +890,11 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           const actualId = actor.Id ?? actor.id ?? actor.agentId;
           const roleSettings = settings.models?.[role] ?? {};
           const pinnedRole = savedRoutes?.[role];
-          // A replacement can switch routes without invalidating a completed sibling.
-          const verification = reviewPlan && role === "review"
-            ? routeEvents?.findLast(e => e.kind === "verified" && e.role === "review" && e.agentId === id)
+          // Accept "builder: task" only with a matching verification for this
+          // agent and role. Legacy titles still follow the original contract.
+          const named = id === runId || namePattern.test(title);
+          const verification = reviewPlan && (role === "review" || !named)
+            ? routeEvents?.findLast(e => e.kind === "verified" && e.role === role && e.agentId === id)
             : undefined;
           const applicable = verification ? verification.route
             : pinnedRole && routeEvents
@@ -900,7 +908,8 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
               (actor.Model ?? actor.model) !== verification.route?.model ||
               (actor.Thinking ?? actor.thinking ?? actor.thinkingOptionId) !== verification.route?.effort)) ||
             resolve(actor.Cwd ?? actor.cwd ?? "") !== checkout ||
-            (id !== runId && !namePattern.test(title)) ||
+            (!named && (!verification || typeof title !== "string" ||
+              !namePattern.test(title.replace(/:(?=\s|$)/g, " ")))) ||
             (roleSettings.model && (actor.Model ?? actor.model) !== roleSettings.model) ||
             (roleSettings.effort &&
               (actor.Thinking ?? actor.thinking ?? actor.thinkingOptionId) !== roleSettings.effort) ||
@@ -909,7 +918,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           ) {
             return {
               state: "blocked",
-              reason: "Worker identity, workspace or role could not be verified.",
+              reason: WORKER_UNVERIFIED,
               runId,
             };
           }
