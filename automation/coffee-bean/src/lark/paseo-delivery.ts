@@ -1036,6 +1036,7 @@ export function createPaseoDelivery({ repo, stateDir, base }: Config) {
     throw new Error("Invalid delivery configuration");
   }
   return {
+    repo,
     async advance(job: Job) {
       selectDelivery(job.blueprint ?? "delivery", "ticket.ready");
       const path = process.versions.bun

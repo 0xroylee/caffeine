@@ -1,14 +1,26 @@
 import { isAbsolute } from "node:path";
-export type ChatConfig = {
+import { githubTicketTracker } from "./github.ts";
+import { linearTracker } from "./linear.ts";
+import type { Tracker } from "../lark/github.ts";
+import type { PluginSettings, TicketTracker } from "./contracts.ts";
+
+export function selectTicketTracker(
+  kind: TicketTracker["kind"],
+  repo: string,
+  teamId: string | undefined,
+  key: string | undefined,
+  github: Tracker,
+): TicketTracker {
+  return kind === "linear"
+    ? linearTracker({ teamId: teamId ?? "", apiKey: key ?? "" })
+    : githubTicketTracker(repo, github);
+}
+
+export type ChatConfig = Omit<PluginSettings, "namespace"> & {
   channelId: string;
-  requester: string;
-  githubRepo: string;
-  tracker: "github" | "linear";
+  tracker: TicketTracker["kind"];
   linearTeamId?: string;
   linearApiKeyEnv?: string;
-  autoStartReady?: boolean;
-  readyStates?: string[];
-  readyLabels?: string[];
 };
 export type SlackConfig = { stateDir: string; deliveryStateDir?: string; chats: ChatConfig[] };
 const ids = (value: unknown): value is string[] =>

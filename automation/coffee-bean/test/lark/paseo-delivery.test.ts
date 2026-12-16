@@ -132,6 +132,11 @@ test("scoped identical reports validate marker lines before equality", () => {
   }
 });
 
+test("chat plugins can pass the configured Paseo backend directly to the queue", () => {
+  const delivery = createPaseoDelivery({ repo: "owner/chat", stateDir: tmpdir() });
+  assert.equal(delivery.repo, "owner/chat");
+});
+
 test("rejects a different preset before starting the delivery worker", async () => {
   const dir = mkdtempSync(join(tmpdir(), "delivery-preset-"));
   try {
