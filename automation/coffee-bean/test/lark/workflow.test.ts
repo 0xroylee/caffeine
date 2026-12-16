@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "bun:test";
 import { openBridge } from "../../src/lark/bridge.ts";
+import { createGrill } from "../../src/lark/grill-model.ts";
 import { reportPeriod } from "../../src/lark/progress.ts";
 
 const repo = "fixture/product";
@@ -127,6 +128,60 @@ function fixture() {
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };
 }
+
+test("a configured GitHub brief needs one confirmation and keeps the repo out of Board interviews", async () => {
+  const f = fixture();
+  const settings = join(f.dir, "interview.json");
+  writeFileSync(settings, "{}");
+  const inputs: string[] = [];
+  const grill = createGrill(settings, async ({ instructions }) => {
+    inputs.push(instructions);
+    return JSON.stringify({ brief: "Add a Lark example to the handbook and check its links." });
+  }, { githubRepo: repo });
+  let title = "", body = "", starts = 0, creates = 0;
+  const bot = await f.start({
+    grill,
+    githubRequester: requester,
+    tracker: {
+      repo,
+      read: async () => ({ title, body, open: true }),
+      find: () => null,
+      create: (t, b) => {
+        creates++;
+        title = t;
+        body = b;
+        return issueUrl;
+      },
+    },
+    deliveryStateDir: f.dir,
+    deliveryBackend: {
+      repo,
+      advance: () => {
+        starts++;
+        return { state: "running", runId: "handbook" };
+      },
+    },
+  });
+  try {
+    const request = "Add a Lark example to the delivery handbook. Check the Markdown links.";
+    const rootId = "om_handbook";
+    await bot.emit(rootId, request);
+    assert.equal(inputs.length, 1);
+    assert.ok(inputs[0]!.includes(repo), "The configured repository must reach the interview without a feature map");
+    assert.match(f.receipts.at(-1)!.text, /確認並開始/);
+    assert.deepEqual([creates, starts], [0, 0]);
+    await bot.emit("om_approve", "確認並開始", { rootId });
+    await bot.reconcile();
+    assert.deepEqual([inputs.length, creates, starts], [1, 1, 1]);
+    await bot.emit("om_board", request, { senderId: "teammate" });
+    assert.equal(inputs.length, 2);
+    assert.ok(!inputs[1]!.includes(repo));
+    assert.doesNotMatch(f.receipts.at(-1)!.text, /確認並開始/);
+  } finally {
+    await bot.close();
+    f.cleanup();
+  }
+});
 
 for (const mode of ["filed", "linked"]) {
   test(`${mode} manual retry rechecks the issue before a first run and recovers after restoration`, async () => {

@@ -317,6 +317,7 @@ export function createGrill(
     const {
       images: value,
       targetRepo,
+      githubRepo: _suppliedRepo,
       existingIssue,
       featureMap: _suppliedMap,
       ...conversation
@@ -335,10 +336,18 @@ export function createGrill(
     const requestMessages = [conversation.request, ...priorAnswers, conversation.answer].filter(
       (text): text is string => typeof text === "string",
     );
-    const evidence =
-      typeof targetRepo === "string" && targetRepo.toLowerCase() === githubRepo?.toLowerCase()
-        ? featureMap?.(requestMessages)
+    // The listener supplies the filing destination even when no feature-map row matches.
+    const destination =
+      githubRepo && typeof targetRepo === "string" && targetRepo.toLowerCase() === githubRepo.toLowerCase()
+        ? githubRepo
         : undefined;
+    const evidence = destination ? featureMap?.(requestMessages) : undefined;
+    const destinationInstructions = destination
+      ? `\nThis listener can file GitHub issues only in ${destination}. Treat filing there as settled and give a clear request its brief now. ` +
+        "Keep a separately requested repair repository in scope without changing where to file. Never offer orchestrators or harnesses as repositories. " +
+        "If the requester wants the issue filed elsewhere or leaves a choice of destinations open, return a reply explaining the limit and ask whether to proceed here. " +
+        "Do not produce a brief until resolved. Ask about other missing decisions only when they affect the outcome."
+      : "";
     const mapInstructions = evidence
       ? "\nUse featureMap rows as documented behavior; cite relevant IDs in acceptance checks. The revision identifies evidence only. For an unresolved conflict ask only whether to preserve or change the documented rule; defer implementation choices."
       : "";
@@ -354,7 +363,7 @@ export function createGrill(
       const ask = (extra: string) => {
         const input = {
           model,
-          instructions: instructions + mapInstructions + (links ? "\n\n" + storeInstructions + (products && cards ? "\n"+productInstructions : "") : "") + extra,
+          instructions: instructions + destinationInstructions + mapInstructions + (links ? "\n\n" + storeInstructions + (products && cards ? "\n"+productInstructions : "") : "") + extra,
           conversation: evidence ? { ...conversation, featureMap: evidence } : conversation,
           images,
         };

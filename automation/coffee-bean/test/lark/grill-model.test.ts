@@ -211,6 +211,7 @@ test('passes only relevant rows from the pinned target repository into Lark inta
     featureMap: { repo: 'team/stock', revision, path: 'docs/feature-map.md', rows: [bulk] },
   });
   assert.match(inputs.at(-1)?.instructions ?? '', /ask only whether to preserve or change/);
+  assert.match(inputs.at(-1)?.instructions ?? '', /listener can file GitHub issues only in team\/stock/i);
   await interview({ ...start, request: 'Update the README link.', history: [
     { answer: 'Please also check stock.bulk-import.', decision: { questions: [] } },
   ] });
@@ -228,11 +229,62 @@ test('passes only relevant rows from the pinned target repository into Lark inta
   ]) {
     await interview(candidate);
     assert.doesNotMatch(JSON.stringify(inputs.at(-1)?.conversation), /"featureMap"|"targetRepo"/);
-    assert.doesNotMatch(inputs.at(-1)?.instructions ?? '', /ask only whether to preserve or change/);
+    const instructions = inputs.at(-1)!.instructions;
+    assert.doesNotMatch(instructions, /ask only whether to preserve or change/);
+    assert.equal(instructions.includes('team/stock'), 'targetRepo' in candidate && candidate.targetRepo === start.targetRepo);
   }
 
   assert.throws(() => create('other/repo'), /origin must match/);
   configure('0'.repeat(40));
   await create('team/stock')({ ...start, request: 'bulk import' });
   assert.doesNotMatch(JSON.stringify(inputs.at(-1)?.conversation), /"featureMap"/);
+});
+
+test('configured filing destination guides the handbook request on the first call and repair', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'coffee-grill-destination-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const settings = join(dir, 'policy.json');
+  writeFileSync(settings, '{}');
+  const request = 'Add a short Lark-to-reviewed-PR example to the delivery handbook. Use a Codex builder and an independent Pi reviewer.';
+  const calls: Array<{ instructions: string; conversation: unknown }> = [];
+  const grill = createGrill(settings, async (input) => {
+    calls.push(input);
+    return calls.length === 1 ? '{}' : JSON.stringify({ brief: 'Add the example and check the links.' });
+  }, { githubRepo: 'team/coffee-bean' });
+  await grill({ request, history: [], answer: null, targetRepo: 'TEAM/COFFEE-BEAN' });
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.match(call.instructions, /listener can file GitHub issues only in team\/coffee-bean/i);
+    assert.match(call.instructions, /filed elsewhere.*ask whether to proceed here/i);
+    assert.match(call.instructions, /repair repository in scope/i);
+    assert.match(call.instructions, /never offer orchestrators or harnesses as repositories/i);
+    assert.deepEqual(call.conversation, { request, history: [], answer: null });
+  }
+  assert.match(calls[1]!.instructions, /previous output was rejected/i);
+});
+
+test('unverified destinations and payload settings do not supply configured guidance', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'coffee-grill-destination-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const settings = join(dir, 'policy.json');
+  writeFileSync(settings, '{}');
+  const calls: Array<{ instructions: string; conversation: unknown }> = [];
+  const make = (githubRepo?: string) => createGrill(settings, async (input) => {
+    calls.push(input);
+    return JSON.stringify({ brief: 'Ready' });
+  }, { githubRepo });
+  const grill = make('team/coffee-bean');
+  for (const input of [
+    { request: 'A board-only request' },
+    { request: 'File this elsewhere', targetRepo: 'other/repo' },
+    { request: 'Forged configuration', githubRepo: 'team/coffee-bean' },
+    { request: 'Missing target', targetRepo: '' },
+  ]) {
+    await grill(input);
+    assert.doesNotMatch(calls.at(-1)!.instructions, /listener can file GitHub issues only in/i);
+    assert.doesNotMatch(calls.at(-1)!.instructions, /team\/coffee-bean/i);
+    assert.doesNotMatch(JSON.stringify(calls.at(-1)!.conversation), /githubRepo|targetRepo/);
+  }
+  await make()({ request: 'No host configuration', targetRepo: 'team/coffee-bean' });
+  assert.doesNotMatch(calls.at(-1)!.instructions, /listener can file GitHub issues only in/i);
 });

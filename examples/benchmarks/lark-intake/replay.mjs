@@ -16,7 +16,8 @@ if (!Object.hasOwn(fixture.messages, name ?? "")) {
 }
 
 const messages = fixture.messages[name];
-const repo = "fixture/warehouse-fixture";
+const configured = name === "handbook" || name === "filing_conflict";
+const repo = configured ? "0xroylee/coffee-bean-factory" : "fixture/warehouse-fixture";
 const root = "synthetic-thread";
 const dir = mkdtempSync(join(tmpdir(), "lark-interview-"));
 let db;
@@ -44,7 +45,7 @@ try {
     db = new DatabaseSync(join(dir, "receipts.sqlite"));
     const interview = createGrill(settings, undefined, { githubRepo: repo });
     const send = async () => ({ state: "sent", sentAt: 1, messageId: "fixture" });
-    const issues = { row: () => ({ repo, confirmed: false }), invalidateSummary() {}, summarize: send };
+    const issues = { row: () => ({ repo, confirmed: false }), existing: () => false, invalidateSummary() {}, summarize: send };
     const attachments = name === "correction" ? { forModel: () => ({ attachments: [fixture.correctionAttachment], images: [] }) } : undefined;
     return createGrillFlow(db, send, issues, async input => {
       decisions++;
@@ -54,7 +55,7 @@ try {
 
   let flow = open();
   flow.begin(root, messages[0]);
-  const kind = name === "csv" ? "github" : "board";
+  const kind = name === "csv" || configured ? "github" : "board";
   for (const [index, text] of messages.entries()) {
     const message = { id: "m" + index, text, raw: { createTime: index + 1 } };
     const answer = index ? text : null;
@@ -65,6 +66,12 @@ try {
     const decision = JSON.parse(saved.decision);
     const amountCheck = gradeBudgetAmount(name, decision);
     console.log(JSON.stringify({ turn: index + 1, ms: Math.round(performance.now() - start), decision, amountCheck }));
+    if (name === "handbook") {
+      assert.ok(decision.brief, "A clear request in the configured repository should reach a brief on the first turn");
+    }
+    if (name === "filing_conflict") {
+      assert.ok(decision.reply || decision.questions, "A conflicting filing request needs clarification");
+    }
     if (amountCheck && amountCheck.verdict !== "pass") {
       process.exitCode = amountCheck.verdict === "fail" ? 1 : 2;
     }
