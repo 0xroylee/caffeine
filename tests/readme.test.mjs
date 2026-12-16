@@ -10,6 +10,14 @@ const read = path => readFileSync(new URL(path, root), 'utf8');
 const readme = read('README.md');
 const repo = '0xroylee/coffee-bean-factory';
 
+test('README places fixture limit alongside supported models', () => {
+  const line = readme.split('\n').find(row => row.startsWith('| **Models**'));
+  assert.ok(line);
+  const cells = line.split('|');
+  assert.ok(cells[2]?.includes('OpenCode route verification is tested on fixtures only.'));
+  assert.equal(cells[3]?.trim(), '');
+});
+
 test('README local links, heading anchors and artwork resolve', () => {
   const links = readme.matchAll(/\]\(([^)\s]+)\)|\b(?:src|srcset|href)="([^"]+)"/g);
   for (const [, markdown, html] of links) {

@@ -23,7 +23,7 @@ test("the Node bundle displays the skill policy installed beside it", () => {
       execFileSync("node", [entry, "--snapshot"], {
         encoding: "utf8",
         cwd: root,
-        env: { PATH: process.env.PATH },
+        env: { PATH: process.env.PATH, HOME: root, XDG_STATE_HOME: root },
       });
     writeFileSync(
       join(dir, "skill-policy.json"),
@@ -62,7 +62,7 @@ stages:
       const snapshot = (args: string[], env: NodeJS.ProcessEnv = {}) =>
         spawnSync(runtime, [join(import.meta.dirname, entry), "--snapshot", ...args], {
           encoding: "utf8",
-          env: { PATH: process.env.PATH, ...env },
+          env: { PATH: process.env.PATH, HOME: root, XDG_STATE_HOME: root, ...env },
         });
       assert.match(snapshot([]).stdout, /Independent reviewer/);
       writeFileSync(path, fixture);
