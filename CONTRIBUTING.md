@@ -17,7 +17,7 @@ node workflow/board.mjs --view blueprint --snapshot
 
 Use a full `bun install --frozen-lockfile` and `bun run build` before working on the plugin or running the full test suite.
 
-The [Core isolation workflow](.github/workflows/core-isolation.yml) runs on every pull request with production dependencies only. It builds in a temporary directory without Lark source, checks listener dependencies and tests the installed CLI. The [live Lark regression check](automation/coffee-bean/lark/README.md#verify-saved-deliveries-against-lark) runs separately on a configured host.
+The [Core isolation workflow](.github/workflows/core-isolation.yml) runs on pull requests that need full CI, with production dependencies only. It builds in a temporary directory without Lark source, checks listener dependencies and tests the installed CLI. The [live Lark regression check](automation/coffee-bean/lark/README.md#verify-saved-deliveries-against-lark) runs separately on a configured host.
 
 ## Check the README
 
@@ -25,7 +25,11 @@ Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24
 
 ## Check a change
 
-[CI](.github/workflows/ci.yml) runs the automation suite on Ubuntu and checks installation and filesystem behavior on macOS. Both jobs must pass for **CI / required**. On pushes to `main`, CI also packages the runtime and [tests a clean installation](scripts/release/smoke.sh). To reproduce the suite, follow the [automation guide](automation/coffee-bean/AGENTS.md) and run `node --test tests/*.test.mjs` at the repository root after building.
+[CI](.github/workflows/ci.yml) runs only the README checks for pull requests limited to `examples/`, Markdown under `docs/`, `README.md` and `CONTRIBUTING.md`. Tests under `examples/` are manual. Changes to skills, scorers, code or workflows still get full CI, even alongside examples. A new commit cancels the previous CI run for that PR.
+
+Full CI splits the Ubuntu tests across three parallel jobs. A fourth Ubuntu job runs lint, type checks, bundle checks, runtime parity and installation tests. macOS checks installation and filesystem behavior. **CI / required** checks the README result on the short path and requires all five matrix jobs on the full path. Each push to `main` runs full CI and [tests a clean installation](scripts/release/smoke.sh) from the release archive.
+
+To reproduce the suite, follow the [automation guide](automation/coffee-bean/AGENTS.md) and run `node --test tests/*.test.mjs` at the repository root after building. To replay one shard from `automation/coffee-bean`, run `bun test --shard=1/3 --parallel=2 --timings=../../.github/bun-test-timings.json` with the shard number from CI. The [timing hints](.github/bun-test-timings.json) estimate slower files in milliseconds. Bun still discovers new tests automatically.
 
 ## Preview a release
 

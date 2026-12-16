@@ -1,6 +1,6 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -463,16 +463,6 @@ test("provider mismatch outranks missing Fast evidence", () => {
     f.close();
   }
 });
-test("README places fixture limit alongside supported models", () => {
-  const line = readFileSync(resolve(import.meta.dir, "../../../README.md"), "utf8")
-    .split("\n")
-    .find((x) => x.startsWith("| **Models**"));
-  assert.ok(line);
-  const cells = line.split("|");
-  assert.ok(cells[2]?.includes("OpenCode route verification is tested on fixtures only."));
-  assert.equal(cells[3]?.trim(), "");
-});
-
 test("provider field mismatches outrank other missing provider fields", () => {
   const c = fixture("claude"),
     x = fixture("codex"),
