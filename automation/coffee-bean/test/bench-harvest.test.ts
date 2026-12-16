@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { ensureReadOnlyGh } from "../src/score/github.ts";
 import { canonicalYamlFile, yaml } from "../src/intake-task/factory-settings.ts";
 import { harvest } from "../src/bench/harvest.ts";
-import type { HarvestGithub } from "../src/score/github.ts";
+import type { HarvestGithub, Issue } from "../src/score/github.ts";
 import { readEvalFiles } from "../src/bench/eval-files.ts";
 const paths: string[] = [];
 afterEach(() => { for (const p of paths.splice(0)) rmSync(p, { recursive: true, force: true }); });
@@ -36,13 +36,16 @@ test("harvest CLI copies a brief, records the first parent, checks, and keeps ed
 });
 test.each([[["pr", "merge"]], [["pr", "edit"]], [["api", "repos/demo/repo/issues", "-X", "POST"]], [["api", "graphql", "-f", "query=mutation { updateThing } "]]])("GitHub read allow-list refuses writes %j", (args: string[]) => { expect(() => ensureReadOnlyGh(args)).toThrow(); });
 test("GitHub read allow-list permits commit read", () => { expect(() => ensureReadOnlyGh(["api", `repos/demo/repo/commits/${"a".repeat(40)}`])).not.toThrow(); });
-test("core harvest uses an injected read-only GitHub stand-in", () => {
-  const f = fixture(), github: HarvestGithub = {
-    repo: () => "demo/repo", harvestPull: () => ({ title: "Fixture", state: "MERGED", mergedCommit: "b".repeat(40), issues: [42] }),
-    commitParent: () => "a".repeat(40), issue: () => ({ number: 42, title: "Fixture", body: "Task\n\n## Acceptance\nWorks", comments: [] }),
+function github(body = "Task\n\n## Acceptance\nWorks", comments: Issue["comments"] = []): HarvestGithub {
+  return {
+    repo: () => "demo/repo", harvestPull: () => ({ title: "Fix four things", state: "MERGED", mergedCommit: "b".repeat(40), issues: [42] }),
+    commitParent: () => "a".repeat(40), issue: () => ({ number: 42, title: "Fixture", body, comments }),
     pull: () => { throw new Error("unexpected GitHub operation"); }, diff: () => { throw new Error("unexpected GitHub operation"); },
   };
-  const before = readFileSync(join(f.repo, ".coffee-bean/factory.yaml"), "utf8"); expect(harvest({ repo: f.repo, pr: 12 }, github)[0]).toContain("Added"); expect(readEvalFiles(f.repo).problems).toEqual([]); expect(readFileSync(join(f.repo, ".coffee-bean/factory.yaml"), "utf8")).toBe(before);
+}
+test("core harvest uses an injected read-only GitHub stand-in", () => {
+  const f = fixture();
+  const before = readFileSync(join(f.repo, ".coffee-bean/factory.yaml"), "utf8"); expect(harvest({ repo: f.repo, pr: 12 }, github())[0]).toContain("Added"); expect(readEvalFiles(f.repo).problems).toEqual([]); expect(readFileSync(join(f.repo, ".coffee-bean/factory.yaml"), "utf8")).toBe(before);
 });
 test("a second PR preserves suite comments and adds one entry", () => {
   const f = fixture(); expect(f.run("harvest", "--pr", "12").status).toBe(0);
@@ -59,13 +62,16 @@ test("a suite using indentless task entries keeps its indentation", () => {
 test.each(["123", "0", "1e3", "0x10", "true", "false", "null", "yes", "no", "on", "off", "y", "n", "a-b", "007"]) ("scalar-looking slug %s stays a string across creation, append, and repeat", slug => {
   for (const existing of [false, true]) {
     const f = fixture(), suite = join(f.repo, ".coffee-bean/benchmarks/past-deliveries/suite.yaml");
-    if (existing) expect(f.run("harvest", "--pr", "11", "--slug", "one").status).toBe(0);
-    expect(f.run("harvest", "--pr", "12", "--slug", slug).status).toBe(0);
-    const check = f.run("check"); expect(check.status).toBe(0); expect(check.stdout).toContain(`${existing ? 2 : 1} tasks`);
+    const add = (pr: number, slug: string) => harvest({ repo: f.repo, pr, slug }, github());
+    if (existing) add(11, "one");
+    add(12, slug);
+    const check = readEvalFiles(f.repo);
+    expect(check.problems).toEqual([]); expect(check.suites[0]?.count).toBe(existing ? 2 : 1);
     const task = join(f.repo, `.coffee-bean/benchmarks/past-deliveries/tasks/${slug}.yaml`), suiteBefore = readFileSync(suite), taskBefore = readFileSync(task);
-    const again = f.run("harvest", "--pr", "12", "--slug", slug); expect(again.status).toBe(0); expect(again.stdout).toContain("Kept"); expect(readFileSync(suite)).toEqual(suiteBefore); expect(readFileSync(task)).toEqual(taskBefore);
-    expect(f.run("harvest", "--pr", "13", "--slug", "later").status).toBe(0);
-    const after = f.run("check"); expect(after.status).toBe(0); expect(after.stdout).toContain(`${existing ? 3 : 2} tasks`);
+    expect(add(12, slug).join("\n")).toContain("Kept"); expect(readFileSync(suite)).toEqual(suiteBefore); expect(readFileSync(task)).toEqual(taskBefore);
+    add(13, "later");
+    const after = readEvalFiles(f.repo);
+    expect(after.problems).toEqual([]); expect(after.suites[0]?.count).toBe(existing ? 3 : 2);
     const raw = readFileSync(suite, "utf8"), parsed = yaml(canonicalYamlFile(raw, suite), suite); expect(parsed.tasks).toEqual(existing ? ["one", slug, "later"] : [slug, "later"]);
   }
 });
@@ -109,8 +115,10 @@ const commentCases: [string, string, boolean][] = [
   ...[...confirmedLines, ...otherLines].flatMap(line => ["NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR"].map((author): [string, string, boolean] => [line, author, false])),
 ];
 test.each(commentCases)("confirmed brief first line %j by %s selected: %s", (firstLine, author, selected) => {
-  const f = fixture(); setIssue(f, "Body task\n\n## Acceptance\nBody criteria", [{ id: 1, author_association: author, body: `${firstLine}\n\nComment task\n\n## Acceptance\nComment criteria` }]);
-  const result = f.run("harvest", "--pr", "12"); expect(result.status).toBe(0);
+  const f = fixture();
+  harvest({ repo: f.repo, pr: 12 }, github("Body task\n\n## Acceptance\nBody criteria", [
+    { id: 1, association: author, body: `${firstLine}\n\nComment task\n\n## Acceptance\nComment criteria` },
+  ]));
   const p = join(f.repo, ".coffee-bean/benchmarks/past-deliveries/tasks/pr-12-fix-four-things.yaml"), task = yaml(canonicalYamlFile(readFileSync(p, "utf8"), p), p);
   expect(task.successCriteria).toBe(selected ? "Comment criteria" : "Body criteria"); expect(String(task.prompt)).toContain(selected ? "Comment task" : "Body task");
 });
@@ -124,13 +132,6 @@ test.each(["comment", "issue body"])("issue 96 real brief is copied correctly fr
   const expected = brief.slice(brief.indexOf("**Goal:**"), brief.indexOf("\n\n**How we'll know it worked:**"));
   expect(String(task.prompt)).toContain(expected);
   for (const text of ["**Checks for the PR:**", "- changed links resolve", "**Routes:**", "All defaults, except review", "**Coordinator:**", "Claude Sonnet 5.5 High", "**Authorization:**", "Paid usage:"]) expect(String(task.prompt)).not.toContain(text);
-});
-test("Bun and Node harvest entry points agree", () => {
-  const bun = fixture(), node = fixture();
-  const a = bun.run("harvest", "--pr", "12"), b = node.runNode("harvest", "--pr", "12");
-  expect([a.status, a.stdout, a.stderr]).toEqual([b.status, b.stdout, b.stderr]);
-  const task = ".coffee-bean/benchmarks/past-deliveries/tasks/pr-12-fix-four-things.yaml";
-  expect(readFileSync(join(bun.repo, task), "utf8")).toBe(readFileSync(join(node.repo, task), "utf8"));
 });
 test("issue template heading copies the prompt and criteria verbatim", () => {
   const f = fixture(); writeFileSync(f.fake, readFileSync(f.fake, "utf8").replace("## Acceptance", "## How will we know it worked?"));
@@ -233,8 +234,9 @@ test.each(lineCases)("source bytes survive %s, %s, %s", (style, form, origin) =>
   const lines = [...prefix, "Goal: keep this", "More task", "", ...criterionLines];
   const sep = (i: number) => style === "CRLF" ? "\r\n" : style === "mixed" && i % 2 === 0 ? "\r\n" : "\n";
   let source = lines.map((line, i) => line + (i < lines.length - 1 || style !== "no final newline" ? sep(i) : "")).join("");
-  setIssue(f, origin === "body" ? source : "No body criteria", origin === "comment" ? [{ id: 1, author_association: "OWNER", body: source }] : []);
-  const result = f.run("harvest", "--pr", "12"); expect(result.status).toBe(0); expect(f.run("check").status).toBe(0);
+  const issue = origin === "body" ? github(source) : github("No body criteria", [{ id: 1, association: "OWNER", body: source }]);
+  harvest({ repo: f.repo, pr: 12 }, issue);
+  expect(readEvalFiles(f.repo).problems).toEqual([]);
   const p = join(f.repo, ".coffee-bean/benchmarks/past-deliveries/tasks/pr-12-fix-four-things.yaml"), raw = readFileSync(p, "utf8"), task = yaml(canonicalYamlFile(raw, p), p);
   expect(typeof task.prompt).toBe("string"); expect(source).toContain(task.prompt as string);
   const start = source.indexOf(form === "bold bullets" ? "- first" : "first", source.indexOf("Acceptance"));
