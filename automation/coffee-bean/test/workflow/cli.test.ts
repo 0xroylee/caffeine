@@ -191,12 +191,75 @@ function exercise(target: "pr" | "local") {
       );
     const preview = invoke("blueprint", "preview", "--repo", repo, "--task", task, "--json");
     if (local) {
+      const rawPreview = (...args: string[]) =>
+        spawnSync(bean, ["blueprint", "preview", ...args, "--repo", repo], {
+          cwd: repo,
+          encoding: "utf8",
+        });
+      const implicit = rawPreview("--task", task, "--json");
+      expect(implicit.stdout).toBe(JSON.stringify(preview, null, 2) + "\n");
+      expect(preview).not.toHaveProperty("selection");
+      const scheduled = rawPreview("--schedule", "* * * * *", "--json");
+      expect(scheduled.status).toBe(0);
+      expect(JSON.parse(scheduled.stdout)).toEqual({
+        ...preview,
+        selection: { name: "delivery", trigger: "schedule" },
+        schedule: { expression: "* * * * *", timezone: "UTC", due: true },
+      });
+      const later = `${(new Date().getUTCMinutes() + 2) % 60} * * * *`;
+      const plain = rawPreview("review", "--schedule", later);
+      expect(plain.status).toBe(0);
+      expect(plain.stdout).toContain(`${later} · UTC · not due now`);
+      const advisory = rawPreview("review", "--schedule", "* * * * *", "--json");
+      expect(JSON.parse(advisory.stdout)).toEqual({
+        selection: { name: "review", trigger: "schedule" },
+        base: baseline,
+        description: "Review a diff against a brief without changing files",
+        schedule: { expression: "* * * * *", timezone: "UTC", due: true },
+      });
+      const event = rawPreview(
+        "triage",
+        "--trigger",
+        "ticket.created",
+        "--event-id",
+        "private-id",
+        "--json",
+      );
+      expect(event.status).toBe(0);
+      expect(event.stdout).not.toContain("private-id");
+      expect(JSON.parse(event.stdout)).toEqual({
+        selection: { name: "triage", trigger: "ticket.created" },
+        base: baseline,
+        description: "Investigate a ticket and recommend a next step",
+      });
+      const bare = rawPreview("triage", "--trigger", "ticket.created", "--json");
+      expect(bare.stdout).toBe(event.stdout);
+      expect(bare.stdout).toBe(
+        JSON.stringify({
+          selection: { name: "triage", trigger: "ticket.created" },
+          base: baseline,
+          description: "Investigate a ticket and recommend a next step",
+        }) + "\n",
+      );
+      for (const args of [
+        ["--schedule", "invalid"],
+        ["--schedule", "* * * * *", "--trigger", "manual"],
+        ["--schedule", "* * * * *", "--event-id", "private-id"],
+        ["--event-id", "private-id"],
+      ]) {
+        const rejected = rawPreview(...args);
+        expect(rejected.status).not.toBe(0);
+        expect(rejected.stdout + rejected.stderr).not.toContain("private-id");
+      }
       expect(invoke("blueprint", "list", "--json")).toContainEqual(
         expect.objectContaining({
           name: "delivery",
           triggers: ["manual", "ticket.ready", "schedule"],
         }),
       );
+      const list = execFileSync(bean, ["blueprint", "list"], { encoding: "utf8" });
+      for (const name of ["delivery", "review", "triage"]) expect(list).toContain(name);
+      expect(list).toContain("ticket.ready (managed queue)");
       for (const trigger of ["manual", "ticket.ready"]) {
         expect(
           invoke(
@@ -273,9 +336,15 @@ function exercise(target: "pr" | "local") {
     if (local) {
       expect(named("unknown").status).toBe(3);
       expect(named().status).toBe(3);
+      const managed = named("delivery", "--trigger", "ticket.ready", "--event-id", "github:1");
+      expect(managed.status).toBe(3);
+      expect(JSON.parse(managed.stdout).error).toContain("queue");
+      expect(named("delivery", "--trigger", "manual", "--schedule", "* * * * *").status).toBe(3);
+      expect(named("delivery", "--trigger", "schedule").status).toBe(3);
+      expect(delivery("start", [...start, "--trigger", "manual"], 3).error).toContain("Usage");
     }
     let flow = local
-      ? JSON.parse(named("delivery").stdout).workflow
+      ? JSON.parse(named("delivery", "--trigger", "manual").stdout).workflow
       : invoke(
           ...workflow("init", "--checkpoints", json(join(scratch, "ids.json"), ["CP1", "CP2"])),
         );

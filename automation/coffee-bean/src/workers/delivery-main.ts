@@ -31,9 +31,10 @@ import {
 } from "../workflow/engine.ts";
 import { recordDelivery } from "../performance/collect.ts";
 import { triggeredRun } from "../workflow/trigger.ts";
-import { selectDelivery } from "../workflow/presets.ts";
+import { deliveryPreset } from "../workflow/presets.ts";
 
 const usage = `Usage: bean delivery start --run NEW_DIR --repo DIR --brief FILE --task FILE
+       bean blueprint run delivery --run DIR --repo DIR --brief FILE --task FILE [--trigger manual | --schedule CRON]
        bean delivery resume|status --run DIR
        bean delivery correct --run DIR --brief FILE (local Pi workers)
 Options: --json, --checkpoints FILE (JSON array of goals), --max-attempts N (default 20)
@@ -312,6 +313,8 @@ async function main() {
       "max-attempts": { type: "string" },
       "wait-ms": { type: "string" },
       json: { type: "boolean" },
+      trigger: { type: "string" },
+      "event-id": { type: "string" },
       schedule: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
@@ -346,13 +349,22 @@ async function main() {
     )
   )
     throw new Refused(usage);
-  if (values.schedule !== undefined && requested !== "run") throw new Refused(usage);
+  if (
+    requested !== "run" &&
+    (values.schedule !== undefined ||
+      values.trigger !== undefined ||
+      values["event-id"] !== undefined)
+  )
+    throw new Refused(usage);
   let selectedRun = values.run;
   if (cmd === "start") {
-    const name = selectDelivery(positionals[1] ?? "delivery", "manual");
-    const entry = triggeredRun(name, {
+    if (requested === "run" && positionals[1] !== deliveryPreset.name)
+      throw new Refused("Expected delivery preset.");
+    const entry = triggeredRun(deliveryPreset.name, {
       repo: options.repo!,
       run: selectedRun,
+      trigger: values.trigger,
+      eventId: values["event-id"],
       schedule: values.schedule,
     });
     if (!entry) {

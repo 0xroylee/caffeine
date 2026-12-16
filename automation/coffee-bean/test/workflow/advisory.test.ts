@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { advise } from "../../src/workflow/advisory.ts";
-import { triggeredRun } from "../../src/workflow/trigger.ts";
+import { previewTrigger, triggeredRun } from "../../src/workflow/trigger.ts";
 import { selectDelivery } from "../../src/workflow/presets.ts";
 
 test("a scheduled run is scoped to the UTC minute and stable across retries", () => {
@@ -19,6 +19,48 @@ test("a scheduled run is scoped to the UTC minute and stable across retries", ()
   expect(() => triggeredRun("triage", { ...options, schedule: "invalid" })).toThrow();
   expect(() => triggeredRun("triage", { ...options, trigger: "ticket.created" })).toThrow();
   expect(() => selectDelivery("triage", "manual")).toThrow();
+});
+
+test("preview and run use the same UTC minute for every preset", () => {
+  const options = { repo: ".", run: "runs", schedule: "5 10 * * 1" };
+  for (const name of ["delivery", "review", "triage"] as const) {
+    for (const due of [true, false]) {
+      const now = new Date(due ? "2026-12-14T10:05:59Z" : "2026-12-14T10:06:00Z");
+      expect(previewTrigger(name, options, now)).toEqual({
+        selection: { name, trigger: "schedule" },
+        schedule: { expression: options.schedule, timezone: "UTC", due },
+      });
+      expect(Boolean(triggeredRun(name, options, now))).toBe(due);
+    }
+  }
+});
+
+test("inspecting a trigger grants no authority to run a managed ticket", () => {
+  const local = { repo: ".", run: "runs", trigger: "ticket.ready" };
+  expect(previewTrigger("delivery", local).selection.trigger).toBe("ticket.ready");
+  for (const input of [local, { ...local, eventId: "github:1" }])
+    expect(() => triggeredRun("delivery", input)).toThrow(/queue/);
+  expect(() => previewTrigger("delivery", { ...local, eventId: "github:1" })).toThrow(/queue/);
+});
+
+test("event previews keep IDs private and reject the same conflicts as runs", () => {
+  const event = { trigger: "ticket.created", eventId: "linear:team/1" };
+  expect(previewTrigger("triage", event)).toEqual({
+    selection: { name: "triage", trigger: event.trigger },
+  });
+  for (const flags of [
+    { ...event, eventId: " " },
+    { ...event, schedule: "* * * * *" },
+    { ...event, trigger: "schedule" },
+    { ...event, trigger: "manual" },
+    { eventId: event.eventId },
+    { schedule: "" },
+    { schedule: "61 * * * *" },
+    { trigger: "manual", schedule: "* * * * *" },
+  ]) {
+    expect(() => previewTrigger("triage", flags)).toThrow();
+    expect(() => triggeredRun("triage", { ...flags, repo: ".", run: "runs" })).toThrow();
+  }
 });
 
 test("ticket and review events reuse completed reports and never count as delivery approval", () => {
