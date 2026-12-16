@@ -145,6 +145,82 @@ test("a rejected PR is exposed as unsent only when due and a blocker clears its 
   }
 });
 
+for (const updated of ["implementation-pr-v1", "implementation-blocked-head"]) {
+  test(`${updated} supersedes a rate-limited blocker after recovery`, async () => {
+    const db = new DatabaseSync(":memory:");
+    let now = 1000;
+    const sent: string[] = [];
+    const transport = durableTransport(db, async (_root, text) => {
+      sent.push(text);
+      if (sent.length === 1) throw Object.assign(new Error("429"), {
+        code: "slack_webapi_rate_limited_error", retryAfter: 1,
+      });
+      return { id: "receipt", timestamp: now };
+    }, () => now);
+    try {
+      await transport.send("r", "implementation-blocked-review", "Blocked");
+      const latest = updated === "implementation-pr-v1" ? "Verified" : "Head changed";
+      if (updated === "implementation-pr-v1") await transport.send("r", updated, latest);
+      now += 1000;
+      await transport.retryDue(async (_root, _event, retry) => {
+        await transport.send("r", updated, latest);
+        await retry();
+        return true;
+      });
+      await transport.retryDue();
+      expect(sent).toEqual(["Blocked", latest]);
+    } finally {
+      db.close();
+    }
+  });
+}
+
+for (const superseded of [false, true]) {
+  test(`due blocker retry follows the ${superseded ? "new" : "current"} queue reason`, async () => {
+    const { createPluginFlow } = await import("../../src/plugins/flow.ts");
+    const db = new DatabaseSync(":memory:");
+    const stateDir = mkdtempSync(join(tmpdir(), "blocker-retry-"));
+    let now = 1000;
+    const posts: string[] = [];
+    const transport = durableTransport(db, async (_root, text) => {
+      posts.push(text);
+      if (posts.length === 1) throw Object.assign(new Error("429"), {
+        code: "slack_webapi_rate_limited_error", retryAfter: 1,
+      });
+      return { id: "notice", timestamp: now };
+    }, () => now);
+    const repo = "org/repo", issue = `https://github.com/${repo}/issues/1`;
+    const flow = createPluginFlow({
+      db, stateDir,
+      settings: { requester: "u", namespace: "n", githubRepo: repo },
+      tracker: { kind: "github", project: repo } as any,
+      github: { repo, read: async () => { throw new Error("unexpected read"); } } as any,
+      backend: { repo, advance: async () => { throw new Error("unexpected advance"); } },
+      transport, receipt: transport.receipt,
+    });
+    try {
+      db.prepare("INSERT INTO plugin_threads(root,requester,title,request,accepted,confirmed,ticket_id,ticket_url,github_url,guide_id) VALUES('r','u','t','req','accepted',1,'1',?,?,'g')").run(issue, issue);
+      db.prepare("INSERT INTO implementation_jobs(root,issue_url,request,accepted,state,run_id,start_notice,reason) VALUES('r',?,'req','accepted','blocked','run','sent','Review mismatch')").run(issue);
+      await flow.reconcile();
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toContain("Review mismatch");
+      if (superseded) db.exec("UPDATE implementation_jobs SET reason='Head changed',notified=0,final_notice=NULL WHERE root='r'");
+      now += 1000;
+      db.exec("UPDATE implementation_jobs SET next_at=0 WHERE root='r'");
+      await transport.retryDue(flow.retryOutbound);
+      expect(posts).toHaveLength(1); // Only the queue may send a blocker retry.
+      await flow.reconcile();
+      expect(posts).toHaveLength(2);
+      expect(posts[1]).toContain(superseded ? "Head changed" : "Review mismatch");
+      expect(flow.status("r")?.reason).toBe(superseded ? "Head changed" : "Review mismatch");
+    } finally {
+      await flow.close();
+      db.close();
+      rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+}
+
 test("an ambiguous PR failure is never cleared or retried by a blocker", async () => {
   const db = new DatabaseSync(":memory:");
   let posts = 0;

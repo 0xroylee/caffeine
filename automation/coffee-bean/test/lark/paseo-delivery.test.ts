@@ -11,8 +11,64 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveRoutes } from "../../src/routes/resolve.ts";
 import { appendEvents } from "../../src/routes/pick.ts";
-import { createPaseoDelivery } from "../../src/lark/paseo-delivery.ts";
+import { createPaseoDelivery, matchesReviewerReport } from "../../src/lark/paseo-delivery.ts";
 import { validatePaseoPublication } from "../../src/workflow/paseo.ts";
+
+test("reviewer report comparison accepts only the exact scoped frame", () => {
+  const attempt = "REVIEW2-fixture";
+  const metadata = `Review-assignment: last 3 reviewer required\nReview-attempt: ${attempt}\nReview-scopes: correctness\nReviewed-tree: ${"c".repeat(40)}\nVERDICT: PASS`;
+  const report = `Reviewed the change.\n\n${metadata}`;
+  const begin = `=====BEGIN REVIEW REPORT ${attempt}=====`;
+  const end = `=====END REVIEW REPORT ${attempt}=====`;
+  const framed = `${begin}\n\nReviewed the change.\n\n${end}\n${metadata}`;
+  assert.equal(matchesReviewerReport(framed, report, attempt), true);
+  assert.equal(matchesReviewerReport(`  ${report}  `, report, attempt), true);
+  assert.equal(matchesReviewerReport(`More findings\n${report}`, report, attempt), false);
+  assert.equal(matchesReviewerReport(`Preface\n${report}\nEnd`, report), true);
+  for (const invalid of [
+    framed.replace(begin, begin.replace(attempt, "wrong")),
+    framed.replace(end, end.replace(attempt, "wrong")),
+    framed.replace(begin, ""),
+    framed.replace(end, ""),
+    framed.replace(begin, `${begin}\n${begin}`),
+    framed.replace("BEGIN REVIEW", "BEGIN  REVIEW"),
+    framed.replace("Review-attempt: " + attempt, "Review-attempt: other"),
+    framed.replace("Reviewed the change.", "Reviewed a change."),
+    framed.replace(end, `${end}\nReview-attempt: ${attempt}`),
+    framed.replace("VERDICT: PASS", "VERDICT: NEEDS_CHANGES"),
+    framed.replace("c".repeat(40), "d".repeat(40)),
+    `extra\n${framed}`,
+  ]) assert.equal(matchesReviewerReport(invalid, report, attempt), false, invalid);
+  assert.equal(matchesReviewerReport(framed, report), false);
+});
+
+test("scoped identical reports validate marker lines before equality", () => {
+  const attempt = "REVIEW2-fixture";
+  const metadata = `Review-assignment: last 3 reviewer required\nReview-attempt: ${attempt}\nReview-scopes: correctness\nReviewed-tree: ${"c".repeat(40)}\nVERDICT: PASS`;
+  const prose = "The BEGIN REVIEW REPORT phrase is ordinary prose.";
+  const plain = `${prose}\n\n${metadata}`;
+  const begin = `=====BEGIN REVIEW REPORT ${attempt}=====`;
+  const end = `=====END REVIEW REPORT ${attempt}=====`;
+  const framed = `${begin}\n\n${prose}\n\n${end}\n${metadata}`;
+  assert.equal(matchesReviewerReport(plain, plain, attempt), true);
+  assert.equal(matchesReviewerReport(framed, framed, attempt), true);
+  assert.equal(matchesReviewerReport(framed, plain, attempt), true);
+  assert.equal(matchesReviewerReport(plain, framed, attempt), false);
+  assert.equal(matchesReviewerReport(`Preface\n${plain}\nEnd`, plain), true);
+  for (const invalid of [
+    framed.replaceAll(attempt + "=====", "wrong====="),
+    framed.replace(begin, ""),
+    framed.replace(end, ""),
+    framed.replace(begin, `${begin}\n${begin}`),
+    framed.replace(end, `${end}\n${end}`),
+    framed.replace("BEGIN REVIEW", "BEGIN  REVIEW"),
+  ]) {
+    assert.equal(matchesReviewerReport(invalid, invalid, attempt), false, "identical malformed frame");
+    assert.equal(matchesReviewerReport(invalid, plain, attempt), false, "malformed latest frame");
+    assert.equal(matchesReviewerReport(plain, invalid, attempt), false, "malformed saved frame");
+    assert.equal(matchesReviewerReport(framed, framed, attempt), true, "valid frame remains accepted");
+  }
+});
 
 test("rejects a different preset before starting the delivery worker", async () => {
   const dir = mkdtempSync(join(tmpdir(), "delivery-preset-"));
@@ -211,6 +267,8 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
       assert.ok(assignment.includes("/skills/deliver-task/SKILL.md"));
       assert.match(assignment, /--review-plan/);
       const jobDir = join(checkout, "..");
+      const recheck = { ...job, expectedRunId: runId, verifyOnly: true as const };
+      assert.equal((await d.advance(recheck)).state, "blocked", "no release to recheck");
       if (managed) {
         assert.match(assignment, /managed workflow/);
         assert.match(assignment, /compare two viable approaches/i);
@@ -247,7 +305,9 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
       }));
       const reports: Record<string, string> = {};
       for (const a of assignments.slice(0, 2)) {
-        const report = `Review-assignment: last 3 ${a.reviewerRunId} ${a.mode}\nReview-attempt: ${a.attempt}\nReview-scopes: ${a.attempt}\nReviewed-tree: ${tree}\nVERDICT: PASS`;
+        const report = `Reviewed the change.
+
+Review-assignment: last 3 ${a.reviewerRunId} ${a.mode}\nReview-attempt: ${a.attempt}\nReview-scopes: ${a.attempt}\nReviewed-tree: ${tree}\nVERDICT: PASS`;
         reports[a.attempt] = report;
         writeFileSync(join(home, a.reviewerRunId + ".report"), report);
       }
@@ -270,6 +330,17 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
       assert.equal((await d.advance(job)).state, "blocked", "missing replacement verification");
       verify("reviewer1", backup, "match");
       assert.equal((await d.advance(job)).state, "review-ready", "retain completed sibling on primary");
+      const framed = `=====BEGIN REVIEW REPORT data=====
+
+Reviewed the change.
+
+=====END REVIEW REPORT data=====
+` + reports.data!.split("\n").slice(-5).join("\n");
+      writeFileSync(join(home, "reviewer1.report"), framed);
+      assert.equal((await d.advance(job)).state, "review-ready", "accept the exact framed scoped report");
+      assert.equal((await d.advance(recheck)).state, "review-ready", "recheck the saved handoff");
+      assert.equal((await d.advance({ ...recheck, expectedRunId: "different" })).state, "blocked");
+      assert.equal(readFileSync(join(home, "count"), "utf8"), "x", "no new assignment");
       writeFileSync(join(home, "reviewer1.report"), reports.data!.replace("PASS", "NEEDS_CHANGES"));
       assert.equal((await d.advance(job)).state, "blocked");
       writeFileSync(join(home, "reviewer1.report"), reports.data!);
@@ -279,6 +350,10 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
       assert.equal((await d.advance(job)).state, "blocked", "a new verification cannot erase route drift");
       save("review.txt", { correctness: reports.correctness });
       assert.equal((await d.advance(job)).state, "blocked");
+      rmSync(join(handoffs, hash + ".assignment.txt"));
+      rmSync(join(handoffs, hash + ".delivered.json"));
+      await assert.rejects(d.advance(recheck));
+      assert.equal(readFileSync(join(home, "count"), "utf8"), "x", "never replace missing evidence");
       return;
     }
     const legacyDir = join(dir, "state", "owner", "repo", "9");

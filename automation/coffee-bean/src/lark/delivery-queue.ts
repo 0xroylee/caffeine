@@ -43,6 +43,7 @@ export type DeliveryBackend = {
     accepted: string;
     blueprint: "delivery";
     expectedRunId?: string;
+    verifyOnly?: true;
   }) => DeliveryResult | Promise<DeliveryResult>;
 };
 type QueueInput = {
@@ -79,6 +80,7 @@ import { isAbsolute } from "node:path";
 import { createHash } from "node:crypto";
 
 const WORKSPACE_AMBIGUITY = "Expected exactly one local Paseo workspace for the isolated checkout.";
+export const REVIEW_UNVERIFIED = "Independent reviewer report could not be verified.";
 const GUIDANCE_EVENT = "implementation-guidance-v1";
 const GUIDANCE_TEXT = "如需我實作、驗證並建立 PR，請在此討論串回「開始實作」。";
 
@@ -239,11 +241,21 @@ export function createDeliveryQueue({
     }
     return row(root);
   }
-  // Called only for a PR write the transport knows was rejected and is now due.
-  function retryRejectedPr(root: string) {
-    return !!db.prepare(
-      "UPDATE implementation_jobs SET notified=0,next_at=0 WHERE root=? AND state='review-ready' AND final_notice IS NOT 'sent'",
-    ).run(root).changes;
+  const blockedEvent = (reason: string) =>
+    "implementation-blocked-" + createHash("sha256").update(reason).digest("hex").slice(0, 16);
+  function finalEvent({ state, reason }: Pick<Job, "state" | "reason">) {
+    return state === "review-ready" ? "implementation-pr-v1"
+      : state === "blocked" && reason ? blockedEvent(reason) : null;
+  }
+  // A due 429 retry belongs to the same per-root worker as all other status
+  // transitions. A concurrent kickoff can also call reconcile on this root.
+  function retryRejectedNotice(root: string, event: string) {
+    const job = row(root);
+    if (!job || job.final_notice === "sent" || finalEvent(job) !== event) return false;
+    if (job.notified) db.prepare(
+      "UPDATE implementation_jobs SET notified=0,next_at=0 WHERE root=?",
+    ).run(root);
+    return true;
   }
   function guidanceProgram(root: string) {
     return Effect.gen(function* () {
@@ -348,8 +360,6 @@ export function createDeliveryQueue({
           }
         : null;
   }
-  const blockedEvent = (reason: string) =>
-    "implementation-blocked-" + createHash("sha256").update(reason).digest("hex").slice(0, 16);
   function startNotice(root: string) {
     return Effect.gen(function* () {
       const receipt = yield* operation(() =>
@@ -383,11 +393,22 @@ export function createDeliveryQueue({
       );
     });
   }
-  function advanceProgram(root: string, verified = false, freshStart = false): Effect.Effect<void> {
+  function defer(job: Job) {
+    const attempts = job.attempts + 1;
+    db.prepare("UPDATE implementation_jobs SET attempts=?,next_at=? WHERE root=?").run(
+      attempts,
+      Date.now() + Math.min(300000, 1000 * 2 ** Math.min(attempts, 8)),
+      job.root,
+    );
+  }
+  function advanceProgram(root: string, freshResult = false, freshStart = false): Effect.Effect<void> {
     const core = Effect.gen(function* () {
-      let job = row(root);
+      const job = row(root);
       if (!job || closed) return;
-      if (job.state === "review-ready" && !verified) {
+      const recheck = !freshResult && job.state === "blocked" && job.reason === REVIEW_UNVERIFIED &&
+        !!job.run_id?.trim();
+      const verifyOnly = recheck || (job.state === "review-ready" && !!job.run_id);
+      if (job.state === "review-ready" && !freshResult) {
         // A previous send may have landed before our queue row was updated.
         const existing = receipt(root, "implementation-pr-v1");
         if (existing) {
@@ -406,7 +427,8 @@ export function createDeliveryQueue({
         );
         return;
       }
-      if (job.state === "blocked") {
+      if (job.state === "blocked" && !recheck) {
+        if (job.notified) return;
         yield* finalNotice(root, blockedEvent(job.reason!), "實作暫時受阻：" + job.reason);
         return;
       }
@@ -429,6 +451,7 @@ export function createDeliveryQueue({
           accepted: job.accepted,
           blueprint: selectDelivery("delivery", "ticket.ready"),
           ...(job.run_id ? { expectedRunId: job.run_id } : {}),
+          ...(verifyOnly ? { verifyOnly: true } : {}),
         }),
       );
       if (!result || !["running", "review-ready", "blocked"].includes(result.state))
@@ -438,7 +461,16 @@ export function createDeliveryQueue({
       if (job.run_id && result.runId != null && result.runId !== job.run_id) {
         throw new Error("Delivery backend returned a different run ID.");
       }
+      if ((verifyOnly && result.state === "running") ||
+        (recheck && result.state === "blocked" && result.reason === REVIEW_UNVERIFIED)) {
+        // Missing activity cannot turn a verification retry into a new start.
+        defer(job);
+        if (recheck && !job.notified) yield* advanceProgram(root, true);
+        return;
+      }
       if (result.state === "review-ready") {
+        if (verifyOnly && result.runId !== job.run_id)
+          throw new Error("Verified PR is missing the pinned run ID.");
         let url;
         try {
           url = new URL(result.prUrl!);
@@ -461,7 +493,7 @@ export function createDeliveryQueue({
         throw new Error("Missing blocked reason.");
       db.prepare(
         "UPDATE implementation_jobs SET state=?,run_id=COALESCE(?,run_id),pr_url=?," +
-          "reason=?,attempts=0,next_at=? WHERE root=?",
+          "reason=?,attempts=0,next_at=?,notified=0,final_notice=NULL WHERE root=?",
       ).run(
         result.state,
         result.runId ?? null,
@@ -471,7 +503,7 @@ export function createDeliveryQueue({
         root,
       );
       if (result.state !== "running") {
-        yield* advanceProgram(root, result.state === "review-ready");
+        yield* advanceProgram(root, true);
       } else if (result.runId && !row(root)!.start_notice) {
         yield* startNotice(root);
       }
@@ -481,12 +513,7 @@ export function createDeliveryQueue({
       Effect.catch((error) =>
         Effect.sync(() => {
           const job = row(root);
-          const attempts = job!.attempts + 1;
-          db.prepare("UPDATE implementation_jobs SET attempts=?,next_at=? WHERE root=?").run(
-            attempts,
-            Date.now() + Math.min(300000, 1000 * 2 ** Math.min(attempts, 8)),
-            root,
-          );
+          if (job) defer(job);
           console.error("Delivery reconciliation failed for", root, error.message);
         }),
       ),
@@ -505,17 +532,17 @@ export function createDeliveryQueue({
           if (start_notice === "pending" && receipt(root, "implementation-start-v1") === "sent")
             db.prepare("UPDATE implementation_jobs SET start_notice='sent' WHERE root=?").run(root);
           if (final_notice !== "pending") continue;
-          const event = state === "review-ready" ? "implementation-pr-v1"
-            : state === "blocked" && reason ? blockedEvent(reason) : null;
+          const event = finalEvent({ state, reason });
           if (event && receipt(root, event) === "sent")
             db.prepare("UPDATE implementation_jobs SET final_notice='sent',notified=1 WHERE root=?").run(root);
         }
         const jobs = db
           .prepare(
-            "SELECT root FROM implementation_jobs WHERE notified=0 AND next_at<=? " +
+            "SELECT root FROM implementation_jobs WHERE next_at<=? AND (notified=0 OR " +
+              "(state='blocked' AND reason=? AND length(trim(run_id, char(9,10,13,32)))>0)) " +
               "ORDER BY next_at LIMIT 16",
           )
-          .all(Date.now()) as Array<{ root: string; guide?: number }>;
+          .all(Date.now(), REVIEW_UNVERIFIED) as Array<{ root: string; guide?: number }>;
         // The transport owns the retry deadline and count. Unknown sends stay pending.
         const invitations = db.prepare(
           "SELECT root FROM implementation_guidance WHERE state='retry' " +
@@ -561,7 +588,7 @@ export function createDeliveryQueue({
     enqueue,
     forIssue,
     claimKickoff,
-    retryRejectedPr,
+    retryRejectedNotice,
     resume,
     fromMessage: (root: string, msg: Incoming, verify?: () => Promise<boolean>) =>
       execute(fromMessageProgram(root, msg, verify)),

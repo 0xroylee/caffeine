@@ -804,7 +804,8 @@ export function createPluginFlow(options: {
     },
     retryOutbound: (root: string, event: string, retry: () => Promise<void>) =>
       serial(root, async () => {
-        if (event === "implementation-pr-v1") return queue ? queue.retryRejectedPr(root) : true;
+        if (event === "implementation-pr-v1" || event.startsWith("implementation-blocked-"))
+          return queue ? queue.retryRejectedNotice(root, event) : true;
         const current = row(root);
         if (
           !current ||
