@@ -67,36 +67,40 @@ async function observe(kind: Failure, baselineRoot?: string) {
       .replace(/--from \\S+/g, '--from <PATH>')
       .replace(/--checkout mattpocock=\\S+/g, '--checkout mattpocock=<PATH>')
       .replace(/ -C \\S+ cat-file blob/g, ' -C <PATH> cat-file blob');
-    let grill;
-    try {
-      if (${kind === "selector-missing"}) {
-        process.execPath = process.argv[2] + '-missing-executable';
+    async function run() {
+      let grill;
+      try {
+        if (${kind === "selector-missing"}) {
+          process.execPath = process.argv[2] + '-missing-executable';
+        }
+        grill = createGrill(process.argv[1], undefined, {piTimeout: 300});
+      } catch (error) {
+        console.log(JSON.stringify({error: normalize(error.message)}));
+        // Natural exit lets the runtime finish writing buffered diagnostics.
+        return;
       }
-      grill = createGrill(process.argv[1], undefined, {piTimeout: 300});
-    } catch (error) {
-      console.log(JSON.stringify({error: normalize(error.message)}));
-      process.exit(0);
+      const db = new DatabaseSync(':memory:');
+      const sent = [];
+      const send = (root, event, text) => {
+        sent.push({root, event, text});
+        return {state:'sent',sentAt:10,messageId:'receipt'};
+      };
+      const issues = createIssueFlow(db, send, undefined, undefined, 'fixture');
+      let message;
+      const flow = createGrillFlow(db, send, issues, async input => {
+        try { return await grill(input); } catch (error) { message = error.message; throw error; }
+      });
+      flow.begin('root', 'request');
+      const returned = await flow.turn('root', 'board', {
+        id:'turn',text:'answer',author:{userId:'owner'},raw:{createTime:1}
+      }, null);
+      const turn = db.prepare('SELECT id,answer,decision,failed,sent_at,receipt ' +
+        'FROM grill_turns').get();
+      const term = existsSync(process.argv[2]);
+      console.log(JSON.stringify({error:message, returned, sent, turn, term}));
+      db.close();
     }
-    const db = new DatabaseSync(':memory:');
-    const sent = [];
-    const send = (root, event, text) => {
-      sent.push({root, event, text});
-      return {state:'sent',sentAt:10,messageId:'receipt'};
-    };
-    const issues = createIssueFlow(db, send, undefined, undefined, 'fixture');
-    let message;
-    const flow = createGrillFlow(db, send, issues, async input => {
-      try { return await grill(input); } catch (error) { message = error.message; throw error; }
-    });
-    flow.begin('root', 'request');
-    const returned = await flow.turn('root', 'board', {
-      id:'turn',text:'answer',author:{userId:'owner'},raw:{createTime:1}
-    }, null);
-    const turn = db.prepare('SELECT id,answer,decision,failed,sent_at,receipt ' +
-      'FROM grill_turns').get();
-    const term = existsSync(process.argv[2]);
-    console.log(JSON.stringify({error:message, returned, sent, turn, term}));
-    db.close();`;
+    await run();`;
   const runtime = baselineRoot
     ? execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim()
     : process.execPath;
