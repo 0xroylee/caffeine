@@ -1,5 +1,9 @@
 # Bug FAQ
 
+## Why did Lark ask which repository to use and offer Paseo or Herdr?
+
+In the [handbook pilot](https://github.com/0xroylee/coffee-bean-factory/issues/152), the listener already knew where to file. The [interview](../automation/coffee-bean/src/lark/grill-model.ts) used the destination to select feature-map evidence but omitted it from the prompt when no row matched. It now passes the configured repository whenever it matches the GitHub thread, including on a format retry. The [listener test](../automation/coffee-bean/test/lark/workflow.test.ts) checks that this context reaches the interview before confirmation and stays out of Board requests. [Replay both cases](../examples/benchmarks/lark-intake/README.md#configured-repository) to check that a clear request gets a brief and a conflicting destination still prompts a question.
+
 ## Why did Bean cut a GitHub issue title off mid-sentence?
 
 In [issue #148](https://github.com/0xroylee/coffee-bean-factory/issues/148), the old listener copied the first 180 characters of a multi-sentence request. The title ended in “and”. [The shared title helper](../automation/coffee-bean/src/lark/github.ts) now uses the first sentence and shortens long titles at a word or grapheme boundary. [Title tests](../automation/coffee-bean/test/plugins/issue-title.test.ts) replay the handbook request. The Lark and Linear intake tests check that the full request survives in the body.

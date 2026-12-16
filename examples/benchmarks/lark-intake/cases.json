@@ -1,5 +1,11 @@
 {
   "messages": {
+    "handbook": [
+      "Add a short Lark-to-reviewed-PR example to the delivery handbook. In docs/delivery-handbook.md under “Start from Lark”, show a concrete request, how to confirm the GitHub issue and start delivery, and where the independently reviewed PR link appears in the same thread. Keep it in English and docs-only. Verify the commands against the Lark listener and check the Markdown links. Use a Codex builder and an independent Pi reviewer. Stop at an open PR. No merge or deployment."
+    ],
+    "filing_conflict": [
+      "Please file this issue in north/cli, not in the repository configured for this group. Have README point to docs/install.md and check that it resolves."
+    ],
     "budget_original": [
       "Give the coordinator one automatic token extension of 50% of the original fresh-token budget per work unit. Only after independent review, with one named fix and re-review left and no open P0/P1. Respect a user hard cap; on second exhaustion take the recorded action. Never ask me to buy more tokens."
     ],

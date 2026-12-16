@@ -1,6 +1,6 @@
 # Lark intake prompt benchmark
 
-Coffee Bean uses the B7 prompt from this experiment. When the issue destination is the open question, the model offers the candidate repository names. Once the requester answers, the brief records the authorized work and checks in one to three sentences where practical. A separately named issue host and repair target can both appear in the brief. GitHub writes still depend on the listener configuration and requester confirmation.
+The B7 prompt from this experiment is the basis for the current interview. When the issue destination is the open question, the model offers the candidate repository names. Once the requester answers, the brief records the authorized work and checks in one to three sentences where practical. A separately named issue host and repair target can both appear in the brief. GitHub writes still depend on the listener configuration and requester confirmation.
 
 ## Selection results
 
@@ -29,6 +29,17 @@ bun examples/benchmarks/lark-intake/replay.mjs multi
 ```
 
 The two examples ask about the same pair of repositories. In `filing`, only the selected repository enters the final change and checks. In `multi`, a single issue tracks explicitly requested work in both. The `pending_choice` case checks that choosing the repository still leaves an undecided product question open. The `correction` case checks the attachment code, the privacy correction, and SQLite redelivery after reopening the database. The runner uses real model calls, temporary local state, and simulated Lark and GitHub delivery. A replay tests the installed prompt and model. The CSV contains the original token measurements. [All scripted inputs](cases.json)
+
+### Configured repository
+
+These two cases use the GitHub interview with a fixed issue destination and no feature map. They use real Pi calls with simulated delivery. Neither case posts a message or opens an issue.
+
+```sh
+bun examples/benchmarks/lark-intake/replay.mjs handbook
+bun examples/benchmarks/lark-intake/replay.mjs filing_conflict
+```
+
+`handbook` repeats the [pilot request](https://github.com/0xroylee/coffee-bean-factory/issues/152) and requires a brief on the first turn. Check that the brief keeps the documentation-only scope and stops at a reviewed PR. `filing_conflict` asks to file elsewhere. Check that the response explains the configured destination and asks whether to proceed there. These checks are separate from the original selection results.
 
 ### Numeric qualifiers
 
