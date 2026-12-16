@@ -271,42 +271,40 @@ export function openBridge({
     const issues = createIssueFlow(db, status, tracker, githubRequester, digest(appId, chatId), attachments, now, Boolean(deliveryStateDir && !plugin && tracker?.read));
     const intake = createIntake(db, status, issues, plugin ? undefined : grill, attachments, cards ? products : undefined);
     const deliveryRepo = tracker?.repo ?? "";
-    const queue = deliveryStateDir && !plugin
+    if (plugin && !tracker) throw new Error("A GitHub delivery tracker is required.");
+    const delivery = deliveryStateDir
+      ? {
+          stateDir: deliveryStateDir,
+          backend: deliveryBackend ?? createPaseoDelivery({
+            repo: deliveryRepo,
+            stateDir: deliveryStateDir,
+            base: deliveryBase || undefined,
+          }),
+        }
+      : undefined;
+    function statusReceipt(root: string, event: string) {
+      const saved = db
+        .prepare("SELECT claimed,receipt FROM deliveries WHERE id=?")
+        .get(digest("status", appId, chatId, root, event));
+      return saved?.claimed ? (saved.receipt ? "sent" : "pending") : null;
+    }
+    const queue = delivery && !plugin
       ? createDeliveryQueue({
           db,
           issues,
           requester: githubRequester,
           send: status,
-          receipt: (root, event) => {
-            const saved = db
-              .prepare("SELECT claimed,receipt FROM deliveries WHERE id=?")
-              .get(digest("status", appId, chatId, root, event));
-            return saved?.claimed ? (saved.receipt ? "sent" : "pending") : null;
-          },
-          stateDir: deliveryStateDir,
+          receipt: statusReceipt,
+          ...delivery,
           verifyStartKind: "lark-combined",
           ...(tracker?.read ? { verifyStart: verifyLarkStart } : {}),
-          backend: deliveryBackend ?? {
-            ...createPaseoDelivery({
-              repo: deliveryRepo,
-              stateDir: deliveryStateDir,
-              base: deliveryBase || undefined,
-            }),
-            repo: deliveryRepo,
-          },
         })
       : null;
-    if (plugin && !tracker) throw new Error("A GitHub delivery tracker is required.");
     const pluginFlow = plugin ? createPluginFlow({
       db, settings: plugin.settings, tracker: plugin.tracker, github: tracker!,
       transport: { send: status },
-      receipt: (root, event) => {
-        const saved = db.prepare("SELECT claimed,receipt FROM deliveries WHERE id=?").get(digest("status", appId, chatId, root, event));
-        return saved?.claimed ? (saved.receipt ? "sent" : "pending") : null;
-      },
-      ...(deliveryStateDir ? { stateDir: deliveryStateDir, backend: deliveryBackend ?? {
-        ...createPaseoDelivery({ repo: deliveryRepo, stateDir: deliveryStateDir, base: deliveryBase || undefined }), repo: deliveryRepo,
-      } } : {}),
+      receipt: statusReceipt,
+      ...delivery,
     }) : null;
     const progress = createProgress(db, deliveryRepo);
     const replies = deliveryStateDir ? deliveryReplies(db) : undefined;

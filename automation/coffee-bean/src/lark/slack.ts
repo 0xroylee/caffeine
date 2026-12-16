@@ -8,10 +8,8 @@ import { createSlackAdapter, type SlackAdapterConfig } from "@chat-adapter/slack
 import { githubTracker } from "./github.ts";
 import { createPaseoDelivery } from "./paseo-delivery.ts";
 import { createPluginFlow } from "../plugins/flow.ts";
-import { githubTicketTracker } from "../plugins/github.ts";
-import { linearTracker } from "../plugins/linear.ts";
 import { durableTransport } from "../plugins/outbound.ts";
-import { slackConfig, type SlackConfig } from "../plugins/config.ts";
+import { selectTicketTracker, slackConfig, type SlackConfig } from "../plugins/config.ts";
 import type { TicketTracker } from "../plugins/contracts.ts";
 import type { Tracker } from "./github.ts";
 import type { DeliveryBackend } from "./delivery-queue.ts";
@@ -22,13 +20,7 @@ export function openSlack(
   environment: NodeJS.ProcessEnv = process.env,
   dependencies: {
     github?: (repo: string) => Tracker;
-    ticket?: (
-      kind: "github" | "linear",
-      repo: string,
-      teamId: string | undefined,
-      key: string | undefined,
-      github: Tracker,
-    ) => TicketTracker;
+    ticket?: (...args: Parameters<typeof selectTicketTracker>) => TicketTracker | undefined;
     backend?: (repo: string, stateDir: string) => DeliveryBackend;
     post?: (root: string, text: string) => Promise<{ id: string; timestamp: number }>;
     edit?: (root: string, messageId: string, text: string) => Promise<string | null>;
@@ -104,18 +96,16 @@ export function openSlack(
       try {
         const github =
           dependencies.github?.(channel.githubRepo) ?? githubTracker(channel.githubRepo);
-        const key = channel.linearApiKeyEnv ? environment[channel.linearApiKeyEnv] : undefined;
-        const tracker =
-          dependencies.ticket?.(
-            channel.tracker,
-            channel.githubRepo,
-            channel.linearTeamId,
-            key,
-            github,
-          ) ??
-          (channel.tracker === "linear"
-            ? linearTracker({ teamId: channel.linearTeamId!, apiKey: key ?? "" })
-            : githubTicketTracker(channel.githubRepo, github));
+        const ticketArgs: Parameters<typeof selectTicketTracker> = [
+          channel.tracker,
+          channel.githubRepo,
+          channel.linearTeamId,
+          channel.tracker === "linear" && channel.linearApiKeyEnv
+            ? environment[channel.linearApiKeyEnv]
+            : undefined,
+          github,
+        ];
+        const tracker = dependencies.ticket?.(...ticketArgs) ?? selectTicketTracker(...ticketArgs);
         const transport = durableTransport(
           db,
           dependencies.post ??
@@ -148,13 +138,11 @@ export function openSlack(
                 }),
         );
         const backend = config.deliveryStateDir
-          ? (dependencies.backend?.(channel.githubRepo, config.deliveryStateDir) ?? {
-              ...createPaseoDelivery({
+          ? (dependencies.backend?.(channel.githubRepo, config.deliveryStateDir) ??
+              createPaseoDelivery({
                 repo: channel.githubRepo,
                 stateDir: config.deliveryStateDir,
-              }),
-              repo: channel.githubRepo,
-            })
+              }))
           : undefined;
         const flow = createPluginFlow({
           db,

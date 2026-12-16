@@ -5,8 +5,7 @@ import { productClient } from "./product-action.ts";
 import { openBridge } from "./bridge.ts";
 import { githubTracker } from "./github.ts";
 import { createGrill } from "./grill-model.ts";
-import { linearTracker } from "../plugins/linear.ts";
-import { githubTicketTracker } from "../plugins/github.ts";
+import { selectTicketTracker } from "../plugins/config.ts";
 
 class CliError extends Data.TaggedError("CliError")<{ message: string; usage: boolean }> {}
 
@@ -32,51 +31,58 @@ const sharedPlugin = trackerKind === "linear" || process.env.COFFEE_LARK_READY_A
 const usage = 'Usage: node cli.mjs listen | list | reply ROOT_MESSAGE_ID EVENT_KEY "status text"' +
   ' | status ROOT_MESSAGE_ID | deliver ROOT_MESSAGE_ID | reconcile';
 
-if (invalidSource || !["github", "linear"].includes(trackerKind) || !command || !(command in arities) || args.length !== arities[command]) {
+if (invalidSource || (trackerKind !== "github" && trackerKind !== "linear") || !command || !(command in arities) || args.length !== arities[command]) {
   console.error(usage);
   process.exit(2);
 } else {
   const program = Effect.gen(function* () {
     const bridge = yield* Effect.acquireRelease(
       Effect.try({
-        try: () => openBridge({
-          products: !sharedPlugin && command === "listen" && process.env.COFFEE_LARK_INTAKE_CARDS === "1" && process.env.COFFEE_LARK_PRODUCTS
-            ? productClient(process.env.COFFEE_LARK_PRODUCTS, process.env.LARK_APP_ID!, process.env.COFFEE_LARK_CHAT_ID!) : undefined,
-          appId: process.env.LARK_APP_ID,
-          appSecret: process.env.LARK_APP_SECRET,
-          chatId: process.env.COFFEE_LARK_CHAT_ID,
-          stateDir: process.env.COFFEE_LARK_STATE,
-          channelFactory: spool,
-          onDisposition: spool?.ack,
-          tracker: process.env.COFFEE_GITHUB_REPO
-            ? githubTracker(process.env.COFFEE_GITHUB_REPO)
-            : undefined,
-          githubRequester: process.env.COFFEE_GITHUB_REQUESTER,
-          plugin: sharedPlugin ? {
-            settings: {
-              requester: process.env.COFFEE_GITHUB_REQUESTER ?? "",
-              namespace: `lark:${process.env.LARK_APP_ID}:${process.env.COFFEE_LARK_CHAT_ID}`,
-              githubRepo: process.env.COFFEE_GITHUB_REPO ?? "",
-              autoStartReady: process.env.COFFEE_LARK_READY_APPROVED === "1",
-              readyStates: (process.env.COFFEE_LARK_READY_STATES ?? "").split(",").map(s => s.trim()).filter(Boolean),
-              readyLabels: (process.env.COFFEE_LARK_READY_LABELS ?? "").split(",").map(s => s.trim()).filter(Boolean),
-            },
-            tracker: trackerKind === "linear"
-              ? linearTracker({ teamId: process.env.COFFEE_LINEAR_TEAM_ID ?? "", apiKey: process.env.LINEAR_API_KEY ?? "" })
-              : githubTicketTracker(process.env.COFFEE_GITHUB_REPO ?? ""),
-          } : undefined,
-          deliveryStateDir: process.env.COFFEE_DELIVERY_STATE,
-          deliveryBase: process.env.COFFEE_GITHUB_BASE,
-          reportsEnabled: process.env.COFFEE_LARK_REPORTS === "1",
-          cards: !sharedPlugin && command === "listen" && process.env.COFFEE_LARK_INTAKE_CARDS === "1",
-          grill: !sharedPlugin && command === "listen" && process.env.COFFEE_LARK_GRILL_CONFIG
-            ? createGrill(process.env.COFFEE_LARK_GRILL_CONFIG, undefined, {
-                cards: process.env.COFFEE_LARK_INTAKE_CARDS === "1",
-                products: Boolean(process.env.COFFEE_LARK_PRODUCTS),
-                githubRepo: process.env.COFFEE_GITHUB_REPO,
-              })
-            : undefined,
-        }),
+        try: () => {
+          const repo = process.env.COFFEE_GITHUB_REPO;
+          const github = repo ? githubTracker(repo) : undefined;
+          if (sharedPlugin && !github) throw new Error("A GitHub delivery tracker is required.");
+          return openBridge({
+            products: !sharedPlugin && command === "listen" && process.env.COFFEE_LARK_INTAKE_CARDS === "1" && process.env.COFFEE_LARK_PRODUCTS
+              ? productClient(process.env.COFFEE_LARK_PRODUCTS, process.env.LARK_APP_ID!, process.env.COFFEE_LARK_CHAT_ID!) : undefined,
+            appId: process.env.LARK_APP_ID,
+            appSecret: process.env.LARK_APP_SECRET,
+            chatId: process.env.COFFEE_LARK_CHAT_ID,
+            stateDir: process.env.COFFEE_LARK_STATE,
+            channelFactory: spool,
+            onDisposition: spool?.ack,
+            tracker: github,
+            githubRequester: process.env.COFFEE_GITHUB_REQUESTER,
+            plugin: sharedPlugin && github ? {
+              settings: {
+                requester: process.env.COFFEE_GITHUB_REQUESTER ?? "",
+                namespace: `lark:${process.env.LARK_APP_ID}:${process.env.COFFEE_LARK_CHAT_ID}`,
+                githubRepo: github.repo,
+                autoStartReady: process.env.COFFEE_LARK_READY_APPROVED === "1",
+                readyStates: (process.env.COFFEE_LARK_READY_STATES ?? "").split(",").map(s => s.trim()).filter(Boolean),
+                readyLabels: (process.env.COFFEE_LARK_READY_LABELS ?? "").split(",").map(s => s.trim()).filter(Boolean),
+              },
+              tracker: selectTicketTracker(
+                trackerKind,
+                github.repo,
+                process.env.COFFEE_LINEAR_TEAM_ID,
+                trackerKind === "linear" ? process.env.LINEAR_API_KEY : undefined,
+                github,
+              ),
+            } : undefined,
+            deliveryStateDir: process.env.COFFEE_DELIVERY_STATE,
+            deliveryBase: process.env.COFFEE_GITHUB_BASE,
+            reportsEnabled: process.env.COFFEE_LARK_REPORTS === "1",
+            cards: !sharedPlugin && command === "listen" && process.env.COFFEE_LARK_INTAKE_CARDS === "1",
+            grill: !sharedPlugin && command === "listen" && process.env.COFFEE_LARK_GRILL_CONFIG
+              ? createGrill(process.env.COFFEE_LARK_GRILL_CONFIG, undefined, {
+                  cards: process.env.COFFEE_LARK_INTAKE_CARDS === "1",
+                  products: Boolean(process.env.COFFEE_LARK_PRODUCTS),
+                  githubRepo: process.env.COFFEE_GITHUB_REPO,
+                })
+              : undefined,
+          });
+        },
         catch: failure,
       }),
       (value) => Effect.promise(() => value.close()),
