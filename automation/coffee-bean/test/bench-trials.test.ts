@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultBlueprint, resolveBlueprint } from "../src/workflow/blueprint.ts";
-import { compareTrials, runTrials } from "../src/bench/trials.ts";
+import { compareTrials, previewTrials, runTrials } from "../src/bench/trials.ts";
 
 test("matched local trials reject stale, missing and regressed evidence; retry after failure is safe", () => {
   const root = mkdtempSync(join(tmpdir(), "bean-trial-test-"));
@@ -50,7 +50,14 @@ test("matched local trials reject stale, missing and regressed evidence; retry a
       candidateFile = join(root, "candidate.json"),
       runner = join(root, "runner"),
       output = join(root, "evidence.json");
-    writeFileSync(baseFile, JSON.stringify(defaultBlueprint));
+    writeFileSync(
+      baseFile,
+      JSON.stringify({
+        ...defaultBlueprint,
+        selection: { name: "delivery", trigger: "schedule" },
+        schedule: { expression: "* * * * *", timezone: "UTC", due: true },
+      }),
+    );
     writeFileSync(candidateFile, JSON.stringify(candidate));
     const failing = `#!/bin/sh\nexit 1\n`;
     const passing = `#!${process.execPath}\nlet s=''; for await (const c of Bun.stdin.stream()) s+=new TextDecoder().decode(c); const x=JSON.parse(s); console.log(JSON.stringify({score: 90, defects:0, regressions:0, firstPass:true, freshTokens:x.blueprint.stages.build.prompt.includes('Check evidence.')?80:100, durationMs:100}));\n`;
@@ -65,6 +72,20 @@ test("matched local trials reject stale, missing and regressed evidence; retry a
       output,
       samples: 2,
     };
+    // A scheduled preview is an ordinary graph for benchmarking. The runner
+    // deliberately fails if preview attempts to execute it.
+    expect(previewTrials(opts)).toMatchObject({
+      suite: "example",
+      trials: 12,
+      baseline: defaultBlueprint.digest,
+      candidate: candidate.digest,
+      autoPromote: false,
+      scorer: null,
+    });
+    expect(existsSync(output)).toBe(false);
+    const invalid = join(root, "invalid.json");
+    writeFileSync(invalid, JSON.stringify({ ...defaultBlueprint, unrecognized: true }));
+    expect(() => previewTrials({ ...opts, baseline: invalid })).toThrow("unsupported");
     expect(() => runTrials(opts)).toThrow("runner failed");
     expect(existsSync(output)).toBe(false);
     writeFileSync(runner, passing);
