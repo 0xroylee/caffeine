@@ -56,6 +56,12 @@ The [board layout test](../automation/coffee-bean/test/lark/board-layout.test.ts
 
 In the same Ubuntu job at `43f3e19`, the [board test](../automation/coffee-bean/test/lark/board-herdr.test.ts) timed out after five seconds while launching successive snapshot commands. The runner killed a child and the assertion saw a null status. The test allows 30 seconds for all snapshots. Run `bun test ./test/lark/board-herdr.test.ts` on the runner to verify that the unique pane, duplicate and offline assertions all finish.
 
+## Why did the selector buffer test capture too little stderr?
+
+Run `bun test ./test/lark/grill-failure-parity.test.ts -t selector-stderr-buffer` in the built automation package. Two [Ubuntu](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49798043700/job/153422628722) [jobs](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49809618051/job/153462923120) captured 219,264 bytes, below the 256 KiB assertion. A retry can pass with unchanged inputs.
+
+The [fixture](../automation/coffee-bean/test/lark/grill-failure-parity.test.ts) called `process.exit(0)` immediately after reporting the selector error. In a controlled macOS reproduction with a 32 KiB nonblocking stderr socket and a delayed reader, the child returned the expected `ENOBUFS` diagnostic but only 32 KiB of stderr. Returning from the fixture lets the runtime finish writing. The same probe then received all 300,000 bytes. Keep the buffer threshold, payload and refusal checks together. Exact runner buffering on Ubuntu remains unconfirmed.
+
 ## Why did four delivery route tests fail together on Ubuntu?
 
 On [PR #167](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49801484381/job/153434799372) and [PR #169](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49804928696/job/153446556572), the first route recovery case hit Bun’s five-second limit before the remaining cases reported missing files or worker failures. Each case calls the delivery worker repeatedly and temporarily changes the process environment. Check the first timeout before diagnosing the later failures.
