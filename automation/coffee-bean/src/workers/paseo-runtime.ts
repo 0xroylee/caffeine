@@ -1,13 +1,16 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Schema from "effect/Schema";
-import { json, Refused } from "./runtime.ts";
+import { thinkingOptions } from "../routes/catalog.ts";
+import { dshModel, json, ready, readyPrompt, Refused, verifyDsh, type Dsh } from "./runtime.ts";
 import type { Binding, JobIdentity, RuntimeAdapter } from "./runtime.ts";
 
 const reply = Schema.decodeUnknownSync(
   Schema.Struct({
     Cwd: Schema.String,
+    Id: Schema.optionalKey(Schema.String),
+    Archived: Schema.optionalKey(Schema.Boolean),
     Provider: Schema.String,
     Status: Schema.String,
     Model: Schema.optionalKey(Schema.String),
@@ -27,6 +30,7 @@ const namedAgents = Schema.decodeUnknownSync(
 );
 const messages = Schema.decodeUnknownSync(
   Schema.Struct({
+    agentId: Schema.optionalKey(Schema.String),
     items: Schema.Array(
       Schema.Struct({
         type: Schema.String,
@@ -37,7 +41,7 @@ const messages = Schema.decodeUnknownSync(
   }),
 );
 const title = (job: JobIdentity) => "coffee-bean/" + job.id;
-const ready = (job: JobIdentity) => "READY " + job.id;
+const dshProvider = "deepseek-harness";
 
 function call(job: JobIdentity, args: string[], timeout?: number) {
   if (job.runtime.backend !== "paseo") throw new Error("Expected a Paseo job.");
@@ -53,30 +57,90 @@ function call(job: JobIdentity, args: string[], timeout?: number) {
   );
 }
 
+function checkDshCatalog(job: JobIdentity, route: Dsh) {
+  let models;
+  try {
+    const response = call(job, ["provider", "models", dshProvider, "--thinking"], 30_000);
+    models = Array.isArray(response) ? response : (response as { models: unknown }).models;
+    if (!Array.isArray(models)) throw new Error();
+  } catch {
+    throw new Refused(
+      "Check the local Paseo daemon, geoqiao/deepseek-harness plugin and dsh installation with paseo provider diagnostic deepseek-harness.",
+    );
+  }
+  const matches = models.filter((entry) => entry?.id === dshModel(route));
+  if (matches.length !== 1)
+    throw new Refused(
+      "DSH model missing or ambiguous. Check paseo provider models deepseek-harness --thinking --json.",
+    );
+  if (route.thinking) {
+    try {
+      if (thinkingOptions(matches[0]).some((v) => (v?.id ?? v) === route.thinking)) return;
+    } catch {
+      throw new Refused("Cannot read the DSH thinking choices from Paseo.");
+    }
+    throw new Refused("Unsupported DSH thinking ID. Choose a listed effort or omit thinking.");
+  }
+}
+
 function inspect(job: JobIdentity, binding: Binding) {
   const info = reply(call(job, ["inspect", binding.target]));
   if (job.runtime.backend !== "paseo") throw new Error("Expected a Paseo job.");
-  const model = job.runtime.model;
+  const route = job.runtime;
+  if (route.harness === "dsh") {
+    if (
+      info.Id !== binding.target ||
+      info.Archived !== false ||
+      info.Cwd !== job.checkout ||
+      info.Provider !== dshProvider
+    )
+      throw new Refused("Paseo DSH agent identity or checkout differs from the pinned job.");
+    verifyDsh(route, info.Model, info.Thinking);
+    return info;
+  }
+  const model = route.model;
   if (
     info.Cwd !== job.checkout ||
-    info.Provider !== job.runtime.provider ||
+    info.Provider !== route.provider ||
     (model && info.Model !== model) ||
-    (job.runtime.thinking && info.Thinking !== job.runtime.thinking) ||
-    (job.runtime.provider === "claude" && info.Mode !== "auto")
+    (route.thinking && info.Thinking !== route.thinking) ||
+    (route.provider === "claude" && info.Mode !== "auto")
   )
     throw new Refused("Paseo agent route differs from the job's pinned route.");
   return info;
 }
 function log(job: JobIdentity, binding: Binding, preflight = false) {
   // Paseo paginates the full timeline when --tail is omitted. Filter bulky tool output.
-  return messages(
+  const page = messages(
     call(job, ["logs", binding.target, ...(preflight ? ["--tail", "100"] : ["--filter", "text"])]),
-  ).items;
+  );
+  if (job.runtime.harness === "dsh" && page.agentId !== binding.target)
+    throw new Refused("Paseo returned another agent's timeline.");
+  return page.items;
 }
+function readyId(job: JobIdentity, binding: Binding) {
+  const matches = log(job, binding).filter(
+    (entry) => entry.type === "assistant_message" && entry.text?.trim() === ready(job),
+  );
+  return matches.length === 1 ? matches[0]?.messageId : undefined;
+}
+function checkConversation(job: JobIdentity, binding: Binding) {
+  if (
+    job.runtime.harness === "dsh" &&
+    (!binding.session || readyId(job, binding) !== binding.session)
+  )
+    throw new Refused("The original Paseo DSH conversation cannot be verified.");
+  return inspect(job, binding);
+}
+
 export const paseoRuntime: RuntimeAdapter = {
   async launch(job) {
     if (job.runtime.backend !== "paseo") throw new Error("Expected a Paseo job.");
-    const { model, thinking, provider } = job.runtime;
+    const route = job.runtime;
+    if (route.harness === "dsh") checkDshCatalog(job, route);
+    const { thinking } = route;
+    const provider = route.harness === "dsh" ? dshProvider : route.provider;
+    const model = route.harness === "dsh" ? dshModel(route) : route.model;
     call(job, [
       "run",
       "--cwd",
@@ -89,15 +153,30 @@ export const paseoRuntime: RuntimeAdapter = {
       ...(thinking ? ["--thinking", thinking] : []),
       ...(provider === "claude" ? ["--mode", "auto"] : []),
       "--no-wait",
-      `Reply only ${ready(job)}. Use no tools and wait for the next message.`,
+      readyPrompt(job),
     ]);
   },
   async find(job) {
     const hits = namedAgents(call(job, ["ls", "--global", "--all"])).filter(
-      (agent) => agent.name === title(job) && agent.cwd === job.checkout,
+      (agent) =>
+        agent.name === title(job) &&
+        (agent.cwd === job.checkout ||
+          (agent.cwd.startsWith("~/") && join(homedir(), agent.cwd.slice(2)) === job.checkout)),
     );
     if (hits.length !== 1 || !hits[0] || hits[0].archivedAt != null) return null;
-    const binding = { target: hits[0].id, session: null, generation: null, endpoint: null };
+    const binding: Binding = {
+      target: hits[0].id,
+      session: null,
+      generation: null,
+      endpoint: null,
+    };
+    if (job.runtime.harness === "dsh") {
+      const id = readyId(job, binding);
+      if (!id) return null;
+      binding.session = id;
+      inspect(job, binding);
+      return binding;
+    }
     inspect(job, binding);
     if (
       !log(job, binding, true).some(
@@ -108,11 +187,12 @@ export const paseoRuntime: RuntimeAdapter = {
     return binding;
   },
   async observe(job, binding) {
-    const status = inspect(job, binding).Status;
+    const status = checkConversation(job, binding).Status;
     return { status, at: new Date().toISOString(), send: status === "idle" };
   },
   async submit(job, binding, prompt) {
-    if (inspect(job, binding).Status !== "idle") throw new Refused("Paseo worker is busy.");
+    if (checkConversation(job, binding).Status !== "idle")
+      throw new Refused("Paseo worker is busy.");
     const directory = mkdtempSync(join(tmpdir(), "coffee-job-"));
     try {
       const file = join(directory, "prompt.txt");

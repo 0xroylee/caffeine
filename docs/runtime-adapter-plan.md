@@ -30,9 +30,9 @@ Use `bean runtime check` before starting work. It reads settings locally, withou
 
 | Runtime | Lark and PR delivery | Local review | Local job |
 | --- | --- | --- | --- |
-| Paseo | Default | Existing workflow | Default |
+| Paseo | Default | Existing workflow | Default. [Experimental DSH jobs](dsh-jobs.md) are opt-in |
 | Herdr | Unavailable | Separate Pi sessions via `bean delivery` | Pi 1.7.0, opt in via `workers.yaml` |
-| Orca | Unavailable | [Dedicated Pi sessions](orca.md) | Opt-in Pi only |
+| Orca | Unavailable | [Dedicated Pi sessions](orca.md) | Opt-in Pi or [experimental DSH Chat](dsh-jobs.md) |
 
 ```sh
 bean runtime check --runtime paseo
@@ -117,6 +117,8 @@ For multiple goals, add `--checkpoints goals.json` with a JSON array of strings 
 Run the [opt-in end-to-end test](../automation/coffee-bean/test/workers/herdr-delivery.py) from a built source checkout with `python3 automation/coffee-bean/test/workers/herdr-delivery.py`. It uses a disposable home and checkout, real Herdr and Pi processes, and scripted model responses on loopback. It requires no provider credentials.
 
 ## Run local jobs
+
+For DeepSeek or Z.ai GLM on Paseo and Orca Chat, see [DSH setup and recovery](dsh-jobs.md). This job path uses host-managed conversations. The Pi terminal requirements apply to the Pi path.
 
 Run `bean job --help` for syntax. The bundled CLI requires Node.js 24 or later. Set `COFFEE_WORKER_CONFIG` to your YAML file or use the default path shown below. The local job store uses SQLite in `COFFEE_WORKER_STATE`. Each job pins its checkout, backend, runtime options, worker binding and latest observation. Each operation stores its stable key, unique prompt marker, state and receipt. A transaction serializes request-key lookup and operation allocation. Conditional updates claim launch and send separately before the native calls.
 

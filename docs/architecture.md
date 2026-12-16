@@ -32,6 +32,8 @@ Coffee Bean’s core owns layer 4. It uses the runtime and harness CLIs to start
 
 Claude, GPT models through Codex or Pi, and DeepSeek and GLM through OpenCode do the reasoning. Bean never sends them a token directly.
 
+Standalone jobs can also select [DeepSeek Harness](dsh-jobs.md) for either DeepSeek or Z.ai GLM. Paseo and Orca Chat own the conversations. Bean checks the selected route and correlates the host's receipts with the saved job. These integrations have controlled test coverage only.
+
 Bean names a provider, model and effort for each role in the [route defaults](../automation/coffee-bean/skills/intake-task/references/routes.default.json). By default the coordinator runs on Claude, builders run on Codex, and the independent reviewer runs on Pi with a GPT model. Each route also records whether it bills a subscription or the API. An API route needs your explicit choice. `bean route ls` shows the effective route for every role and where each field came from.
 
 ## Layer 2: harnesses

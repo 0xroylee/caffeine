@@ -192,6 +192,8 @@ Use `bean board --scope <group-directory>` to inspect saved threads or `bean job
 
 [Paseo](https://paseo.sh) supports PR delivery, local delivery and jobs. [Herdr](https://herdr.dev) supports local delivery and opt-in jobs with Pi.
 
+For standalone jobs, [try DeepSeek Harness with DeepSeek or Z.ai GLM](docs/dsh-jobs.md) on Paseo or Orca Chat. These opt-in routes have controlled test coverage only.
+
 The default Paseo workflow uses these accounts.
 
 | Role | Agent | Default model | Sign in with |

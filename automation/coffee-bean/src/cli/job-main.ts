@@ -19,6 +19,7 @@ function display(view: JobView) {
   const op = view.operation;
   return [
     `${view.id}  ${view.owner}  ${view.target ?? "unbound"}  ${view.status}`,
+    ...(view.route ? [`dsh  ${view.route.provider}/${view.route.model}  ${view.route.thinking ?? "provider default"}`] : []),
     ...(op ? [`operation ${op.seq} ${op.state}${op.input ? " · receipt " + op.input : ""}`] : []),
     ...(op?.failure || view.reason ? [op?.failure ?? view.reason] : []),
     ...(view.observedAt ? ["observed " + view.observedAt] : []),

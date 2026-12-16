@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { herdrRuntime } from "./herdr-runtime.ts";
 import { paseoRuntime } from "./paseo-runtime.ts";
 import { orcaRuntime, OrcaInventoryBlocked } from "./orca-runtime.ts";
+import { orcaChat } from "./orca-chat.ts";
 import {
   jobStatePath,
   maxPromptBytes,
@@ -19,7 +20,10 @@ const adapters: Record<Backend, RuntimeAdapter> = {
   paseo: paseoRuntime,
   orca: orcaRuntime,
 };
-const adapter = (job: SavedJob) => adapters[job.runtime.backend];
+const adapter = (job: SavedJob) =>
+  job.runtime.backend === "orca" && job.runtime.harness === "dsh"
+    ? orcaChat
+    : adapters[job.runtime.backend];
 
 function dispatchAllowed(job: SavedJob) {
   if (!workerSettings()[job.runtime.backend].enabled)
@@ -57,7 +61,7 @@ async function refresh(store: Store, job: SavedJob) {
   let receipt = null;
   if (op && (op.state === "submitting" || op.state === "accepted")) {
     try {
-      receipt = await runtime.receipt(job, binding, prompt(op));
+      receipt = await runtime.receipt(job, binding, prompt(op), op.input);
     } catch {
       // Retain the durable intent until evidence is readable again.
     }
@@ -96,13 +100,16 @@ async function refresh(store: Store, job: SavedJob) {
 function requireReady(job: SavedJob) {
   dispatchAllowed(job);
   const observed = job.observation;
-  if (!observed?.send)
-    throw new Refused(`Worker is ${observed?.status ?? "unavailable"}. Inspect job status.`);
+  if (!observed?.send) {
+    const status = observed?.status ?? "unavailable";
+    throw new Refused(status.endsWith(".") ? status : `Worker is ${status}. Inspect job status.`);
+  }
 }
 
 async function submitClaimed(store: Store, job: SavedJob, binding: Binding, op: Operation) {
   try {
-    await adapter(job).submit(job, binding, prompt(op));
+    const accepted = await adapter(job).submit(job, binding, prompt(op));
+    if (accepted) store.receipt(job.id, op.seq, accepted);
   } catch (cause) {
     if (cause instanceof OrcaInventoryBlocked) {
       store.deferBeforeDispatch(job.id, op.seq);
@@ -211,6 +218,15 @@ export async function resumeJob(id: string, owner?: string) {
     checkOwner(job, owner);
     dispatchAllowed(job);
     const prior = job.binding;
+    if (job.runtime.harness === "dsh") {
+      // Both hosts own persistence. Never replace a lost conversation or replay a claimed turn.
+      const op = store.operation(id, 1);
+      if (prior && op.state === "ready" && job.observation?.send && store.pinSubmit(id, 1, prior)) {
+        await submitClaimed(store, job, prior, op);
+        await refresh(store, job);
+      }
+      return store.view(id);
+    }
     if (job.runtime.backend === "paseo" || !prior)
       throw new Refused("Resume applies to a previously bound local Pi worker.");
     const runtime = adapter(job);
