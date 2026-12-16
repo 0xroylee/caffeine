@@ -99,6 +99,14 @@ If two outcomes would make sense to the user, a concrete example helps settle th
 
 **To file and start in one step**, open a new thread as the configured requester. Mention the bot with your request, review the latest brief and, when offered, mention it again with `確認並開始` or `confirm and start`. The bot updates its progress reply with the reviewed PR link. To file first and decide later, use the separate commands below.
 
+**Example.** As the configured requester, start a new thread in the group:
+
+```text
+@Coffee Bean Factory In docs/install-workdesk.md, add a final line linking to docs/delivery-handbook.md so a new teammate can continue to delivery. Verify that the link resolves.
+```
+
+The bot may ask about acceptance first. Mention `@Coffee Bean Factory` in each text answer in the same thread until it shows a brief. Check that the brief names the file and the link check. When the bot offers to start delivery, mention it again and send `確認並開始`. The bot files the GitHub issue, and its reply soon shows `已開始實作，完成審查後會在這裡貼出 PR`. Some updates may be edits to that reply rather than new messages, so you may not see every step. After independent review passes, the thread gets `實作與驗證已完成，PR 已準備好供審查：` followed by the PR URL. Open it and check the diff and review. If delivery stops, the thread says why instead.
+
 Mention Coffee Bean Factory in the configured group. For an existing issue, send `釐清 #123` with the real issue number. For a new issue, describe the requested outcome and answer the bot in its thread. Team members can send `確認需求` to save a brief on the Board. The configured requester can send `確認，只建 Issue` to file their own new issue. When the bot invites the requester to start delivery, mention Coffee Bean Factory and send `開始實作` in the same thread. The PR link or the reason delivery stopped appears there. For an existing issue, respond to the bot’s latest brief before starting delivery. [Lark setup and delivery](../automation/coffee-bean/lark/README.md#take-the-issue-to-a-reviewable-pr)
 
 ## Check progress
