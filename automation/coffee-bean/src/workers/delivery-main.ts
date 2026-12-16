@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -15,7 +15,7 @@ import {
   type Delivery,
 } from "./delivery.ts";
 import { assertFrozen, baselineTree, validateChecks } from "./delivery-git.ts";
-import { jobStatePath, localProfile, Refused } from "./runtime.ts";
+import { jobStatePath, localProfile, Refused, workerSettings } from "./runtime.ts";
 import { openJobs } from "./store.ts";
 import { buildGuidance, planningGuidance } from "../workflow/blueprint.ts";
 import { checkTarget } from "../shared/runtime-selection.ts";
@@ -39,8 +39,9 @@ const usage = `Usage: bean delivery start --run NEW_DIR --repo DIR --brief FILE 
 Options: --json, --checkpoints FILE (JSON array of goals), --max-attempts N (default 20)
 Local delivery only. Start from a clean checkout with an external run directory.
 Paseo: the coordinator dispatches work and records decisions with bean workflow paseo advance.
-Herdr or Orca: also supply --checks FILE --implementer-pane w1:p1 --reviewer-pane w2:p1.
-Orca: use distinct worker slot names with the same pane options; Orca creates its own terminals.
+Herdr: also supply --checks FILE --implementer-pane w1:p1 --reviewer-pane w2:p1.
+Orca: set backends.orca.checksFile in workers.yaml or pass --checks FILE.
+Orca assigns fresh slots unless you supply both pane options.
 Repeat --reviewer-pane for additional reviewers. --wait-ms N defaults to 30000 for Pi workers.`;
 
 function brief(path: string) {
@@ -142,14 +143,27 @@ function start(
     initPaseo(run, local, checkpoints, pin);
     return;
   }
-  if (
-    (runtime !== "herdr" && runtime !== "orca") ||
-    !options.checks ||
-    !options["implementer-pane"]
-  )
-    throw new Refused(usage);
-  const profile = localProfile(runtime);
-  const panes = { implementer: options["implementer-pane"]!, reviewer: reviewerPanes[0]! };
+  if (runtime !== "herdr" && runtime !== "orca") throw new Refused(usage);
+  const host = workerSettings();
+  const id = randomUUID();
+  let implementer = options["implementer-pane"];
+  let checksFile = options.checks;
+  if (runtime === "orca") {
+    if (implementer === undefined && !reviewerPanes.length) {
+      implementer = "build-" + id;
+      reviewerPanes = ["review-" + id];
+    }
+    if (checksFile === undefined) {
+      if (typeof host.orcaChecksFile !== "string" || !isAbsolute(host.orcaChecksFile))
+        throw new Refused("Set backends.orca.checksFile to an absolute path in workers.yaml or pass --checks FILE.");
+      if (!outside(realpathSync(host.configPath)))
+        throw new Refused("Keep the worker configuration for trusted checks outside the checkout.");
+      checksFile = host.orcaChecksFile;
+    }
+  }
+  if (!checksFile || !implementer) throw new Refused(usage);
+  const profile = localProfile(runtime, host);
+  const panes = { implementer, reviewer: reviewerPanes[0]! };
   if (
     reviewerPanes.length < 1 ||
     reviewerPanes.length > 3 ||
@@ -161,10 +175,11 @@ function start(
     throw new Refused(
       "Use distinct worker panes or slots for the implementer and one to three reviewers.",
     );
-  const checks = JSON.parse(readFileSync(options.checks!, "utf8"));
-  validateChecks(settings.required_checks, checks);
-  if (!outside(realpathSync(options.checks)))
+  const source = realpathSync(checksFile);
+  if (!outside(source))
     throw new Refused("Keep trusted check commands outside the checkout.");
+  const checks = JSON.parse(readFileSync(source, "utf8"));
+  validateChecks(settings.required_checks, checks);
   openJobs(jobStatePath()).close();
   if (!outside(realpathSync(jobStatePath())))
     throw new Refused("Keep worker state outside the checkout.");
@@ -178,7 +193,7 @@ function start(
   });
   saveSettings(localSettings);
   return {
-    id: randomUUID(),
+    id,
     performanceStartedAt: Date.now(),
     repo,
     baseline: base,

@@ -1,5 +1,13 @@
 # Bug FAQ
 
+## Why did a local Orca delivery stay in preflight?
+
+Pi 1.10.0 selected `minimal` when a model could not use `off`. The worker refused the assignment, but discovery retried the refusal as a missing connection. The [adapter](../automation/coffee-bean/src/workers/orca-runtime.ts) now reports the expected and observed levels. Set a [supported thinking level](orca.md#switch-a-local-delivery) in the host profile for a new run. The [worker test](../automation/coffee-bean/test/workers/orca-runtime.test.ts) checks that a mismatch stops submission and a matching level works.
+
+## Why did the board say Herdr on an Orca run?
+
+The shared progress writer used a fixed Herdr title. Run `bean board --run DIR --snapshot` on an Orca delivery. The [board](../automation/coffee-bean/src/board/board-view.ts) now uses the saved runtime to correct that old default without changing the record. The [snapshot test](../automation/coffee-bean/test/workers/delivery.test.ts) covers new progress, older snapshots, custom titles and Herdr labels.
+
 ## Why did Lark block a PR that passed review?
 
 In [issue #156](https://github.com/0xroylee/coffee-bean-factory/issues/156), Pi put matching begin and end markers around its findings. The saved report contained the same findings and review details without the markers. In [issue #161](https://github.com/0xroylee/coffee-bean-factory/issues/161), Pi wrapped the entire report instead. The [worker](../automation/coffee-bean/src/lark/paseo-delivery.ts) accepts one matching pair for the assigned attempt around the findings or the full report. The findings and review details must still match the saved text. The [worker tests](../automation/coffee-bean/test/lark/paseo-delivery.test.ts) change a marker, finding or verdict to check that the PR stays blocked.

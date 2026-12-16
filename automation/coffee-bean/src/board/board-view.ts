@@ -62,6 +62,12 @@ export function loadLocalProgress(view: BoardView, run: string) {
   try {
     view.progress = latestProgress(run);
     view.workflow = readWorkflow(run);
+    // Older Orca controllers saved the Herdr default; keep snapshots immutable.
+    if (view.workflow?.runtime === "orca" && view.progress?.data.title === "Local Herdr delivery")
+      view.progress = {
+        ...view.progress,
+        data: { ...view.progress.data, title: "Local Orca delivery" },
+      };
   } catch {
     view.progressNotice = "Progress unavailable. Check the run directory and latest saved revision.";
   }

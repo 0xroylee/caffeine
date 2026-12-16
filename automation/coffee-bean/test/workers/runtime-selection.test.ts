@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "bun:test";
@@ -8,6 +9,77 @@ import { checkAcceptance } from "../../src/intake-task/open-reviewed-pr.ts";
 import { createPaseoDelivery } from "../../src/lark/paseo-delivery.ts";
 
 const bean = join(import.meta.dirname, "../../../../scripts/bean");
+
+test("one delivery command switches from Paseo to Orca with trusted host checks", () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "bean-runtime-switch-")));
+  const repo = join(home, "project"), state = join(home, "state");
+  const config = join(home, "workers.yaml"), task = join(home, "task.json");
+  const brief = join(home, "brief"), checks = join(home, "checks.json");
+  const commands = { test: ["node", "--test"] };
+  const orca = {
+    enabled: true, dedicated: true, userDataPath: home, statusExtension: join(home, "status.ts"),
+    provider: "test", model: "fixture", tools: ["read", "edit"], thinking: "minimal",
+  };
+  const configure = (checksFile?: string, thinking = "minimal") =>
+    writeFileSync(config, JSON.stringify({schemaVersion: 1, backends: {orca: {...orca, checksFile, thinking}}}));
+  const start = (name: string, ...args: string[]) => {
+    const result = spawnSync(bean, ["blueprint", "run", "delivery", "--repo", repo,
+      "--task", task, "--brief", brief, "--run", join(home, name), "--json", ...args], {
+      cwd: repo, encoding: "utf8", env: { HOME: home, PATH: process.env.PATH,
+        COFFEE_WORKER_CONFIG: config, COFFEE_WORKER_STATE: state },
+    });
+    return JSON.parse(result.stdout);
+  };
+  try {
+    mkdirSync(repo);
+    writeFileSync(brief, "Fix retry delay");
+    writeFileSync(checks, JSON.stringify(commands));
+    writeFileSync(join(repo, "untrusted.json"), JSON.stringify(commands));
+    const git = (...args: string[]) => execFileSync("git", args, {cwd: repo});
+    git("init", "-q");
+    git("add", ".");
+    git("-c", "user.name=test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture");
+    configure(checks);
+    const request = {runtime: "paseo", requiredChecks: ["test"]};
+    writeFileSync(task, JSON.stringify(request));
+    assert.equal(start("paseo").runtime, "paseo");
+    writeFileSync(task, JSON.stringify({...request, runtime: "orca"}));
+    // The isolated process has no ORCA_USER_DATA_PATH. Stop before any terminal launch.
+    for (const name of ["one", "two"]) {
+      assert.match(start(name).error, /ORCA_USER_DATA_PATH/);
+    }
+    const slots = new Set<string>();
+    for (const path of readdirSync(state).filter((file) => /^delivery-.*\.sqlite$/.test(file))) {
+      const db = new DatabaseSync(join(state, path), { readOnly: true });
+      try {
+        const record = JSON.parse(String(db.prepare("SELECT data FROM delivery").get()!.data));
+        assert.equal(record.profile.thinking, "minimal");
+        assert.deepEqual(record.checks, commands);
+        slots.add(record.panes.implementer);
+        slots.add(record.panes.reviewer);
+      } finally { db.close(); }
+    }
+    assert.equal(slots.size, 4);
+    assert.match(start("partial", "--implementer-pane", "build").error, /distinct/);
+    assert.match(start("duplicate", "--implementer-pane", "x", "--reviewer-pane", "x").error, /distinct/);
+    writeFileSync(checks, JSON.stringify({other: ["node", "--test"]}));
+    assert.match(start("mismatch").error, /required check/);
+    writeFileSync(checks, JSON.stringify(commands));
+    configure();
+    assert.match(start("missing").error, /checksFile/);
+    configure("checks.json");
+    assert.match(start("relative").error, /absolute/);
+    const alias = join(home, "alias");
+    symlinkSync(join(repo, "untrusted.json"), alias);
+    configure(alias);
+    assert.match(start("inside").error, /outside the checkout/);
+    assert.match(start("override", "--checks", checks, "--implementer-pane", "a", "--reviewer-pane", "b").error, /ORCA_USER_DATA_PATH/);
+    configure(checks, "unknown");
+    assert.match(start("invalid").error, /thinking/);
+    for (const name of ["partial", "duplicate", "mismatch", "missing", "relative", "inside", "invalid"])
+      assert.equal(existsSync(join(home, name)), false);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
 
 test("runtime checks reflect local configuration without starting jobs or touching a host", () => {
   const home = mkdtempSync(join(tmpdir(), "bean-runtimes-"));
