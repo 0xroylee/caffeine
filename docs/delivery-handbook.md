@@ -99,6 +99,12 @@ If two outcomes would make sense to the user, a concrete example helps settle th
 
 **To file and start in one step**, open a new thread as the configured requester. Mention the bot with your request, review the latest brief and, when offered, mention it again with `確認並開始` or `confirm and start`. The bot updates its progress reply with the reviewed PR link. To file first and decide later, use the separate commands below.
 
+For example, mention Coffee Bean Factory in a new group message:
+
+> The Installation link in README.md goes to the old page. Point it to docs/install.md, keep the link label, and verify that the new path resolves from README.md.
+
+Answer any questions in the same thread. Check the latest brief's repository, request and acceptance conditions; when it offers delivery, mention the bot and reply `confirm and start`. The bot files the GitHub issue and starts delivery. After independent review, the PR link appears in the bot's edited progress reply in that thread; after a definite edit rejection, it can post a replacement there. If the run stops without a PR, the same thread gets the reason, for example `等待決定：` when a person owes a decision, `已結束，未開 PR：` when the run finished, or `實作暫時受阻：` when blocked.
+
 Mention Coffee Bean Factory in the configured group. For an existing issue, send `釐清 #123` with the real issue number. For a new issue, describe the requested outcome and answer the bot in its thread. Team members can send `確認需求` to save a brief on the Board. The configured requester can send `確認，只建 Issue` to file their own new issue. When the bot invites the requester to start delivery, mention Coffee Bean Factory and send `開始實作` in the same thread. The PR link or the reason delivery stopped appears there. For an existing issue, respond to the bot’s latest brief before starting delivery. [Lark setup and delivery](../automation/coffee-bean/lark/README.md#take-the-issue-to-a-reviewable-pr)
 
 ## Check progress
