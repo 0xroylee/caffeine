@@ -139,6 +139,7 @@ export function socketRequest(
         ? {
             provider: runtime.provider,
             model: runtime.model,
+            ...(runtime.backend === "orca" ? { thinking: runtime.thinking ?? "off" } : {}),
             tools: runtime.tools,
             role: runtime.delivery.role,
             run: runtime.delivery.run,

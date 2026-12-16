@@ -72,9 +72,11 @@ async function direct(job: SavedJob) {
   const loc = piHarness.readLocator(job);
   if (!loc) return null;
   try {
-    const result = piHarness.identifyOrca(
-      await piHarness.request(job, loc.endpoint, { kind: "identify" }),
-    );
+    const reply = await piHarness.request(job, loc.endpoint, { kind: "identify" });
+    // Discovery retries transport failures. A live Pi refusal is conclusive.
+    const { refused } = piHarness.response(reply);
+    if (refused) throw new Refused(refused);
+    const result = piHarness.identifyOrca(reply);
     if (
       result.session !== loc.session ||
       result.generation !== loc.generation ||
@@ -263,7 +265,7 @@ export function createOrcaRuntime(io: OrcaIO = realIO): RuntimeAdapter {
         "--model",
         runtime.model,
         ...(runtime.delivery
-          ? ["--no-context-files", "--no-prompt-templates", "--thinking", "off"]
+          ? ["--no-context-files", "--no-prompt-templates", "--thinking", runtime.thinking ?? "off"]
           : []),
         "--no-mcp",
         "--no-extensions",

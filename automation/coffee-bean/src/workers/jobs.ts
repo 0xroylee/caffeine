@@ -87,6 +87,10 @@ async function refresh(store: Store, job: SavedJob) {
       send: false,
       ...last,
     });
+    // A bound worker can reject its pinned profile while READY is in flight.
+    // Surface the refusal without losing or resubmitting the pending operation.
+    if (cause instanceof Refused && job.runtime.backend === "orca" && job.runtime.delivery)
+      throw cause;
   }
   if (op && receipt)
     store.receipt(job.id, op.seq, { ...receipt, output: ready ? receipt.output : null });

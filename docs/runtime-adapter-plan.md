@@ -49,6 +49,8 @@ For local jobs the check uses the requested runtime or the host’s `defaultBack
 
 ## Local delivery on Paseo and Herdr
 
+For [Orca delivery](orca.md#switch-a-local-delivery), configure the trusted check file once on the host. The same manual Blueprint command can then switch between Paseo and Orca using the task runtime.
+
 Ask for a reviewed change in your checkout and specify the runtime if you want to override the repository default. Both routes keep the same brief, checkpoint goals, acceptance criteria, checks, reviewer policy and attempt budget. Neither authorizes publication.
 
 | Command | Paseo | Herdr |

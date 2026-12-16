@@ -24,8 +24,11 @@ import {
 } from "../../src/workers/delivery.ts";
 import { baselineTree, freeze, runCheck, validateChecks } from "../../src/workers/delivery-git.ts";
 import { allowedPath } from "../../workers/herdr-submit.ts";
-import { createWorkflow, step, recovery } from "../../src/workflow/engine.ts";
+import { createWorkflow, step, recovery, saveWorkflow } from "../../src/workflow/engine.ts";
 import { resolveBlueprint } from "../../src/workflow/blueprint.ts";
+import { latestProgress, saveProgress } from "../../src/checkpoints.ts";
+import { emptyBoard, loadLocalProgress } from "../../src/board/board-view.ts";
+import { snapshot } from "../../src/board/board-layout.ts";
 
 const clean: string[] = [];
 afterEach(() => {
@@ -94,6 +97,40 @@ function setup() {
   };
   return { s, git };
 }
+
+test("local delivery titles reflect the pinned runtime, including saved Orca progress", () => {
+  const { s } = setup();
+  recordProgress(s);
+  expect(latestProgress(s.run)?.data.title).toBe("Local Herdr delivery");
+  s.profile = {
+    backend: "orca", enabled: true, dedicated: true, userDataPath: s.run,
+    statusExtension: join(s.run, "status.ts"), provider: "local", model: "reply",
+    tools: ["read", "write"], startTimeoutMs: 1000,
+  };
+  const flow = createWorkflow({ checkpoints: ["CP1"], runtime: "orca", target: "local", requiredChecks: ["greet"] });
+  saveWorkflow(s.run, flow);
+  const original = readFileSync(join(s.run, "checkpoints", "1.json"), "utf8");
+  const show = () => {
+    const view = emptyBoard();
+    loadLocalProgress(view, s.run);
+    return snapshot(view, { file: "test" }, false, undefined, "Checkpoints");
+  };
+  expect(show()).toContain("Local Orca delivery");
+  expect(readFileSync(join(s.run, "checkpoints", "1.json"), "utf8")).toBe(original);
+  saveWorkflow(s.run, createWorkflow({ checkpoints: ["CP1"], runtime: "herdr", target: "local", requiredChecks: ["greet"] }));
+  expect(show()).toContain("Local Herdr delivery");
+  saveWorkflow(s.run, createWorkflow({ checkpoints: ["CP1"], runtime: "paseo", target: "local", requiredChecks: ["greet"] }));
+  expect(show()).toContain("Local Herdr delivery");
+  saveWorkflow(s.run, flow);
+  saveProgress(s.run, { ...latestProgress(s.run)!.data, revision: 2, title: "Custom delivery" });
+  expect(show()).toContain("Custom delivery");
+  recordProgress(s);
+  expect(latestProgress(s.run)?.data.title).toBe("Custom delivery");
+  const next = setup().s;
+  next.profile = s.profile;
+  recordProgress(next);
+  expect(latestProgress(next.run)?.data.title).toBe("Local Orca delivery");
+});
 
 test("preflight requires both replies and independent native identities", async () => {
   const { s } = setup();
