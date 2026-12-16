@@ -284,10 +284,16 @@ export function runTrials(
   writeEvidence(output, evidence);
   return { output, trials: rows.length, ...(upgrade === undefined ? {} : { upgrade }) };
 }
+function evidenceText(evidence: Evidence) {
+  return JSON.stringify(evidence, null, 2) + "\n";
+}
+export function matchesEvidence(path: string, evidence: Evidence) {
+  return readFileSync(path).equals(Buffer.from(evidenceText(evidence)));
+}
 export function writeEvidence(output: string, evidence: Evidence) {
-  const bytes = JSON.stringify(evidence, null, 2) + "\n";
+  const bytes = evidenceText(evidence);
   if (existsSync(output)) {
-    if (readFileSync(output, "utf8") === bytes) return;
+    if (matchesEvidence(output, evidence)) return;
     throw new Error("Evidence output already exists with different contents.");
   }
   const temp = mkdtempSync(join(dirname(output), ".bean-trial-"));
@@ -297,7 +303,7 @@ export function writeEvidence(output: string, evidence: Evidence) {
     try {
       linkSync(ready, output);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST" || readFileSync(output, "utf8") !== bytes)
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST" || !matchesEvidence(output, evidence))
         throw e;
     }
   } finally {
@@ -308,7 +314,7 @@ export function writeEvidence(output: string, evidence: Evidence) {
 export function compareTrials(file: string, repoPath: string, runnerPath: string) {
   return compareEvidence(JSON.parse(readFileSync(file, "utf8")) as Evidence, repoPath, runnerPath);
 }
-export function compareEvidence(e: Evidence, repoPath: string, runnerPath: string) {
+export function verifyTrialInputs(e: Evidence, repoPath: string, runnerPath: string) {
   const repo = realpathSync(repoPath);
   if (
     e.version !== 1 ||
@@ -320,6 +326,10 @@ export function compareEvidence(e: Evidence, repoPath: string, runnerPath: strin
   const suite = inputs(repo, e.suite, e.scorer);
   if (suite.digest !== e.inputs || JSON.stringify(suite.cases) !== JSON.stringify(e.cases))
     throw new Error("Evidence is stale: suite changed.");
+  return suite;
+}
+export function compareEvidence(e: Evidence, repoPath: string, runnerPath: string) {
+  const suite = verifyTrialInputs(e, repoPath, runnerPath);
   if (
     !Number.isSafeInteger(e.samples) ||
     e.samples < 2 ||

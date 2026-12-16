@@ -8,7 +8,13 @@ import { Gh } from "../score/github.ts";
 import { harvest, HarvestError } from "./harvest.ts";
 import { factoryName } from "./factory-name.ts";
 import { compareTrials, previewTrials, runTrials } from "./trials.ts";
-import { previewWithPolicy, propose, runWithPolicy } from "../upgrade/upgrade.ts";
+import {
+  adopt,
+  compareUpgrade,
+  previewWithPolicy,
+  propose,
+  runWithPolicy,
+} from "../upgrade/upgrade.ts";
 import { rollback, status as upgradeStatus } from "../upgrade/state.ts";
 import type { Task } from "../intake-task/repo-config.ts";
 
@@ -54,6 +60,22 @@ function main() {
     printLine(harvesting ? `bean bench harvest: ${usage}` : usage, true);
     return 2;
   }
+  if (args.values.help && args.positionals.length === 1 && args.positionals[0] === "upgrade") {
+    printLine(
+      "Usage: bean upgrade propose --stage NAME (--prompt-file FILE | --evidence FILE) --output FILE [options]",
+    );
+    printLine("       bean upgrade compare --policy FILE --candidate FILE --output FILE [options]");
+    printLine(
+      "         [--repo DIR] [--base REV] [--task FILE] [--samples N] [--suite NAME] [--baseline FILE] [--scorer NAME] [--runner PATH]",
+    );
+    printLine(
+      "       bean upgrade adopt --policy FILE --evidence FILE [--repo DIR] [--task FILE] [--base REV]",
+    );
+    printLine("       bean upgrade rollback --version DIGEST [--repo DIR]");
+    printLine("       bean upgrade status [--repo DIR]");
+    printLine("Compare can automatically promote when the team policy enables it and checks pass.");
+    return 0;
+  }
   if (
     args.values.help &&
     (!args.positionals.length ||
@@ -75,7 +97,7 @@ function main() {
       !(
         args.positionals[0] === "upgrade" &&
         args.positionals.length === 2 &&
-        ["propose", "status", "rollback"].includes(args.positionals[1]!)
+        ["propose", "compare", "adopt", "status", "rollback"].includes(args.positionals[1]!)
       )) ||
     args.values.help
   ) {
@@ -90,16 +112,38 @@ function main() {
       : { requiredChecks: [] };
   const optionalBase = () =>
     typeof args.values.base === "string" ? { base: args.values.base } : {};
-  if (args.positionals[0] === "upgrade") {
+  if (args.positionals[0] === "upgrade" && args.positionals[1] !== "compare") {
     const command = args.positionals[1];
     const accepted =
       command === "propose"
         ? ["repo", "task", "base", "stage", "prompt-file", "evidence", "output"]
-        : command === "rollback"
-          ? ["repo", "version"]
-          : ["repo"];
+        : command === "adopt"
+          ? ["repo", "policy", "evidence", "task", "base"]
+          : command === "rollback"
+            ? ["repo", "version"]
+            : ["repo"];
     if (Object.keys(args.values).some((key) => !accepted.includes(key)))
       throw new Error("Unexpected upgrade option.");
+    if (command === "adopt") {
+      for (const [key, value] of Object.entries(args.values))
+        if (typeof value === "string" && !value.trim()) throw new Error(`Missing --${key}.`);
+      if (typeof args.values.policy !== "string") throw new Error("Missing --policy.");
+      if (typeof args.values.evidence !== "string") throw new Error("Missing --evidence.");
+      printLine(
+        JSON.stringify(
+          adopt({
+            repo,
+            policy: args.values.policy,
+            evidence: args.values.evidence,
+            task: task(),
+            ...optionalBase(),
+          }),
+        ),
+        false,
+        Infinity,
+      );
+      return 0;
+    }
     if (command === "status") printLine(JSON.stringify(upgradeStatus(repo)), false, Infinity);
     else if (command === "rollback") {
       if (typeof args.values.version !== "string") throw new Error("Missing --version.");
@@ -125,7 +169,8 @@ function main() {
     }
     return 0;
   }
-  const action = args.positionals[0];
+  const upgradeCompare = args.positionals[0] === "upgrade";
+  const action = upgradeCompare ? "run" : args.positionals[0];
   if (action === "preview" || action === "run" || action === "compare") {
     const accepted =
       action === "compare"
@@ -159,6 +204,7 @@ function main() {
     }
     const v = args.values;
     const policy = typeof v.policy === "string" ? v.policy : undefined;
+    if (upgradeCompare && !policy) throw new Error("Missing --policy.");
     if (!policy && (v.task !== undefined || v.base !== undefined))
       throw new Error("--task and --base require --policy.");
     const common = {
@@ -180,6 +226,10 @@ function main() {
       : { ...common, suite: get("suite"), baseline: get("baseline"), runner: get("runner") };
     if (action === "run") {
       const output = get("output");
+      if (upgradeCompare && "policy" in inputs) {
+        printLine(JSON.stringify(compareUpgrade({ ...inputs, output })), false, Infinity);
+        return 0;
+      }
       const result =
         "policy" in inputs
           ? runWithPolicy({ ...inputs, output })

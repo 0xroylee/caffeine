@@ -12,6 +12,8 @@ import { defaultBlueprint, resolveBlueprint } from "../workflow/blueprint.ts";
 import {
   blueprint,
   compareEvidence,
+  matchesEvidence,
+  verifyTrialInputs,
   previewTrials,
   runTrials,
   writeEvidence,
@@ -43,6 +45,7 @@ type Policy = {
 };
 type Receipt = {
   fingerprint: string;
+  revision?: number;
   evidence: Evidence;
   upgrade: {
     promoted: boolean;
@@ -250,10 +253,15 @@ function preparePolicyTrial(options: PolicyTrial, operationId?: string) {
     ...(p.value.scorer ? { scorer: p.value.scorer } : {}),
     ...(p.value.approvedWorkers ? { approvedWorkers: p.value.approvedWorkers } : {}),
   };
-  return { s, p, trial, saved, base, candidate };
+  return { s, p, trial, saved, base, candidate, runner };
 }
 
-function checkCurrent({ s, p, base, candidate }: ReturnType<typeof preparePolicyTrial>) {
+type TrialContext = Pick<
+  ReturnType<typeof preparePolicyTrial>,
+  "s" | "p" | "base" | "candidate" | "runner"
+>;
+
+function checkCurrent({ s, p, base, candidate }: TrialContext) {
   const project = projectKey(s.repo);
   const observed = activeState(s.repo);
   if ((observed.active && observed.active !== s.current.digest) || !sameValue(base, s.current))
@@ -280,26 +288,76 @@ export function previewWithPolicy(options: PolicyTrial) {
   };
 }
 
-export function runWithPolicy(options: PolicyTrial & { output: string }) {
-  const id = sha(resolve(options.output));
-  const prepared = preparePolicyTrial(options, id);
-  const { s, p, trial, saved, base, candidate } = prepared;
-  const { runner } = trial;
-  const fingerprint = sha(
+function trialFingerprint(
+  { s, p, base, candidate, runner }: TrialContext,
+  task: Task,
+  samples: number,
+) {
+  return sha(
     JSON.stringify({
       repo: s.repo,
       base: s.base,
-      task: options.task,
-      suite: trial.suite,
+      task,
+      suite: p.value.suite,
       baseline: base,
       candidate,
       runner,
       runnerHash: sha(readFileSync(runner)),
-      samples: trial.samples,
+      samples,
       scorer: p.value.scorer ?? null,
       policy: p.hash,
     }),
   );
+}
+
+function assess(evidence: Evidence, repo: string, runner: string, goal: Policy["goal"]) {
+  let comparison;
+  try {
+    comparison = compareEvidence(evidence, repo, runner);
+  } catch (e) {
+    return { refusal: (e as Error).message };
+  }
+  if (!evidence.rows.every((row) => row.result.score >= goal.minimumScore))
+    return { comparison, refusal: "Minimum score not met." };
+  const metric = goal.metric === "tokens" ? "freshTokens" : "durationMs";
+  // Compare totals directly to preserve the inclusive 10% boundary.
+  let before = 0,
+    after = 0;
+  for (const row of evidence.rows) {
+    if (row.variant === "baseline") before += row.result[metric];
+    else after += row.result[metric];
+  }
+  if (!comparison.eligible || (before - after) / before < goal.minimumImprovement)
+    return { comparison, refusal: "Team goal or efficiency threshold not met." };
+  return { comparison, refusal: null };
+}
+
+// A pinned revision can be compared, but activation affects future runs at HEAD.
+// Check live inputs after worker validation and while the version lock is held.
+function checkActivation(
+  { s, p, runner }: TrialContext,
+  options: Pick<PolicyTrial, "base" | "policy">,
+  project: string,
+  evidence: Evidence,
+) {
+  if (
+    projectKey(s.repo) !== project ||
+    resolveBaseline(s.repo).base !== s.base ||
+    (options.base !== undefined && resolveBaseline(s.repo, options.base).base !== s.base)
+  )
+    throw new Error("Project baseline changed. Compare against the current HEAD.");
+  if (policyFile(options.policy, s.repo).hash !== p.hash)
+    throw new Error("Team policy changed before activation.");
+  if (realpathSync(p.value.runner) !== runner)
+    throw new Error("Runner path changed before activation.");
+  verifyTrialInputs(evidence, s.repo, runner);
+}
+
+export function runWithPolicy(options: PolicyTrial & { output: string }) {
+  const id = sha(resolve(options.output));
+  const prepared = preparePolicyTrial(options, id);
+  const { s, p, trial, saved, base, candidate, runner } = prepared;
+  const fingerprint = trialFingerprint(prepared, options.task, trial.samples);
   if (saved) {
     if (saved.fingerprint !== fingerprint)
       throw new Error("This output belongs to a different trial operation.");
@@ -317,6 +375,8 @@ export function runWithPolicy(options: PolicyTrial & { output: string }) {
       reused: true,
     };
   }
+  if (p.value.autoPromote && resolveBaseline(s.repo).base !== s.base)
+    throw new Error("Automatic promotion requires the current HEAD.");
   const { project, observed } = checkCurrent(prepared);
   return runTrials(
     { ...trial, output: options.output },
@@ -328,43 +388,19 @@ export function runWithPolicy(options: PolicyTrial & { output: string }) {
         throw new Error("Team policy changed during trials.");
       if (projectKey(s.repo) !== project || resolveBaseline(s.repo, options.base).base !== s.base)
         throw new Error("Project baseline changed during trials.");
-      let comparison: ReturnType<typeof compareEvidence> | undefined,
-        reason = "";
-      try {
-        comparison = compareEvidence(evidence, s.repo, runner);
-      } catch (e) {
-        reason = (e as Error).message;
-      }
-      const minScore = evidence.rows.every((row) => row.result.score >= p.value.goal.minimumScore);
-      const metric = p.value.goal.metric === "tokens" ? "freshTokens" : "durationMs";
-      // Compare totals directly. Subtracting a rounded ratio from one
-      // incorrectly rejects the inclusive boundary (100 -> 90 at 10%).
-      let before = 0,
-        after = 0;
-      for (const row of evidence.rows) {
-        if (row.variant === "baseline") before += row.result[metric];
-        else after += row.result[metric];
-      }
-      const promote =
-        p.value.autoPromote &&
-        !!comparison?.eligible &&
-        minScore &&
-        (before - after) / before >= p.value.goal.minimumImprovement;
-      if (!reason)
-        reason = promote
-          ? "Team goal met."
-          : !p.value.autoPromote
-            ? "Automatic promotion is disabled."
-            : !minScore
-              ? "Minimum score not met."
-              : "Team goal or efficiency threshold not met.";
+      const { comparison, refusal } = assess(evidence, s.repo, runner, p.value.goal);
+      const promote = p.value.autoPromote && refusal === null;
+      const reason =
+        comparison && !p.value.autoPromote
+          ? "Automatic promotion is disabled."
+          : (refusal ?? "Team goal met.");
       const upgrade = {
         promoted: promote,
         reason,
         active: promote ? candidate.digest : base.digest,
         ...(comparison ? { comparison } : {}),
       };
-      const receipt: Receipt = { fingerprint, evidence, upgrade };
+      const receipt: Receipt = { fingerprint, evidence, upgrade, revision: observed.revision };
       completeOperation(
         s.repo,
         id,
@@ -376,10 +412,101 @@ export function runWithPolicy(options: PolicyTrial & { output: string }) {
         promote,
         p.value.approvedWorkers,
         observed.revision,
+        { check: () => checkActivation(prepared, options, project, evidence) },
       );
       return upgrade;
     },
     // The approved objects are the exact inputs to both trials and promotion.
     { baseline: base, candidate },
   );
+}
+
+type Adoption = Pick<PolicyTrial, "repo" | "task" | "base" | "policy"> & { evidence: string };
+
+// Only the host receipt can supply a candidate. The export identifies the
+// operator's selection and must still match that receipt exactly.
+function reviewTrial(options: Adoption) {
+  const id = sha(resolve(options.evidence));
+  const s = settings(options.repo, options.task, options.base);
+  const saved = lookupOperation(s.repo, id) as Receipt | undefined;
+  if (!saved) throw new Error("No local policy trial for this evidence path.");
+  const { evidence } = saved;
+  if (!matchesEvidence(options.evidence, evidence))
+    throw new Error("Evidence differs from the local trial.");
+  const p = policyFile(options.policy, s.repo);
+  const runner = realpathSync(p.value.runner);
+  const context = { s, p, base: evidence.baseline, candidate: evidence.candidate, runner };
+  if (trialFingerprint(context, options.task, evidence.samples) !== saved.fingerprint)
+    throw new Error("Project, task, policy or runner changed. Run a new comparison.");
+
+  const adoptionId = "adopt:" + id;
+  const applied = saved.upgrade.promoted || !!lookupOperation(s.repo, adoptionId);
+  const { comparison, refusal } = assess(evidence, s.repo, runner, p.value.goal);
+  const active = s.current.digest;
+  const baseline = evidence.baseline.digest;
+  const candidate = evidence.candidate.digest;
+  const result = (decision: string, reason: string) => ({
+    context,
+    id,
+    adoptionId,
+    saved,
+    applied,
+    report: { decision, reason, active, baseline, candidate, comparison },
+  });
+  if (applied)
+    return active === candidate
+      ? result("adopted", "Candidate is active.")
+      : result("inactive", "Already applied. The active version has since changed.");
+  if (
+    saved.revision !== activeState(s.repo).revision ||
+    baseline !== active ||
+    resolveBaseline(s.repo).base !== s.base
+  )
+    return result("stale", "Run a fresh comparison against the active version.");
+  if (refusal !== null || !saved.upgrade.comparison?.eligible || p.value.autoPromote)
+    return result("rejected", refusal ?? saved.upgrade.reason);
+  return result("ready", "Team goal met. Awaiting adoption.");
+}
+
+export function compareUpgrade(options: PolicyTrial & { output: string }) {
+  const result = runWithPolicy(options);
+  const { report } = reviewTrial({ ...options, evidence: options.output });
+  return { output: result.output, trials: result.trials, ...report, reused: "reused" in result };
+}
+
+export function adopt(options: Adoption) {
+  const { context, id, adoptionId, saved, report, applied } = reviewTrial(options);
+  if (applied) return { changed: false, previous: report.baseline, active: report.active };
+  if (report.decision !== "ready") throw new Error(report.reason);
+  const { s, p, base, candidate } = context;
+  const { project, observed } = checkCurrent(context);
+  if (saved.revision !== observed.revision)
+    throw new Error("Trial inputs changed. Run a fresh comparison.");
+  // Preserve the original measurement. A separate operation records explicit
+  // adoption atomically with activation and prevents replay after rollback.
+  completeOperation(
+    s.repo,
+    adoptionId,
+    {
+      source: id,
+      evidence: { suite: saved.evidence.suite },
+      upgrade: { promoted: true, reason: "Adopted by operator.", active: candidate.digest },
+    },
+    s.origin,
+    base,
+    candidate,
+    s.checks,
+    true,
+    p.value.approvedWorkers,
+    observed.revision,
+    {
+      source: { id, receipt: saved },
+      check: () => {
+        checkActivation(context, options, project, saved.evidence);
+        if (!matchesEvidence(options.evidence, saved.evidence))
+          throw new Error("Evidence changed before adoption.");
+      },
+    },
+  );
+  return { changed: true, previous: base.digest, active: candidate.digest };
 }

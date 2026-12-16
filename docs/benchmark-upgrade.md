@@ -45,7 +45,33 @@ A fresh run reads the active Blueprint at launch. To require exactly the baselin
 
 For a worker substitution, supply a digest-validated candidate with an approved worker. To generate guidance from prior failures, use `bean upgrade propose --stage build --evidence evidence.json --output next.json`. The suggestion needs fresh matched trials to qualify for promotion.
 
-### Standalone trials
+## Compare and adopt
+
+Use `upgrade compare` to run the matched Benchmark and see what to do next. It uses the same settings and saved results as `benchmark run`. With `autoPromote` enabled, comparison can activate a qualifying candidate immediately. To decide yourself, set `autoPromote` to `false` **before** comparing.
+
+```sh
+bean upgrade propose --stage build --prompt-file guidance.txt --output candidate.json
+bean upgrade compare --policy "$policy" --candidate candidate.json --output evidence.json
+```
+
+| Decision | Next step |
+| --- | --- |
+| `ready` | Review the comparison. Run `adopt` if you want to use the candidate. |
+| `adopted` | The candidate is active. Keep the baseline digest for rollback. |
+| `rejected` | Read the reason. A manual decision cannot override failed checks or team goals. |
+| `stale` | Run a new comparison with a fresh output path against the active version. |
+| `inactive` | This result was applied earlier and the version has since changed. Replaying it leaves the current version in place. |
+
+For a `ready` result, pass the original evidence path, policy, and any matching `--task` and `--base` settings. You can preview an older commit. Both automatic and manual activation require the measured commit to match the checkout's current `HEAD`. Adoption rechecks the suite, scorer, resolved runner path and contents, policy and exact evidence bytes against the host's private trial receipt without calling the runner again. A copied or modified export, standalone trial, or older receipt without version history cannot authorize adoption.
+
+```sh
+bean upgrade adopt --policy "$policy" --evidence evidence.json
+bean upgrade status
+```
+
+Save the `previous` digest from adoption. To restore it later, run `bean upgrade rollback --version DIGEST`. Retrying a completed adoption cannot undo a rollback. An unused comparison expires when the active version changes, even if the team later returns to the original baseline.
+
+## Standalone trials
 
 Without a team policy, specify the suite, baseline and trusted runner explicitly. Standalone trials never promote. Use `compare` to check saved results against the current suite and runner.
 

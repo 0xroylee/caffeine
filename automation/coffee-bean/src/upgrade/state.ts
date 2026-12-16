@@ -273,10 +273,17 @@ export function completeOperation(
   promote: boolean,
   approvals: WorkerApprovals = {},
   expectedRevision = 0,
+  activation?: { check: () => void; source?: { id: string; receipt: unknown } },
 ) {
   const db = open(repo, true)!;
   try {
     return transaction(db, () => {
+      const source = activation?.source;
+      if (source) {
+        const row = db.prepare("SELECT data FROM operations WHERE id=?").get(source.id);
+        if (!row || !sameValue(JSON.parse(String(row.data)), source.receipt))
+          throw new Error("Local trial receipt changed before adoption.");
+      }
       const existing = db.prepare("SELECT data FROM operations WHERE id=?").get(id);
       if (existing)
         throw new Error("Trial operation completed concurrently; retry to recover its receipt.");
@@ -300,6 +307,7 @@ export function completeOperation(
       protectedChange(baseline, candidate, false, approvals);
       protectedChange(origin, candidate, false, approvals);
       if (promote) {
+        activation?.check();
         if (
           h.versions[candidate.digest] &&
           !sameValue(h.versions[candidate.digest]!.blueprint, candidate)
