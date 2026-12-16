@@ -113,6 +113,27 @@ test("policy-gated trial promotion, pinned control, retry recovery, rollback and
       candidate,
     );
     expect(proposal.baseline).toBe(defaultBlueprint.digest);
+    const compact = ["--repo", repo, "--policy", policy, "--candidate", candidate];
+    const plan = invoke("preview", ...compact, "--json");
+    expect(plan).toMatchObject({
+      suite: "work",
+      cases: 3,
+      samplesPerCase: 2,
+      trials: 12,
+      baseline: proposal.baseline,
+      candidate: proposal.candidate,
+      autoPromote: true,
+      goal: { metric: "tokens", minimumImprovement: 0.1, minimumScore: 90 },
+    });
+    expect(existsSync(output)).toBe(false);
+    expect(existsSync(state)).toBe(false);
+    expect(call("preview", ...compact, "--output", output).status).not.toBe(0);
+    expect(call("preview", ...compact, "--suite", "other").status).not.toBe(0);
+    expect(call("preview", ...compact, "--runner", candidate).status).not.toBe(0);
+    expect(call("preview", ...compact, "--scorer", "unapproved").status).not.toBe(0);
+    expect(call("preview", ...compact, "--baseline", candidate).status).not.toBe(0);
+    expect(call("preview", ...compact, "--samples", "1").status).not.toBe(0);
+    expect(existsSync(output)).toBe(false);
     const args = [
       "run",
       "--repo",
@@ -188,8 +209,9 @@ test("policy-gated trial promotion, pinned control, retry recovery, rollback and
     ).toBe(defaultBlueprint.digest);
     expect(invoke("upgrade", "status", "--repo", repo).active).toBe(proposal.candidate);
     rmSync(output);
-    const recovered = invoke(...args);
+    const recovered = invoke("run", ...compact, "--output", output);
     expect(recovered.reused).toBe(true);
+    expect(JSON.parse(readFileSync(output, "utf8")).baseline.digest).toBe(proposal.baseline);
     expect(existsSync(output)).toBe(true);
     expect(invoke(...args).reused).toBe(true);
     const nextPrompt = join(root, "next.txt"),
@@ -289,11 +311,14 @@ test("policy-gated trial promotion, pinned control, retry recovery, rollback and
     const out2 = join(root, "second.json");
     const args2 = [...args.slice(0, -1), out2];
     expect(call(...args2).stderr).toContain("sample count");
+    expect(call("preview", ...compact).stderr).toContain("--samples 3");
+    expect(invoke("preview", ...compact, "--samples", "3", "--json").trials).toBe(18);
     expect(existsSync(out2)).toBe(false);
     spec.minSamples = 2;
     spec.autoPromote = false;
     writeFileSync(policy, JSON.stringify(spec));
-    expect(invoke(...args2).upgrade.promoted).toBe(false);
+    expect(invoke("run", ...compact, "--output", out2).upgrade.promoted).toBe(false);
+    expect(invoke(...args2).reused).toBe(true);
     expect(invoke("upgrade", "status", "--repo", repo).active).toBe(defaultBlueprint.digest);
     spec.autoPromote = true;
     spec.goal.minimumImprovement = 0.3;

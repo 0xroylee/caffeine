@@ -12,6 +12,7 @@ import { defaultBlueprint, resolveBlueprint } from "../workflow/blueprint.ts";
 import {
   blueprint,
   compareEvidence,
+  previewTrials,
   runTrials,
   writeEvidence,
   type Evidence,
@@ -122,9 +123,6 @@ function policyFile(path: string, repo: string): { value: Policy; hash: string }
     throw new Error("Invalid approved workers in project team policy.");
   return { value: p, hash: sha(raw) };
 }
-export function policyRunner(path: string, repo: string) {
-  return policyFile(path, realpathSync(repo)).value.runner;
-}
 function settings(repo: string, task: Task, base?: string) {
   const resolved = resolveBaseline(repo, base);
   const originPin = resolveBaseLocalConfig(resolved.repo, resolved.base, task);
@@ -209,38 +207,99 @@ export function propose(options: {
     output: resolve(options.output),
   };
 }
-export function runWithPolicy(
-  options: TrialOptions & { policy: string; task: Task; base?: string },
-) {
+type PolicyTrial = Pick<TrialOptions, "repo" | "baseline" | "candidate" | "scorer"> &
+  Partial<Pick<TrialOptions, "runner" | "suite" | "samples">> & {
+    policy: string;
+    task: Task;
+    base?: string;
+  };
+
+function preparePolicyTrial(options: PolicyTrial, operationId?: string) {
   const s = settings(options.repo, options.task, options.base),
     p = policyFile(options.policy, s.repo),
-    runner = realpathSync(options.runner);
+    runner = realpathSync(p.value.runner),
+    suite = p.value.suite,
+    samples = options.samples ?? 2;
   if (
-    runner !== realpathSync(p.value.runner) ||
-    options.suite !== p.value.suite ||
-    options.samples < p.value.minSamples ||
+    (options.runner !== undefined &&
+      (!isAbsolute(options.runner) || realpathSync(options.runner) !== runner)) ||
+    (options.suite !== undefined && options.suite !== suite) ||
     (options.scorer !== undefined && options.scorer !== p.value.scorer)
   )
-    throw new Error("Runner, suite or sample count does not satisfy the project team policy.");
-  const base = blueprint(options.baseline),
-    candidate = blueprint(options.candidate);
+    throw new Error("Runner, suite or scorer does not satisfy the project team policy.");
+  if (samples < p.value.minSamples)
+    throw new Error(
+      `The policy requires a higher sample count. Supply --samples ${p.value.minSamples} or more.`,
+    );
+  const saved =
+    operationId === undefined
+      ? undefined
+      : (lookupOperation(s.repo, operationId) as Receipt | undefined);
+  // Promotion can change the active version before the author retries a lost export.
+  const base =
+    options.baseline === undefined
+      ? (saved?.evidence.baseline ?? s.current)
+      : blueprint(options.baseline);
+  const candidate = blueprint(options.candidate);
+  const trial = {
+    repo: options.repo,
+    candidate: options.candidate,
+    runner,
+    suite,
+    samples,
+    ...(p.value.scorer ? { scorer: p.value.scorer } : {}),
+    ...(p.value.approvedWorkers ? { approvedWorkers: p.value.approvedWorkers } : {}),
+  };
+  return { s, p, trial, saved, base, candidate };
+}
+
+function checkCurrent({ s, p, base, candidate }: ReturnType<typeof preparePolicyTrial>) {
+  const project = projectKey(s.repo);
+  const observed = activeState(s.repo);
+  if ((observed.active && observed.active !== s.current.digest) || !sameValue(base, s.current))
+    throw new Error("Trial baseline must be the current active Blueprint.");
+  protectedChange(base, candidate, false, p.value.approvedWorkers);
+  protectedChange(s.origin, candidate, false, p.value.approvedWorkers);
+  const tree = execFileSync(
+    "git",
+    ["-C", s.repo, "ls-tree", "-r", "-t", "-z", s.base, "--", ".coffee-bean"],
+    { encoding: "utf8", env: gitEnv() },
+  );
+  validateWorkerChanges(tree, s.origin, candidate, s.runtime);
+  return { project, observed };
+}
+
+export function previewWithPolicy(options: PolicyTrial) {
+  const prepared = preparePolicyTrial(options);
+  checkCurrent(prepared);
+  const { trial, base, candidate, p } = prepared;
+  return {
+    ...previewTrials(trial, { baseline: base, candidate }),
+    autoPromote: p.value.autoPromote,
+    goal: p.value.goal,
+  };
+}
+
+export function runWithPolicy(options: PolicyTrial & { output: string }) {
+  const id = sha(resolve(options.output));
+  const prepared = preparePolicyTrial(options, id);
+  const { s, p, trial, saved, base, candidate } = prepared;
+  const { runner } = trial;
   const fingerprint = sha(
     JSON.stringify({
       repo: s.repo,
       base: s.base,
       task: options.task,
-      suite: options.suite,
+      suite: trial.suite,
       baseline: base,
       candidate,
       runner,
       runnerHash: sha(readFileSync(runner)),
-      samples: options.samples,
+      samples: trial.samples,
       scorer: p.value.scorer ?? null,
       policy: p.hash,
     }),
   );
-  const id = sha(resolve(options.output));
-  const saved = lookupOperation(s.repo, id) as Receipt | undefined;
   if (saved) {
     if (saved.fingerprint !== fingerprint)
       throw new Error("This output belongs to a different trial operation.");
@@ -258,26 +317,14 @@ export function runWithPolicy(
       reused: true,
     };
   }
-  const project = projectKey(s.repo);
-  const observed = activeState(s.repo);
-  if ((observed.active && observed.active !== s.current.digest) || !sameValue(base, s.current))
-    throw new Error("Trial baseline must be the current active Blueprint.");
-  protectedChange(base, candidate, false, p.value.approvedWorkers);
-  protectedChange(s.origin, candidate, false, p.value.approvedWorkers);
-  const tree = execFileSync(
-    "git",
-    ["-C", s.repo, "ls-tree", "-r", "-t", "-z", s.base, "--", ".coffee-bean"],
-    { encoding: "utf8", env: gitEnv() },
-  );
-  validateWorkerChanges(tree, s.origin, candidate, s.runtime);
+  const { project, observed } = checkCurrent(prepared);
   return runTrials(
-    {
-      ...options,
-      ...(p.value.scorer ? { scorer: p.value.scorer } : {}),
-      ...(p.value.approvedWorkers ? { approvedWorkers: p.value.approvedWorkers } : {}),
-    },
+    { ...trial, output: options.output },
     (evidence) => {
-      if (policyFile(options.policy, s.repo).hash !== p.hash)
+      if (
+        policyFile(options.policy, s.repo).hash !== p.hash ||
+        realpathSync(p.value.runner) !== runner
+      )
         throw new Error("Team policy changed during trials.");
       if (projectKey(s.repo) !== project || resolveBaseline(s.repo, options.base).base !== s.base)
         throw new Error("Project baseline changed during trials.");

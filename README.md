@@ -220,7 +220,8 @@ Run these commands from the project you want to change. Replace paths in angle b
 | `bean blueprint preview --repo .` | Inspect the [executable workflow](docs/executable-blueprints.md) and check its configuration before starting a worker |
 | `bean blueprint run delivery --repo . --task FILE --brief FILE --run DIR` | Start a [reviewed local change](docs/executable-blueprints.md#try-it) from a confirmed brief |
 | `bean blueprint run triage --repo . --brief FILE --run DIR` | Produce a read-only ticket assessment. Use `review` for a tracked diff. |
-| `bean benchmark run` | [Run a matched trial](docs/benchmark-upgrade.md#propose-and-run) using a team-supplied runner |
+| `bean benchmark preview --policy FILE --candidate FILE` | See which Blueprints will run, how many trials are planned, and whether automatic promotion is enabled |
+| `bean benchmark run --policy FILE --candidate FILE --output FILE` | [Compare a candidate with the active Blueprint](docs/benchmark-upgrade.md#propose-and-run) and save the evidence |
 | `bean upgrade status --repo .` | Inspect the project's active Blueprint version and rollback history |
 | `bean board --repo . --snapshot` | Show the active upgrade and latest policy-bound benchmark on the terminal board |
 | `bean workflow paseo current --run <run-directory> --settings <settings-file>` | Inspect the current stage, [recovery guidance](docs/model-performance.md#recover-a-failed-checkpoint) and remaining review budget |
