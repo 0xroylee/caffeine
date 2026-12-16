@@ -79,7 +79,7 @@ test("policy-gated trial promotion, pinned control, retry recovery, rollback and
       { mode: 0o600 },
     );
     writeFileSync(baseline, JSON.stringify(defaultBlueprint));
-    writeFileSync(prompt, "Validate the result.");
+    writeFileSync(prompt, "Validate the result. \uFFFD");
     const cli = join(import.meta.dir, "../src/bench/cli-main.ts"),
       preview = join(import.meta.dir, "../src/workflow/blueprint-main.ts");
     const call = (...args: string[]) =>
@@ -320,12 +320,66 @@ test("policy-gated trial promotion, pinned control, retry recovery, rollback and
     expect(invoke("run", ...compact, "--output", out2).upgrade.promoted).toBe(false);
     expect(invoke(...args2).reused).toBe(true);
     expect(invoke("upgrade", "status", "--repo", repo).active).toBe(defaultBlueprint.digest);
+    const compare = ["upgrade", "compare", ...compact, "--output", out2];
+    const adopt = ["upgrade", "adopt", "--repo", repo, "--policy", policy, "--evidence"];
+    expect(invoke(...compare)).toMatchObject({
+      decision: "ready",
+      baseline: proposal.baseline,
+      candidate: proposal.candidate,
+      reused: true,
+    });
+    const original = readFileSync(out2);
+    const copied = join(root, "copy.json");
+    writeFileSync(copied, original);
+    expect(call(...adopt, copied).status).not.toBe(0);
+    writeFileSync(out2, JSON.stringify(tampered));
+    expect(call(...adopt, out2).status).not.toBe(0);
+    writeFileSync(out2, original);
+    // Invalid UTF-8 must not decode to the same U+FFFD as the recorded evidence.
+    const replacement = Buffer.from("\uFFFD", "utf8");
+    const offset = original.indexOf(replacement);
+    expect(offset).toBeGreaterThanOrEqual(0);
+    writeFileSync(
+      out2,
+      Buffer.concat([
+        original.subarray(0, offset),
+        Buffer.from([0xff]),
+        original.subarray(offset + replacement.length),
+      ]),
+    );
+    expect(call(...adopt, out2).status).not.toBe(0);
+    expect(invoke("upgrade", "status", "--repo", repo).active).toBe(proposal.baseline);
+    writeFileSync(out2, original);
+    writeFileSync(policy, JSON.stringify({ ...spec, goal: { ...spec.goal, minimumScore: 85 } }));
+    expect(call(...adopt, out2).status).not.toBe(0);
+    writeFileSync(policy, JSON.stringify(spec));
+    const pending = join(root, "pending.json");
+    expect(invoke("upgrade", "compare", ...compact, "--output", pending)).toMatchObject({
+      decision: "ready",
+      reused: false,
+    });
+    expect(invoke(...adopt, out2)).toMatchObject({
+      changed: true,
+      previous: proposal.baseline,
+      active: proposal.candidate,
+    });
+    expect(invoke(...adopt, out2).changed).toBe(false);
+    expect(invoke(...compare).decision).toBe("adopted");
+    expect(
+      invoke("upgrade", "rollback", "--repo", repo, "--version", proposal.baseline).changed,
+    ).toBe(true);
+    expect(invoke(...adopt, out2)).toMatchObject({ changed: false, active: proposal.baseline });
+    expect(invoke(...compare).decision).toBe("inactive");
+    // A different, unused receipt also predates the intervening adoption and rollback.
+    expect(call(...adopt, pending).stderr).toContain("fresh comparison");
+    expect(invoke("upgrade", "status", "--repo", repo).active).toBe(proposal.baseline);
     spec.autoPromote = true;
     spec.goal.minimumImprovement = 0.3;
     writeFileSync(policy, JSON.stringify(spec));
     const out3 = join(root, "third.json");
     const args3 = [...args.slice(0, -1), out3];
     expect(invoke(...args3).upgrade.promoted).toBe(false);
+    expect(call(...adopt, out3).status).not.toBe(0);
     spec.goal.minimumImprovement = 0.1;
     writeFileSync(policy, JSON.stringify(spec));
     writeFileSync(
@@ -356,7 +410,7 @@ test("policy-gated trial promotion, pinned control, retry recovery, rollback and
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-}, 15000);
+}, 30000);
 
 test("committed custom graphs accept only policy-approved committed workers and reject a stale origin", async () => {
   const { resolveBlueprint } = await import("../src/workflow/blueprint.ts");
@@ -376,6 +430,7 @@ test("committed custom graphs accept only policy-approved committed workers and 
     const git = (...args: string[]) => {
       const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", env });
       expect(r.status).toBe(0);
+      return r.stdout.trim();
     };
     git("init", "-q");
     const raw = Object.fromEntries(
@@ -495,6 +550,82 @@ test("committed custom graphs accept only policy-approved committed workers and 
       expect(call(...args, "--task", piTask).stderr).toMatch(/worker upgrade requires Paseo/);
       expect(existsSync(output)).toBe(false);
     }
+    // A pinned old base cannot authorize adoption after the project HEAD changes.
+    spec.autoPromote = false;
+    writeFileSync(policy, JSON.stringify(spec));
+    const oldBase = git("rev-parse", "HEAD");
+    const staleOutput = join(root, "stale-base.json");
+    const compare = call(
+      "upgrade",
+      "compare",
+      ...args.slice(1, -1),
+      staleOutput,
+      "--base",
+      oldBase,
+    );
+    expect(compare.status).toBe(0);
+    expect(JSON.parse(compare.stdout).decision).toBe("ready");
+    graph.stages.build!.prompt = "Changed committed rule.";
+    writeFileSync(join(dir, "factory.yaml"), factory());
+    git("add", ".coffee-bean/factory.yaml");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "-qm",
+      "change baseline",
+    );
+    const staleAdoption = call(
+      "upgrade",
+      "adopt",
+      "--repo",
+      repo,
+      "--policy",
+      policy,
+      "--evidence",
+      staleOutput,
+      "--base",
+      oldBase,
+    );
+    expect(staleAdoption.status).not.toBe(0);
+    const unchanged = call("upgrade", "status", "--repo", repo);
+    expect(unchanged.status).toBe(0);
+    expect(JSON.parse(unchanged.stdout).active).not.toBe(candidate.digest);
+    spec.autoPromote = true;
+    writeFileSync(policy, JSON.stringify(spec));
+    const historicalPreview = call("preview", ...args.slice(1, -2), "--base", oldBase, "--json");
+    expect(existsSync(output)).toBe(false);
+    const afterPreview = call("upgrade", "status", "--repo", repo);
+    expect(afterPreview.status).toBe(0);
+    expect(JSON.parse(afterPreview.stdout).active).toBe(JSON.parse(unchanged.stdout).active);
+    const staleRun = call(...args.slice(0, -1), join(root, "stale-run.json"), "--base", oldBase);
+    expect(staleRun.status).not.toBe(0);
+    expect(staleRun.stderr).toContain("current HEAD");
+    const afterRun = call("upgrade", "status", "--repo", repo);
+    expect(afterRun.status).toBe(0);
+    expect(JSON.parse(afterRun.stdout).active).toBe(JSON.parse(unchanged.stdout).active);
+    expect(historicalPreview.status).toBe(0);
+    expect(JSON.parse(historicalPreview.stdout)).toMatchObject({
+      baseline: base.digest,
+      candidate: candidate.digest,
+      autoPromote: true,
+    });
+    graph.stages.build!.prompt = "Custom build.";
+    writeFileSync(join(dir, "factory.yaml"), factory());
+    git("add", ".coffee-bean/factory.yaml");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "-qm",
+      "restore baseline",
+    );
+    spec.autoPromote = true;
+    writeFileSync(policy, JSON.stringify(spec));
     const good = call(...args);
     expect(good.status).toBe(0);
     expect(JSON.parse(good.stdout).upgrade.promoted).toBe(true);
@@ -532,4 +663,4 @@ test("committed custom graphs accept only policy-approved committed workers and 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-});
+}, 30000);
