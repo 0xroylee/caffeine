@@ -75,6 +75,7 @@ export type JobView = {
   id: string;
   checkout: string;
   owner: Runtime["backend"];
+  route?: { harness: "dsh"; provider: string; model: string; thinking?: string };
   delivery?: { id: string; role: string };
   target: string | null;
   status: string;
@@ -115,6 +116,16 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
     id: job.id,
     checkout: job.checkout,
     owner: job.runtime.backend,
+    ...(job.runtime.harness === "dsh"
+      ? {
+          route: {
+            harness: job.runtime.harness,
+            provider: job.runtime.provider,
+            model: job.runtime.model,
+            ...(job.runtime.thinking ? { thinking: job.runtime.thinking } : {}),
+          },
+        }
+      : {}),
     ...(job.runtime.backend !== "paseo" && job.runtime.delivery
       ? { delivery: { id: job.runtime.delivery.id, role: job.runtime.delivery.role } }
       : {}),
@@ -130,9 +141,14 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
         ? ["status", "bean delivery resume"]
         : [
             "status",
-            ...((status === "needs resume" || status === "unavailable") &&
-            job.runtime.backend !== "paseo" &&
-            job.binding
+            ...((
+              job.runtime.harness === "dsh"
+                ? job.launch === "attempted" ||
+                  (job.binding && (!terminal || !job.observation?.send))
+                : (status === "needs resume" || status === "unavailable") &&
+                  job.runtime.backend !== "paseo" &&
+                  job.binding
+            )
               ? ["resume"]
               : []),
             ...(terminal && job.observation?.send ? ["send"] : []),
@@ -299,19 +315,19 @@ export function openJobs(state: string) {
           throw new Refused(input.runtime.backend + " is disabled in workers.yaml.");
         if (input.runtime.backend === "herdr" && !input.pane)
           throw new Refused("Pass --pane for the configured Herdr session.");
-        if (input.runtime.backend === "paseo" && input.pane)
-          throw new Refused("--pane applies to local Pi workers.");
+        const pi = input.runtime.backend !== "paseo" && !input.runtime.harness;
+        if (!pi && input.pane) throw new Refused("--pane applies to local Pi workers.");
         const id = "j-" + randomUUID().replaceAll("-", "");
         if (
+          pi &&
           input.runtime.backend === "orca" &&
           (!input.pane || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(input.pane))
         )
           throw new Refused("Pass a valid dedicated Orca worker slot with --pane.");
-        const pi = input.runtime.backend !== "paseo";
         const paneKey =
           input.runtime.backend === "herdr"
             ? JSON.stringify([input.runtime.configRoot, input.runtime.session, input.pane])
-            : input.runtime.backend === "orca"
+            : pi && input.runtime.backend === "orca"
               ? JSON.stringify(["orca", input.runtime.userDataPath, input.pane])
               : null;
         if (paneKey && db.prepare("SELECT id FROM jobs WHERE pane_key=?").get(paneKey))

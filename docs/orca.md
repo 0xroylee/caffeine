@@ -1,5 +1,7 @@
 # Local Orca and Pi workers
 
+For standalone jobs through DeepSeek Harness, use the [experimental Orca Chat setup](dsh-jobs.md) instead of the Pi terminal setup below.
+
 Coffee Bean can use Orca as the terminal host for local Pi jobs and reviewed local delivery. The Pi harness supplies the native session, generation, model, tool and transcript evidence; the workflow controller uses the same checkpoint and review rules as Herdr. Orca cannot publish a PR. The live probe used Orca 1.4.310 on macOS arm64 and Pi 1.10.0 with a deterministic loopback model. It exercised actual Pi file tools, correction, independent review, stale report recovery, and a two-checkpoint run with parallel reviewers. It did not assess model quality or remote execution.
 
 ## Configure an isolated profile

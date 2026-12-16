@@ -8,6 +8,7 @@ import { selectRuntime } from "../shared/runtime-selection.ts";
 import type { SavedJob } from "./store.ts";
 
 const Paseo = Schema.Struct({
+  harness: Schema.optionalKey(Schema.Never),
   backend: Schema.Literal("paseo"),
   enabled: Schema.Boolean,
   host: Schema.NullOr(Schema.String),
@@ -16,6 +17,7 @@ const Paseo = Schema.Struct({
   thinking: Schema.optionalKey(Schema.String),
 });
 const Herdr = Schema.Struct({
+  harness: Schema.optionalKey(Schema.Never),
   backend: Schema.Literal("herdr"),
   enabled: Schema.Boolean,
   session: Schema.String,
@@ -33,19 +35,60 @@ const Herdr = Schema.Struct({
   startTimeoutMs: Schema.Number,
 });
 const Orca = Schema.Struct({
+  harness: Schema.optionalKey(Schema.Never),
   backend: Schema.Literal("orca"),
   enabled: Schema.Boolean,
   dedicated: Schema.Boolean,
   userDataPath: Schema.String,
   statusExtension: Schema.String,
-  delivery: Schema.optionalKey(Schema.Struct({ id: Schema.String, run: Schema.String, role: Schema.Literals(["implementer", "reviewer"]) })),
+  delivery: Schema.optionalKey(
+    Schema.Struct({
+      id: Schema.String,
+      run: Schema.String,
+      role: Schema.Literals(["implementer", "reviewer"]),
+    }),
+  ),
   provider: Schema.String,
   model: Schema.String,
   tools: Schema.Array(Schema.Literals(["read", "grep", "find", "ls", "bash", "edit", "write"])),
   startTimeoutMs: Schema.Number,
 });
-export const decodeRuntime = Schema.decodeUnknownSync(Schema.Union([Paseo, Herdr, Orca]));
+const dsh = {
+  harness: Schema.Literal("dsh"),
+  enabled: Schema.Boolean,
+  provider: Schema.NonEmptyString,
+  model: Schema.NonEmptyString,
+  thinking: Schema.optionalKey(Schema.NonEmptyString),
+};
+const PaseoDsh = Schema.Struct({
+  ...dsh,
+  backend: Schema.Literal("paseo"),
+  host: Schema.NullOr(Schema.String),
+});
+const OrcaDsh = Schema.Struct({
+  ...dsh,
+  backend: Schema.Literal("orca"),
+  dedicated: Schema.Literal(true),
+  userDataPath: Schema.String,
+  delivery: Schema.optionalKey(Schema.Never),
+});
+export const decodeRuntime = Schema.decodeUnknownSync(
+  Schema.Union([Paseo, Herdr, Orca, PaseoDsh, OrcaDsh]),
+);
 export type Runtime = ReturnType<typeof decodeRuntime>;
+export type Dsh = Extract<Runtime, { harness: "dsh" }>;
+
+// Both hosts accept the opaque ACP model ID. A bare name can select another provider.
+export function dshModel(route: Dsh) {
+  return JSON.stringify([route.provider, route.model]);
+}
+
+export function verifyDsh(route: Dsh, model: unknown, effort: unknown) {
+  if (model !== dshModel(route) || (route.thinking && effort !== route.thinking))
+    throw new Refused(
+      "DeepSeek Harness model or effort differs from the pinned job. Check the host's DSH model list.",
+    );
+}
 export type Backend = Runtime["backend"];
 export type JobIdentity = {
   id: string;
@@ -53,6 +96,9 @@ export type JobIdentity = {
   runtime: Runtime;
   pane: string | null;
 };
+export const ready = (job: JobIdentity) => "READY " + job.id;
+export const readyPrompt = (job: JobIdentity) =>
+  `Reply only ${ready(job)}. Use no tools and wait for the next message.`;
 export type Binding = {
   target: string;
   session: string | null;
@@ -72,8 +118,13 @@ export type RuntimeAdapter = {
   launch(job: SavedJob): Promise<void>;
   find(job: SavedJob): Promise<Binding | null>;
   observe(job: SavedJob, binding: Binding): Promise<Observation>;
-  submit(job: SavedJob, binding: Binding, prompt: string): Promise<void>;
-  receipt(job: SavedJob, binding: Binding, prompt: string): Promise<Receipt | null>;
+  submit(job: SavedJob, binding: Binding, prompt: string): Promise<void | Receipt>;
+  receipt(
+    job: SavedJob,
+    binding: Binding,
+    prompt: string,
+    input?: string | null,
+  ): Promise<Receipt | null>;
   finishedAfterExit?(job: SavedJob, binding: Binding): Promise<boolean>;
 };
 
@@ -119,13 +170,36 @@ export function workerSettings() {
     throw new Error("Delivery identities are assigned by bean delivery.");
   if (herdrRaw.kinds !== undefined && JSON.stringify(herdrRaw.kinds) !== '["pi"]')
     throw new Error("The Herdr adapter supports Pi.");
-  const paseo = Schema.decodeUnknownSync(Paseo)({
-    enabled: true,
-    host: null,
-    provider: "claude",
-    ...paseoRaw,
-    backend: "paseo",
-  });
+  for (const raw of [paseoRaw, orcaRaw]) {
+    if (raw.harness !== "dsh") continue;
+    if (
+      ["provider", "model", ...(raw.thinking === undefined ? [] : ["thinking"])].some(
+        (key) => typeof raw[key] !== "string" || !raw[key].trim() || raw[key] !== raw[key].trim(),
+      )
+    )
+      throw new Refused(
+        "Set the exact DSH provider and model IDs and optional thinking ID in workers.yaml.",
+      );
+    if (raw.mode !== undefined || raw.tools !== undefined || raw.effort !== undefined)
+      throw new Refused(
+        "Use thinking for DSH effort. Configure tools and permissions in the harness.",
+      );
+  }
+  const paseo =
+    paseoRaw.harness === "dsh"
+      ? Schema.decodeUnknownSync(PaseoDsh)({
+          enabled: true,
+          host: null,
+          ...paseoRaw,
+          backend: "paseo",
+        })
+      : Schema.decodeUnknownSync(Paseo)({
+          enabled: true,
+          host: null,
+          provider: "claude",
+          ...paseoRaw,
+          backend: "paseo",
+        });
   const herdr = Schema.decodeUnknownSync(Herdr)({
     enabled: false,
     session: "coffee-bean",
@@ -137,11 +211,47 @@ export function workerSettings() {
     backend: "herdr",
     configRoot: herdrConfigRoot(),
   });
-  if (orcaRaw.delivery !== undefined) throw new Error("Delivery identities are assigned by bean delivery.");
-  const orca = Schema.decodeUnknownSync(Orca)({ enabled: false, dedicated: false, userDataPath: "", statusExtension: "", provider: "", model: "", tools: [], startTimeoutMs: 30_000, ...orcaRaw, backend: "orca" });
-  if (orca.enabled && (!orca.dedicated || !isAbsolute(orca.userDataPath) || !isAbsolute(orca.statusExtension) || !orca.provider || !orca.model))
-    throw new Error("Orca requires dedicated: true, absolute userDataPath and statusExtension paths, and a Pi provider and model.");
-  if (!Number.isSafeInteger(orca.startTimeoutMs) || orca.startTimeoutMs < 1000 || orca.startTimeoutMs > 60_000)
+  if (orcaRaw.delivery !== undefined)
+    throw new Error("Delivery identities are assigned by bean delivery.");
+  const orca =
+    orcaRaw.harness === "dsh"
+      ? Schema.decodeUnknownSync(OrcaDsh)({
+          enabled: false,
+          ...orcaRaw,
+          backend: "orca",
+        })
+      : Schema.decodeUnknownSync(Orca)({
+          enabled: false,
+          dedicated: false,
+          userDataPath: "",
+          statusExtension: "",
+          provider: "",
+          model: "",
+          tools: [],
+          startTimeoutMs: 30_000,
+          ...orcaRaw,
+          backend: "orca",
+        });
+  if (orca.harness === "dsh") {
+    if (!isAbsolute(orca.userDataPath))
+      throw new Refused("Set an absolute Orca userDataPath for DSH Chat.");
+  } else if (
+    orca.enabled &&
+    (!orca.dedicated ||
+      !isAbsolute(orca.userDataPath) ||
+      !isAbsolute(orca.statusExtension) ||
+      !orca.provider ||
+      !orca.model)
+  )
+    throw new Error(
+      "Orca requires dedicated: true, absolute userDataPath and statusExtension paths, and a Pi provider and model.",
+    );
+  if (
+    !orca.harness &&
+    (!Number.isSafeInteger(orca.startTimeoutMs) ||
+      orca.startTimeoutMs < 1000 ||
+      orca.startTimeoutMs > 60_000)
+  )
     throw new Error("Specify an Orca timeout between 1000 and 60000 ms.");
   if (
     !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(herdr.session) ||
@@ -158,14 +268,16 @@ export function workerSettings() {
 }
 
 export type HerdrProfile = Extract<Runtime, { backend: "herdr" }>;
-export type PiProfile = Extract<Runtime, { backend: "herdr" | "orca" }>;
+export type PiProfile = Extract<Runtime, { backend: "herdr" | "orca"; tools: readonly string[] }>;
 export function localProfile(backend: "herdr" | "orca" = "herdr") {
   const profile = workerSettings()[backend];
   if (!profile.enabled) throw new Refused(backend + " is disabled in workers.yaml.");
-  if (!profile.tools.includes("read") || !profile.tools.some((t) => t === "edit" || t === "write"))
+  if (profile.harness === "dsh")
     throw new Refused(
-      "Local delivery requires read and edit or write in the Pi tool allowlist.",
+      "DSH Chat supports standalone jobs only. Use Pi for reviewed local delivery.",
     );
+  if (!profile.tools.includes("read") || !profile.tools.some((t) => t === "edit" || t === "write"))
+    throw new Refused("Local delivery requires read and edit or write in the Pi tool allowlist.");
   return profile;
 }
 

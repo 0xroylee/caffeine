@@ -34,11 +34,7 @@ const inventorySchema = Schema.decodeUnknownSync(
   }),
 );
 
-function settings(job: SavedJob) {
-  const pi = piHarness.settings(job);
-  if (pi.runtime.backend !== "orca" || !job.pane)
-    throw new Refused("Missing dedicated Orca worker slot.");
-  const runtime = pi.runtime;
+export function checkOrcaProfile(runtime: Extract<SavedJob["runtime"], { backend: "orca" }>) {
   let actual: string;
   try {
     actual = realpathSync(runtime.userDataPath);
@@ -53,7 +49,14 @@ function settings(job: SavedJob) {
     actual !== resolve(runtime.userDataPath)
   )
     throw new Refused("Use the pinned dedicated Orca profile via ORCA_USER_DATA_PATH.");
-  return { ...pi, runtime };
+}
+
+function settings(job: SavedJob) {
+  const pi = piHarness.settings(job);
+  if (pi.runtime.backend !== "orca" || !job.pane)
+    throw new Refused("Missing dedicated Orca worker slot.");
+  checkOrcaProfile(pi.runtime);
+  return { ...pi, runtime: pi.runtime };
 }
 
 function inventory(job: SavedJob): OrcaInventory {
@@ -104,6 +107,7 @@ async function snapshot(job: SavedJob) {
         (other) =>
           other.checkout === job.checkout &&
           other.runtime.backend === "orca" &&
+          !other.runtime.harness &&
           job.runtime.backend === "orca" &&
           other.runtime.userDataPath === job.runtime.userDataPath &&
           other.launch !== "refused",

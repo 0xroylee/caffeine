@@ -17,7 +17,7 @@ import { createOrcaRuntime, orcaRuntime } from "../../src/workers/orca-runtime.t
 import { openJobs, type SavedJob } from "../../src/workers/store.ts";
 import type { OrcaInventory } from "../../src/workers/orca-identity.ts";
 import { turn } from "../../src/workers/delivery-worker.ts";
-import { workerSettings } from "../../src/workers/runtime.ts";
+import { localProfile } from "../../src/workers/runtime.ts";
 
 test("controlled Orca and Pi reconcile lost response, duplicate inventory and restart", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "orca-double-")));
@@ -264,7 +264,7 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
       run: root,
       baseline: "base",
       inputTree: "tree",
-      profile: workerSettings().orca,
+      profile: localProfile("orca"),
       panes: { implementer: "implementer", reviewer: "reviewer" },
     };
     const result = await turn(plan, "reviewer", undefined, "preflight", "delivery prompt");

@@ -65,7 +65,7 @@ const event = Schema.decodeUnknownSync(
 export class SocketOffline extends Refused {}
 
 export function piSettings(job: SavedJob) {
-  if (job.runtime.backend === "paseo" || !job.socket || !job.sessionFile || !job.launchToken)
+  if (job.runtime.backend === "paseo" || job.runtime.harness || !job.socket || !job.sessionFile || !job.launchToken)
     throw new Error("Incomplete Pi job binding.");
   return {
     runtime: job.runtime,
