@@ -220,8 +220,8 @@ Run these commands from the project you want to change. Replace paths in angle b
 | `bean blueprint preview --repo .` | Inspect the [executable workflow](docs/executable-blueprints.md) and check its configuration before starting a worker |
 | `bean blueprint run delivery --repo . --task FILE --brief FILE --run DIR` | Start a [reviewed local change](docs/executable-blueprints.md#try-it) from a confirmed brief |
 | `bean blueprint run triage --repo . --brief FILE --run DIR` | Produce a read-only ticket assessment. Use `review` for a tracked diff. |
-| `bean benchmark preview --policy FILE --candidate FILE` | See which Blueprints will run, how many trials are planned, and whether automatic promotion is enabled |
-| `bean benchmark run --policy FILE --candidate FILE --output FILE` | [Compare a candidate with the active Blueprint](docs/benchmark-upgrade.md#propose-and-run) and save the evidence |
+| `bean bench preview --policy FILE --candidate FILE` | See which Blueprints will run, how many trials are planned, and whether automatic promotion is enabled |
+| `bean bench run --policy FILE --candidate FILE --output FILE` | [Compare a candidate with the active Blueprint](docs/benchmark-upgrade.md#propose-and-run) and save the evidence |
 | `bean upgrade propose --stage build --prompt-file FILE --output FILE` | Save a candidate Blueprint with additional guidance for the build stage |
 | `bean upgrade compare --policy FILE --candidate FILE --output FILE` | [Run the Benchmark and see the decision](docs/benchmark-upgrade.md#compare-and-adopt). A policy with automatic promotion enabled can activate a qualifying change. |
 | `bean upgrade adopt --policy FILE --evidence FILE` | Activate a qualifying local result that is waiting for approval |

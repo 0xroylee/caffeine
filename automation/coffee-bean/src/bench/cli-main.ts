@@ -82,11 +82,12 @@ function main() {
       (args.positionals.length === 1 && ["preview", "run"].includes(args.positionals[0]!)))
   ) {
     printLine(usage);
-    printLine("       bean benchmark preview --policy FILE --candidate FILE [--json]");
-    printLine("       bean benchmark run --policy FILE --candidate FILE --output FILE");
+    printLine("       bean bench preview --policy FILE --candidate FILE [--json]");
+    printLine("       bean bench run --policy FILE --candidate FILE --output FILE");
     printLine(
-      "       bean benchmark preview|run --suite NAME --baseline FILE --candidate FILE --runner /PATH [--samples N] [--scorer NAME] (run: --output FILE)",
+      "       bean bench preview|run --suite NAME --baseline FILE --candidate FILE --runner /PATH [--samples N] [--scorer NAME] (run: --output FILE)",
     );
+    printLine("       bean bench compare --evidence FILE --runner /PATH");
     return 0;
   }
   if (
