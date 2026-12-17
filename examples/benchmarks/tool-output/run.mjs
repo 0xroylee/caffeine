@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync, readFileSync, openSync, closeSync
 import { join, resolve } from "node:path";
 import { cases, schedule, artifact, prompt } from "./cases.mjs";
 import { view } from "./views.mjs";
+import { piArgs } from "./pi.mjs";
 
 if (!process.argv[2]) throw Error("Usage: node run.mjs NEW_DIRECTORY [--retry-setup]");
 const retry = process.argv[3] === "--retry-setup";
@@ -12,10 +13,7 @@ mkdirSync(out); // refuse to overwrite any previous attempt
 const cli = (cwd, command, ...args) => execFileSync(command, args, { cwd, encoding: "utf8", timeout: 30000 });
 const save = (path, data) => writeFileSync(path, JSON.stringify(data, null, 2) + "\n");
 const model = "gpt-6.2-sol", effort = "low";
-const args = ["-p", "--mode", "json", "--provider", "openai-codex", "--model", model,
-  "--thinking", effort, "--no-session", "--no-builtin-tools", "--no-mcp", "--no-extensions",
-  "--no-context-files", "--no-skills", "--no-prompt-templates", "--offline",
-  "-e", join(import.meta.dirname, "evidence.ts")];
+const args = piArgs(model);
 const versions = Object.fromEntries(["rtk", "codegraph", "pi"].map(cmd => [cmd, cli(out, cmd, "--version").trim()]));
 const manifest = { model, effort, node: process.version, versions, schedule: schedule() };
 if (retry && JSON.stringify(manifest) !== JSON.stringify(JSON.parse(readFileSync(join(root, "manifest.json"))))) {
