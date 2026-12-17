@@ -90,6 +90,11 @@ case ${1:-} in
         exec node "$entry" "$@"
         ;;
     benchmark|bench|upgrade)
+        if [ "$1" = benchmark ]; then
+            # A stderr that cannot take the line (closed, full or without a reader) must not stop the command
+            # or leak the line to stdout. The subshell keeps a failed write and SIGPIPE away from this shell.
+            ( echo "bean benchmark is now bean bench. This alias will be removed in a later release." ) >&2 || true
+        fi
         if [ "$1" != upgrade ]; then shift; fi
         if ! command -v node >/dev/null 2>&1; then
             echo "bean bench requires Node.js 24 or later." >&2
@@ -108,9 +113,9 @@ case ${1:-} in
         echo "       bean blueprint run delivery [delivery start options] [--schedule CRON]"
         echo "       bean blueprint run review|triage --repo DIR --brief FILE --run DIR [--base REF] [--schedule CRON | --trigger EVENT --event-id ID] [--json]"
         echo "       bean plugin slack|lark listen"
-        echo "       bean benchmark preview --policy FILE --candidate FILE [--json]"
-        echo "       bean benchmark run --policy FILE --candidate FILE --output FILE"
-        echo "       bean benchmark preview|run|compare [options] (see bean benchmark --help)"
+        echo "       bean bench preview --policy FILE --candidate FILE [--json]"
+        echo "       bean bench run --policy FILE --candidate FILE --output FILE"
+        echo "       bean bench preview|run|compare [options] (see bean bench --help)"
         echo "       bean upgrade propose|compare|adopt|rollback|status [options] (see bean upgrade --help)"
         echo "       upgrade compare can auto-promote when the team policy enables it and checks pass"
         echo "       bean workflow paseo init|current|advance|escalate [options]"

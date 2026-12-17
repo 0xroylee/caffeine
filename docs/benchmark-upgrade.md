@@ -28,7 +28,7 @@ From the project checkout, propose a change and preview the work. Use an absolut
 ```sh
 policy=/absolute/path/team-policy.json
 bean upgrade propose --stage build --prompt-file guidance.txt --output candidate.json
-bean benchmark preview --policy "$policy" --candidate candidate.json
+bean bench preview --policy "$policy" --candidate candidate.json
 ```
 
 Preview shows the baseline and candidate digests, runner, scorer, team goal and automatic promotion setting. Three cases with two samples for each of two versions require **12 runner calls**. Preview makes none. It creates no evidence and leaves the active version unchanged. Add `--json` for machine-readable output.
@@ -36,7 +36,7 @@ Preview shows the baseline and candidate digests, runner, scorer, team goal and 
 Run the same comparison by adding an evidence path. **If the policy enables automatic promotion, a qualifying result can activate the candidate.** Set `autoPromote` to `false` in the policy for measurement only.
 
 ```sh
-bean benchmark run --policy "$policy" --candidate candidate.json --output evidence.json
+bean bench run --policy "$policy" --candidate candidate.json --output evidence.json
 ```
 
 The policy supplies the suite, runner and optional scorer. Explicit values must match. Both commands default to two samples per version per case. If the team requires more, pass the same `--samples N` to both commands. Use the same `--task FILE` and optional `--base REV` across proposal, preview and run when these affect the Blueprint or its checks.
@@ -76,10 +76,12 @@ Save the `previous` digest from adoption. To restore it later, run `bean upgrade
 Without a team policy, specify the suite, baseline and trusted runner explicitly. Standalone trials never promote. Use `compare` to check saved results against the current suite and runner.
 
 ```sh
-bean benchmark preview --suite delivery-cases --baseline baseline.json --candidate candidate.json --runner /absolute/path/to/local-runner
-bean benchmark run --suite delivery-cases --baseline baseline.json --candidate candidate.json --runner /absolute/path/to/local-runner --output manual.json
-bean benchmark compare --evidence manual.json --runner /absolute/path/to/local-runner
+bean bench preview --suite delivery-cases --baseline baseline.json --candidate candidate.json --runner /absolute/path/to/local-runner
+bean bench run --suite delivery-cases --baseline baseline.json --candidate candidate.json --runner /absolute/path/to/local-runner --output manual.json
+bean bench compare --evidence manual.json --runner /absolute/path/to/local-runner
 ```
+
+The command was called `bean benchmark` before. That name still works for one release and prints a notice on stderr.
 
 Each invocation receives one JSON object on stdin: `{task, blueprint, sample}`. It must print one JSON object containing `score` (0–100), nonnegative integer `defects` and `regressions`, boolean `firstPass`, and positive integer `freshTokens` and `durationMs`. It must evaluate the task against its success criteria and report usage and elapsed time. When a scorer is selected, the runner receives its `body`, `labels` and `passingScore` as `scorer` in the input. Instead of `score`, it returns `judgment` ending in the existing two-line `LABEL: <value>` and `REASON: <text>` format. Coffee Bean validates the label, maps the rubric's 0–1 score to 0–100, and treats a failing label as a failed first pass. The runner still supplies the other metrics. Without a policy, select this mode with `--scorer ID`. A scorer or rubric change makes the evidence stale. Failed processes, malformed responses and missing metrics abort the batch. Each invocation starts in a fresh temporary working directory with an empty environment; this is working-directory isolation, not a filesystem or network sandbox. Use a trusted local runner that prepares any required local inputs consistently and does not publish.
 
