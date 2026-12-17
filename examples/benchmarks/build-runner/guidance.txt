@@ -1,0 +1,1 @@
+Before editing, find the existing test file closest to the behavior and run only that file to see the current result. Make the smallest change in the module that owns the behavior. Rerun that test file and the package build, and stop when they pass. Do not refactor unrelated code or rewrite tests.

@@ -73,6 +73,8 @@ Save the `previous` digest from adoption. To restore it later, run `bean upgrade
 
 ## Standalone trials
 
+The [build-only runner example](../examples/benchmarks/build-runner/README.md) is a working runner to copy.
+
 Without a team policy, specify the suite, baseline and trusted runner explicitly. Standalone trials never promote. Use `compare` to check saved results against the current suite and runner.
 
 ```sh
