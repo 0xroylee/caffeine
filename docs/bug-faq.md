@@ -1,5 +1,21 @@
 # Bug FAQ
 
+## Why did a local Orca delivery stay in preflight?
+
+Pi 1.10.0 selected `minimal` when a model could not use `off`. The worker refused the assignment, but discovery retried the refusal as a missing connection. The [adapter](../automation/coffee-bean/src/workers/orca-runtime.ts) now reports the expected and observed levels. Set a [supported thinking level](orca.md#switch-a-local-delivery) in the host profile for a new run. The [worker test](../automation/coffee-bean/test/workers/orca-runtime.test.ts) checks that a mismatch stops submission and a matching level works.
+
+## Why did the board say Herdr on an Orca run?
+
+The shared progress writer used a fixed Herdr title. Run `bean board --run DIR --snapshot` on an Orca delivery. The [board](../automation/coffee-bean/src/board/board-view.ts) now uses the saved runtime to correct that old default without changing the record. The [snapshot test](../automation/coffee-bean/test/workers/delivery.test.ts) covers new progress, older snapshots, custom titles and Herdr labels.
+
+## Why did Lark block a PR that passed review?
+
+In [issue #156](https://github.com/0xroylee/coffee-bean-factory/issues/156), Pi put matching begin and end markers around its findings. The saved report contained the same findings and review details without the markers. In [issue #161](https://github.com/0xroylee/coffee-bean-factory/issues/161), Pi wrapped the entire report instead. The [worker](../automation/coffee-bean/src/lark/paseo-delivery.ts) accepts one matching pair for the assigned attempt around the findings or the full report. The findings and review details must still match the saved text. The [worker tests](../automation/coffee-bean/test/lark/paseo-delivery.test.ts) change a marker, finding or verdict to check that the PR stays blocked.
+
+The same pilot used a worker title like `builder: Lark example`. The role check missed the colon after `builder`. This title form now requires a matching verification record for that worker and role. A wrong ID, workspace or route still blocks the link.
+
+Previously, a sent blocker notice stopped all checks. The [queue test](../automation/coffee-bean/test/lark/delivery-queue.test.ts) restarts with that notice recorded and verifies that the same run can recover once its evidence passes. The listener checks the handoff, reviews and published head again before sharing the link. Leave the saved reports and queue untouched. If the head changes during recovery, a [delayed Slack retry](../automation/coffee-bean/test/plugins/outbound.test.ts) cannot replace the new reason with the old one.
+
 ## Why did Lark ask which repository to use and offer Paseo or Herdr?
 
 In the [handbook pilot](https://github.com/0xroylee/coffee-bean-factory/issues/152), the listener already knew where to file. The [interview](../automation/coffee-bean/src/lark/grill-model.ts) used the destination to select feature-map evidence but omitted it from the prompt when no row matched. It now passes the configured repository whenever it matches the GitHub thread, including on a format retry. The [listener test](../automation/coffee-bean/test/lark/workflow.test.ts) checks that this context reaches the interview before confirmation and stays out of Board requests. [Replay both cases](../examples/benchmarks/lark-intake/README.md#configured-repository) to check that a clear request gets a brief and a conflicting destination still prompts a question.
@@ -32,9 +48,25 @@ At `0693846`, run `bun run parity` from the automation package with `NODE_NO_WAR
 
 At `43f3e19`, run `bun test ./test/lark/process-parity.test.ts` from the automation package on a runner with `gh` in `/usr/bin`. The [Ubuntu job](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49444973899/job/152203663463) saw a login prompt instead of `spawnSync gh ENOENT`. The fixture removed its fake command but still searched system directories. The [parity test](../automation/coffee-bean/test/lark/process-parity.test.ts) now searches only its fixture directory for every missing-command case. Run it under both runtimes through the same Bun test and check that the missing command is reported even with the real CLI installed.
 
+## Why do two snapshots of the same blueprint show different retry counts?
+
+The [board layout test](../automation/coffee-bean/test/lark/board-layout.test.ts) compares snapshots selected by a flag and an environment variable. During a local run the retry average changed between snapshots. Without a state directory, the [performance store](../automation/coffee-bean/src/performance/store.ts) fell back to the host’s home directory and read live samples. Both Bun and Node now use the fixture directory for `HOME` and `XDG_STATE_HOME`. From the built automation package, run `bun test ./test/lark/board-layout.test.ts` while local deliveries are active. The snapshots must match.
+
 ## Why did the Herdr board test exit with a null status?
 
 In the same Ubuntu job at `43f3e19`, the [board test](../automation/coffee-bean/test/lark/board-herdr.test.ts) timed out after five seconds while launching successive snapshot commands. The runner killed a child and the assertion saw a null status. The test allows 30 seconds for all snapshots. Run `bun test ./test/lark/board-herdr.test.ts` on the runner to verify that the unique pane, duplicate and offline assertions all finish.
+
+## Why did the selector buffer test capture too little stderr?
+
+Run `bun test ./test/lark/grill-failure-parity.test.ts -t selector-stderr-buffer` in the built automation package. Two [Ubuntu](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49798043700/job/153422628722) [jobs](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49809618051/job/153462923120) captured 219,264 bytes, below the 256 KiB assertion. A retry can pass with unchanged inputs.
+
+The [fixture](../automation/coffee-bean/test/lark/grill-failure-parity.test.ts) called `process.exit(0)` immediately after reporting the selector error. In a controlled macOS reproduction with a 32 KiB nonblocking stderr socket and a delayed reader, the child returned the expected `ENOBUFS` diagnostic but only 32 KiB of stderr. Returning from the fixture lets the runtime finish writing. The same probe then received all 300,000 bytes. Keep the buffer threshold, payload and refusal checks together. Exact runner buffering on Ubuntu remains unconfirmed.
+
+## Why did four delivery route tests fail together on Ubuntu?
+
+On [PR #167](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49801484381/job/153434799372) and [PR #169](https://github.com/0xroylee/coffee-bean-factory/actions/runs/49804928696/job/153446556572), the first route recovery case hit Bun’s five-second limit before the remaining cases reported missing files or worker failures. Each case calls the delivery worker repeatedly and temporarily changes the process environment. Check the first timeout before diagnosing the later failures.
+
+From the built automation package, run `bun test ./test/route-delivery.test.ts`. Each [route recovery case](../automation/coffee-bean/test/route-delivery.test.ts) now has 30 seconds, matching the other multi-process delivery tests. In a disposable copy, a 5.2-second delay before the first worker call reproduced the timeout. The same case finished with the longer limit and still failed when the expected launch count was wrong.
 
 ## Why could a resumed Paseo review replace a completed reviewer?
 

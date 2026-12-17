@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import taskCompliance from "../../scorers/task-compliance/scorer.md" with { type: "text" };
@@ -7,13 +7,18 @@ import { describeValue, evalRoot, readEvalFiles } from "./eval-files.ts";
 import { Gh } from "../score/github.ts";
 import { harvest, HarvestError } from "./harvest.ts";
 import { factoryName } from "./factory-name.ts";
-import { compareTrials, runTrials } from "./trials.ts";
-import { policyRunner, propose, runWithPolicy } from "../upgrade/upgrade.ts";
+import { compareTrials, previewTrials, runTrials } from "./trials.ts";
+import {
+  adopt,
+  compareUpgrade,
+  previewWithPolicy,
+  propose,
+  runWithPolicy,
+} from "../upgrade/upgrade.ts";
 import { rollback, status as upgradeStatus } from "../upgrade/state.ts";
-import { readFileSync } from "node:fs";
 import type { Task } from "../intake-task/repo-config.ts";
 
-const usage = "Usage: bean bench check|init|harvest|run|compare|upgrade [--repo DIR]";
+const usage = "Usage: bean bench check|init|harvest|preview|run|compare|upgrade [--repo DIR]";
 let checking = false;
 const harvesting = process.argv.slice(2).includes("harvest");
 const printLine = (value: unknown, error = false, limit = 4096) => {
@@ -46,6 +51,7 @@ function main() {
         base: { type: "string" },
         stage: { type: "string" },
         version: { type: "string" },
+        json: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
       strict: true,
@@ -54,19 +60,44 @@ function main() {
     printLine(harvesting ? `bean bench harvest: ${usage}` : usage, true);
     return 2;
   }
-  if (args.values.help && !args.positionals.length) {
+  if (args.values.help && args.positionals.length === 1 && args.positionals[0] === "upgrade") {
+    printLine(
+      "Usage: bean upgrade propose --stage NAME (--prompt-file FILE | --evidence FILE) --output FILE [options]",
+    );
+    printLine("       bean upgrade compare --policy FILE --candidate FILE --output FILE [options]");
+    printLine(
+      "         [--repo DIR] [--base REV] [--task FILE] [--samples N] [--suite NAME] [--baseline FILE] [--scorer NAME] [--runner PATH]",
+    );
+    printLine(
+      "       bean upgrade adopt --policy FILE --evidence FILE [--repo DIR] [--task FILE] [--base REV]",
+    );
+    printLine("       bean upgrade rollback --version DIGEST [--repo DIR]");
+    printLine("       bean upgrade status [--repo DIR]");
+    printLine("Compare can automatically promote when the team policy enables it and checks pass.");
+    return 0;
+  }
+  if (
+    args.values.help &&
+    (!args.positionals.length ||
+      (args.positionals.length === 1 && ["preview", "run"].includes(args.positionals[0]!)))
+  ) {
     printLine(usage);
+    printLine("       bean benchmark preview --policy FILE --candidate FILE [--json]");
+    printLine("       bean benchmark run --policy FILE --candidate FILE --output FILE");
+    printLine(
+      "       bean benchmark preview|run --suite NAME --baseline FILE --candidate FILE --runner /PATH [--samples N] [--scorer NAME] (run: --output FILE)",
+    );
     return 0;
   }
   if (
     (!(
-      ["init", "check", "harvest", "run", "compare"].includes(args.positionals[0]!) &&
+      ["init", "check", "harvest", "preview", "run", "compare"].includes(args.positionals[0]!) &&
       args.positionals.length === 1
     ) &&
       !(
         args.positionals[0] === "upgrade" &&
         args.positionals.length === 2 &&
-        ["propose", "status", "rollback"].includes(args.positionals[1]!)
+        ["propose", "compare", "adopt", "status", "rollback"].includes(args.positionals[1]!)
       )) ||
     args.values.help
   ) {
@@ -81,16 +112,38 @@ function main() {
       : { requiredChecks: [] };
   const optionalBase = () =>
     typeof args.values.base === "string" ? { base: args.values.base } : {};
-  if (args.positionals[0] === "upgrade") {
+  if (args.positionals[0] === "upgrade" && args.positionals[1] !== "compare") {
     const command = args.positionals[1];
     const accepted =
       command === "propose"
         ? ["repo", "task", "base", "stage", "prompt-file", "evidence", "output"]
-        : command === "rollback"
-          ? ["repo", "version"]
-          : ["repo"];
+        : command === "adopt"
+          ? ["repo", "policy", "evidence", "task", "base"]
+          : command === "rollback"
+            ? ["repo", "version"]
+            : ["repo"];
     if (Object.keys(args.values).some((key) => !accepted.includes(key)))
       throw new Error("Unexpected upgrade option.");
+    if (command === "adopt") {
+      for (const [key, value] of Object.entries(args.values))
+        if (typeof value === "string" && !value.trim()) throw new Error(`Missing --${key}.`);
+      if (typeof args.values.policy !== "string") throw new Error("Missing --policy.");
+      if (typeof args.values.evidence !== "string") throw new Error("Missing --evidence.");
+      printLine(
+        JSON.stringify(
+          adopt({
+            repo,
+            policy: args.values.policy,
+            evidence: args.values.evidence,
+            task: task(),
+            ...optionalBase(),
+          }),
+        ),
+        false,
+        Infinity,
+      );
+      return 0;
+    }
     if (command === "status") printLine(JSON.stringify(upgradeStatus(repo)), false, Infinity);
     else if (command === "rollback") {
       if (typeof args.values.version !== "string") throw new Error("Missing --version.");
@@ -116,60 +169,92 @@ function main() {
     }
     return 0;
   }
-  if (args.positionals[0] === "run" || args.positionals[0] === "compare") {
+  const upgradeCompare = args.positionals[0] === "upgrade";
+  const action = upgradeCompare ? "run" : args.positionals[0];
+  if (action === "preview" || action === "run" || action === "compare") {
     const accepted =
-      args.positionals[0] === "run"
-        ? [
+      action === "compare"
+        ? ["repo", "runner", "evidence"]
+        : [
             "repo",
             "suite",
             "baseline",
             "candidate",
             "runner",
-            "output",
             "samples",
             "scorer",
             "policy",
             "task",
             "base",
-          ]
-        : ["repo", "runner", "evidence"];
-    if (Object.keys(args.values).some((key) => !accepted.includes(key)))
-      throw new Error("Unexpected benchmark option.");
+            action === "run" ? "output" : "json",
+          ];
+    for (const [key, value] of Object.entries(args.values)) {
+      if (!accepted.includes(key)) throw new Error("Unexpected benchmark option.");
+      if (typeof value === "string" && !value.trim()) throw new Error(`Missing --${key}.`);
+    }
     const get = (name: "suite" | "baseline" | "candidate" | "runner" | "output" | "evidence") => {
       const value = args.values[name];
       if (typeof value !== "string" || !value) throw new Error(`Missing --${name}.`);
       return value;
     };
-    if (args.positionals[0] === "run") {
-      const policy = typeof args.values.policy === "string" ? args.values.policy : undefined;
-      if (!policy && (args.values.task !== undefined || args.values.base !== undefined))
-        throw new Error("--task and --base require --policy.");
-      const options = {
-        repo,
-        suite: get("suite"),
-        baseline: get("baseline"),
-        candidate: get("candidate"),
-        runner:
-          typeof args.values.runner === "string"
-            ? args.values.runner
-            : policy
-              ? policyRunner(policy, repo)
-              : get("runner"),
-        output: get("output"),
-        samples: Number(args.values.samples ?? "2"),
-        ...(typeof args.values.scorer === "string" ? { scorer: args.values.scorer } : {}),
-      };
-      printLine(
-        JSON.stringify(
-          policy
-            ? runWithPolicy({ ...options, policy, task: task(), ...optionalBase() })
-            : runTrials(options),
-        ),
-      );
-    } else {
+    if (action === "compare") {
       const result = compareTrials(get("evidence"), repo, get("runner"));
       printLine(JSON.stringify(result));
       return result.eligible ? 0 : 1;
+    }
+    const v = args.values;
+    const policy = typeof v.policy === "string" ? v.policy : undefined;
+    if (upgradeCompare && !policy) throw new Error("Missing --policy.");
+    if (!policy && (v.task !== undefined || v.base !== undefined))
+      throw new Error("--task and --base require --policy.");
+    const common = {
+      repo,
+      candidate: get("candidate"),
+      samples: Number(v.samples ?? "2"),
+      ...(typeof v.scorer === "string" ? { scorer: v.scorer } : {}),
+    };
+    const inputs = policy
+      ? {
+          ...common,
+          policy,
+          task: task(),
+          ...optionalBase(),
+          ...(typeof v.suite === "string" ? { suite: v.suite } : {}),
+          ...(typeof v.baseline === "string" ? { baseline: v.baseline } : {}),
+          ...(typeof v.runner === "string" ? { runner: v.runner } : {}),
+        }
+      : { ...common, suite: get("suite"), baseline: get("baseline"), runner: get("runner") };
+    if (action === "run") {
+      const output = get("output");
+      if (upgradeCompare && "policy" in inputs) {
+        printLine(JSON.stringify(compareUpgrade({ ...inputs, output })), false, Infinity);
+        return 0;
+      }
+      const result =
+        "policy" in inputs
+          ? runWithPolicy({ ...inputs, output })
+          : runTrials({ ...inputs, output });
+      printLine(JSON.stringify(result));
+      return 0;
+    }
+    const plan = "policy" in inputs ? previewWithPolicy(inputs) : previewTrials(inputs);
+    if (v.json) printLine(JSON.stringify(plan), false, Infinity);
+    else {
+      printLine(
+        `${plan.suite} · ${plan.cases} cases × ${plan.samplesPerCase} samples × 2 versions = ${plan.trials} trials`,
+      );
+      printLine(`Baseline   ${plan.baseline}`);
+      printLine(`Candidate  ${plan.candidate}`);
+      printLine(`Runner     ${plan.runner}`);
+      printLine(`Scorer     ${plan.scorer ?? "runner score"}`);
+      printLine(`Automatic promotion ${plan.autoPromote ? "enabled" : "disabled"}`);
+      if ("goal" in plan) {
+        const { metric, minimumImprovement, minimumScore } = plan.goal;
+        const percent = Number((minimumImprovement * 100).toFixed(8));
+        printLine(
+          `Team goal  Reduce ${metric} by at least ${percent}% with every score at or above ${minimumScore}/100`,
+        );
+      }
     }
     return 0;
   }
@@ -187,6 +272,7 @@ function main() {
       "base",
       "stage",
       "version",
+      "json",
     ].some((key) => args.values[key] !== undefined)
   )
     throw new Error("Unexpected benchmark option.");

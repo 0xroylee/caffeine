@@ -262,7 +262,12 @@ export function recordProgress(s: Delivery) {
     schemaVersion: 1,
     revision: (previous?.revision ?? 0) + 1,
     coordinatorId: s.id,
-    title: "Local Herdr delivery",
+    title:
+      previous && !["Local Herdr delivery", "Local Orca delivery"].includes(previous.title)
+        ? previous.title
+        : s.profile.backend === "orca"
+          ? "Local Orca delivery"
+          : "Local Herdr delivery",
     action: s.result?.reason ?? null,
     units: [{ id: "local", checkpoints }],
   });

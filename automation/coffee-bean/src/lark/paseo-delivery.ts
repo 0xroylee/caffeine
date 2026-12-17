@@ -21,11 +21,46 @@ import {
   unlinkSync,
 } from "node:fs";
 import { runsRoot, runDirName } from "./run-paths.ts";
+import { REVIEW_UNVERIFIED, WORKER_UNVERIFIED } from "./delivery-queue.ts";
 export { runDirName } from "./run-paths.ts";
 import { join, resolve } from "node:path";
 import { checkAcceptance } from "../intake-task/open-reviewed-pr.ts";
 import { managedMarker, validatePaseoPublication } from "../workflow/paseo.ts";
 import { assignmentMessage } from "../intake-task/initial-delivery.ts";
+
+// Compare a saved report with the latest reviewer message without changing evidence.
+export function matchesReviewerReport(latest: string, report: string, attempt?: string): boolean {
+  if (attempt === undefined) return ("\n" + latest.trim() + "\n").includes("\n" + report.trim() + "\n");
+  // checkAcceptance has already verified the saved report's metadata. Validate
+  // marker-bearing text on both sides before accepting equality.
+  const fields = ["Review-assignment", "Review-attempt", "Review-scopes", "Reviewed-tree", "VERDICT"];
+  const parseFrame = (text: string): { framed: boolean; plain: string } | undefined => {
+    // Keep each original newline with its line for byte-for-byte comparison.
+    const parts = text.trim().split(/(?<=\n)/);
+    const lines = parts.map((part) => part.replace(/\r?\n$/, ""));
+    const marker = /^\s*=+\s*(BEGIN|END)\s+REVIEW\s+REPORT\b/i;
+    if (!lines.some((line) => marker.test(line))) return { framed: false, plain: text.trim() };
+    if (lines[0] !== `=====BEGIN REVIEW REPORT ${attempt}=====`) return undefined;
+    const endIndex = lines.indexOf(`=====END REVIEW REPORT ${attempt}=====`);
+    if (endIndex < 1) return undefined;
+    if (lines.some((line, i) => i !== 0 && i !== endIndex && marker.test(line))) return undefined;
+    // A findings-only frame must end immediately before the metadata. A
+    // whole-report frame preserves the accepted report's own trailing space.
+    const trailer = lines.slice(endIndex + 1);
+    if (trailer.length && (
+      trailer.length !== fields.length ||
+      !fields.every((field, i) => trailer[i]?.startsWith(field + ": ")) ||
+      trailer[1] !== "Review-attempt: " + attempt ||
+      trailer.at(-1) !== "VERDICT: PASS"
+    )) return undefined;
+    parts.splice(endIndex, 1);
+    return { framed: true, plain: parts.slice(1).join("").trim() };
+  };
+  const actual = parseFrame(latest), saved = parseFrame(report);
+  if (!actual || !saved) return false;
+  if (latest.trim() === report.trim()) return true;
+  return actual.framed && !saved.framed && actual.plain === saved.plain;
+}
 
 const root = packageRoot(import.meta.url);
 const skill = resolve(root, "skills/deliver-task/SKILL.md");
@@ -46,6 +81,7 @@ type Job = {
   accepted: string;
   blueprint?: string;
   expectedRunId?: string;
+  verifyOnly?: true;
 };
 type Config = { repo: string; stateDir: string; base?: string | undefined };
 const route = "paseo-review-ready-pr-v1";
@@ -265,7 +301,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             return false;
           }
         }
-        if (!existingRunValid()) {
+        if ((job.verifyOnly && !job.expectedRunId) || !existingRunValid()) {
           return {
             state: "blocked",
             reason: "Existing coordinator claim or receipt is unavailable or mismatched.",
@@ -276,6 +312,11 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             state: "blocked",
             reason: "Existing coordinator checkout is unavailable.",
           };
+        }
+        // A review retry can inspect an existing release, never prepare or dispatch a job.
+        if (job.verifyOnly && !["job.json", "settings.json", "required-checks.json", "release.json"]
+          .every((file) => existsSync(join(dir, file)))) {
+          return { state: "blocked", reason: "Pinned release evidence is unavailable." };
         }
         // An ended run may have archived its agents and workspace, so read its end marker
         // before any Paseo call. A published PR is still verified below.
@@ -326,7 +367,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           };
         }
         let current = yield* command("git", ["branch", "--show-current"], checkout);
-        if (current === base && existsSync(cloneClaim)) {
+        if (!job.verifyOnly && current === base && existsSync(cloneClaim)) {
           if (yield* command("git", ["status", "--porcelain"], checkout)) {
             return {
               state: "blocked",
@@ -402,6 +443,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
 
         } else yield* once(requiredFile, JSON.stringify(settings) + "\n");
         const pinned = existsSync(claimFile) ? parse(claimFile) : undefined;
+        if (job.verifyOnly && !pinned) throw new Error("Missing pinned coordinator claim.");
         deliveryRuntime(pinned?.runtime);
         // Replay old launch arguments when resuming a claim from before run-length routing.
         const confirmedLength = /(?:^|\n)Run length: (short|long)\s*$/.exec(job.accepted)?.[1];
@@ -549,6 +591,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           join(dir, "handoffs"),
           "--wait-ms",
           "0",
+          ...(job.verifyOnly ? ["--check-delivery"] : []),
         ];
         if (!existingRunValid()) {
           return {
@@ -556,13 +599,14 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             reason: "Existing coordinator claim or receipt is unavailable or mismatched.",
           };
         }
-        const dispatch = () => json("node", args);
-        let handoff = yield* dispatch();
+        let handoff = yield* json("node", args);
         const runId = handoff.runId;
+        if (job.verifyOnly && (runId !== job.expectedRunId || handoff.delivery !== "received"))
+          throw new Error("Cannot verify the existing handoff.");
         if (existsSync(markerFile)) {
           const run = join(runsRoot(), runDirName(repo, number, parse(claimFile).attempt));
           const marker = parse(markerFile);
-          if (marker.version !== 1 || (marker.run !== undefined && marker.run !== run))
+          if (marker.version !== 1 || ((job.verifyOnly || marker.run !== undefined) && marker.run !== run))
             return { state: "blocked", reason: "Managed workflow run identity differs from the handoff." };
           if (!marker.run) {
             const temp = markerFile + "." + process.pid + ".tmp";
@@ -697,6 +741,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
         }
         const releaseFile = join(dir, "release.json");
         if (!existsSync(releaseFile)) {
+          if (job.verifyOnly) throw new Error("Missing pinned release.");
           const info = yield* json("paseo", ["inspect", runId, "--json"]);
           const agent = info.agent ?? info;
           const status = String(agent.Status ?? agent.status ?? "").toLowerCase();
@@ -801,8 +846,8 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
         const reviewers = reviewPlan
           ? reviewPlan.assignments
               .filter((a) => a.mode === "required")
-              .map((a) => ({ id: a.reviewerRunId, report: reports![a.attempt]! }))
-          : [{ id: release.reviewerRunId as string, report: review }];
+              .map((a) => ({ id: a.reviewerRunId, report: reports![a.attempt]!, attempt: a.attempt }))
+          : [{ id: release.reviewerRunId as string, report: review, attempt: undefined }];
         if (
           !/^[0-9a-f]{40}$/.test(release.sha) ||
           typeof release.implementerRunId !== "string" ||
@@ -845,9 +890,11 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           const actualId = actor.Id ?? actor.id ?? actor.agentId;
           const roleSettings = settings.models?.[role] ?? {};
           const pinnedRole = savedRoutes?.[role];
-          // A replacement can switch routes without invalidating a completed sibling.
-          const verification = reviewPlan && role === "review"
-            ? routeEvents?.findLast(e => e.kind === "verified" && e.role === "review" && e.agentId === id)
+          // Accept "builder: task" only with a matching verification for this
+          // agent and role. Legacy titles still follow the original contract.
+          const named = id === runId || namePattern.test(title);
+          const verification = reviewPlan && (role === "review" || !named)
+            ? routeEvents?.findLast(e => e.kind === "verified" && e.role === role && e.agentId === id)
             : undefined;
           const applicable = verification ? verification.route
             : pinnedRole && routeEvents
@@ -861,7 +908,8 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
               (actor.Model ?? actor.model) !== verification.route?.model ||
               (actor.Thinking ?? actor.thinking ?? actor.thinkingOptionId) !== verification.route?.effort)) ||
             resolve(actor.Cwd ?? actor.cwd ?? "") !== checkout ||
-            (id !== runId && !namePattern.test(title)) ||
+            (!named && (!verification || typeof title !== "string" ||
+              !namePattern.test(title.replace(/:(?=\s|$)/g, " ")))) ||
             (roleSettings.model && (actor.Model ?? actor.model) !== roleSettings.model) ||
             (roleSettings.effort &&
               (actor.Thinking ?? actor.thinking ?? actor.thinkingOptionId) !== roleSettings.effort) ||
@@ -870,12 +918,12 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           ) {
             return {
               state: "blocked",
-              reason: "Worker identity, workspace or role could not be verified.",
+              reason: WORKER_UNVERIFIED,
               runId,
             };
           }
         }
-        for (const { id, report } of reviewers) {
+        for (const { id, report, attempt } of reviewers) {
           const reviewLog = yield* json("paseo", ["logs", id, "--tail", "100", "--json"]);
           const relevant = Array.isArray(reviewLog.items)
             ? reviewLog.items.filter((item: any) => {
@@ -900,11 +948,11 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             trees[0] !== release.tree ||
             verdicts.length !== 1 ||
             verdicts[0] !== "PASS" ||
-            !("\n" + latest.trim() + "\n").includes("\n" + report.trim() + "\n")
+            !matchesReviewerReport(latest, report, attempt)
           ) {
             return {
               state: "blocked",
-              reason: "Independent reviewer report could not be verified.",
+              reason: REVIEW_UNVERIFIED,
               runId,
             };
           }
@@ -988,6 +1036,7 @@ export function createPaseoDelivery({ repo, stateDir, base }: Config) {
     throw new Error("Invalid delivery configuration");
   }
   return {
+    repo,
     async advance(job: Job) {
       selectDelivery(job.blueprint ?? "delivery", "ticket.ready");
       const path = process.versions.bun

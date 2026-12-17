@@ -117,10 +117,13 @@ export function durableTransport(
       | undefined;
   async function send(root: string, event: string, text: string) {
     const hash = createHash("sha256").update(text).digest("hex");
-    if (event.startsWith("implementation-blocked-"))
+    // Only a definite rejection can be superseded. Preserve the current retry
+    // deadline and any claimed send whose outcome is still unknown.
+    if (event === "implementation-pr-v1" || event.startsWith("implementation-blocked-"))
       db.prepare(
-        "DELETE FROM plugin_outbound WHERE root=? AND event='implementation-pr-v1' AND claimed=0 AND rate_retries>0 AND message_id IS NULL",
-      ).run(root);
+        "DELETE FROM plugin_outbound WHERE root=? AND event<>? AND claimed=0 AND rate_retries>0 " +
+          "AND message_id IS NULL AND (event='implementation-pr-v1' OR event GLOB 'implementation-blocked-*')",
+      ).run(root, event);
     db.prepare("INSERT OR IGNORE INTO plugin_outbound(root,event,hash) VALUES(?,?,?)").run(
       root,
       event,
@@ -224,10 +227,12 @@ export function durableTransport(
       for (const item of due) {
         if (item.event === "implementation-pr-v1" && !dispatch) continue;
         const retry = async () => {
+          // Another status can supersede this row while the dispatcher waits.
+          if (read(item.root, item.event)?.body !== item.body) return;
           await send(item.root, item.event, item.body);
         };
         if (dispatch && !(await dispatch(item.root, item.event, retry))) {
-          if (item.event === "implementation-pr-v1")
+          if (item.event === "implementation-pr-v1" || item.event.startsWith("implementation-blocked-"))
             db.prepare(
               "DELETE FROM plugin_outbound WHERE root=? AND event=? AND claimed=0 AND rate_retries>0 AND message_id IS NULL",
             ).run(item.root, item.event);

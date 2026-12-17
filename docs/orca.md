@@ -18,11 +18,29 @@ backends:
     statusExtension: /absolute/path/to/orca-pi-status.ts
     provider: example-provider
     model: example-model
+    thinking: minimal
+    checksFile: /absolute/path/to/trusted-checks.json
     tools: [read, edit, write]
     startTimeoutMs: 30000
 ```
 
-The status extension must match the Orca build. Point to a trusted local copy, not a file in the checkout being edited. `bean runtime check --for local --runtime orca` validates local settings without starting a worker; `--for job` checks job selection. Neither verifies the server, executable or model. The first actual launch checks the pinned versions. Use `bean job start --backend orca --pane builder --key KEY --brief FILE`; the pane argument is a reserved worker slot, not an existing Orca pane. Choose a fresh slot name for each job. Coffee Bean creates its own terminal. For reviewed delivery, select `{"runtime":"orca","requiredChecks":["test"]}` in the task and use `bean delivery start` with trusted external checks and distinct, fresh `--implementer-pane` and `--reviewer-pane` slot names. The usual delivery status, resume and correction commands apply.
+The status extension must match the Orca build. Point to a trusted local copy, not a file in the checkout being edited. `bean runtime check --for local --runtime orca` validates local settings without starting a worker; `--for job` checks job selection. Neither verifies the server, executable or model. The first actual launch checks the pinned versions. Use `bean job start --backend orca --pane builder --key KEY --brief FILE`; the pane argument is a reserved worker slot, not an existing Orca pane. Choose a fresh slot name for each job. Coffee Bean creates its own terminal.
+
+## Switch a local delivery
+
+Save the host configuration and the trusted checks file outside the checkout. Use the same check IDs as the task and the project's factory combined. For a Node project with one required check named `test`, the checks file can contain `{"test":["node","--test"]}`. Only enable commands you trust to run in that checkout.
+
+Start with `{"runtime":"paseo","requiredChecks":["test"]}` in the task file. To use the configured Orca profile, change just `runtime` to `"orca"`. Use the same command for either choice from a clean checkout. Choose a fresh external run directory for each start.
+
+```sh
+bean blueprint run delivery --repo . --task "$task" --brief "$brief" --run "$run" --json
+bean delivery status --run "$run" --json
+bean delivery resume --run "$run" --json
+```
+
+Paseo returns the next assignment to the coordinator. Orca creates a fresh builder slot and a separate reviewer slot. An explicit `--checks FILE` overrides the Orca host default. To name slots or allocate additional reviewers, supply both `--implementer-pane` and `--reviewer-pane` and repeat the reviewer flag as needed. The run saves its commands, profile and slots. Editing the task or checks file won't change an existing run.
+
+Choose a Pi thinking level supported by your model. Managed Orca delivery defaults to `off` for existing profiles. Some models map that to `minimal`. Set `thinking: minimal` explicitly for those models. Bean checks the actual level along with the provider, model and tools before it sends an assignment. On a mismatch, check for an unused terminal as described below and start a fresh run with the corrected profile.
 
 ## Evidence and recovery
 

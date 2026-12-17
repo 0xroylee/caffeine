@@ -124,16 +124,23 @@ export default function (pi: Pi) {
           )
             return reply({ refused: "Worker identity changed." });
           const profile = request.profile;
+          if (profile && pi.getThinkingLevel() !== (profile.thinking ?? "off")) {
+            const hint = profile.thinking !== undefined
+              ? " Set backends.orca.thinking in workers.yaml to a supported level before starting a new run."
+              : "";
+            return reply({
+              refused: `Pi thinking differs from the pinned level (expected ${profile.thinking ?? "off"}, got ${pi.getThinkingLevel()}).${hint}`,
+            });
+          }
           if (
             profile &&
             (ctx.model?.provider !== profile.provider ||
               ctx.model?.id !== profile.model ||
-              pi.getThinkingLevel() !== "off" ||
               JSON.stringify(pi.getActiveTools().sort()) !==
                 JSON.stringify([...profile.tools].sort()))
           )
             return reply({
-              refused: "Pi model, thinking or tools differ from the managed delivery.",
+              refused: "Pi model or tools differ from the managed delivery.",
             });
           if (profile) managed = profile;
           const ready = ctx.isIdle() && !ctx.hasPendingMessages();

@@ -2,6 +2,26 @@
 
 Use this [matched comparison](../../../automation/coffee-bean/skills/deliver-task/references/compare-runs.md) to decide how much of a long log to show a verifier. The [trial findings](results.md) cover five synthetic cases. The runner uses live model calls and leaves installed skills and project settings alone.
 
+## Run the local Luna benchmark
+
+From this directory, preview the four-case comparison without sending anything to Pi. Use a built Coffee Bean checkout with Git history including commit `06422a5`, Node 24 and ripgrep. The [source build](../../../CONTRIBUTING.md) supplies the Bean CLI. This comparison uses the original delivery Blueprint and [proposed review instructions](luna/guidance.txt). It stops if the versions differ from the recorded pair.
+
+```sh
+node luna.mjs preview
+node --test pi.test.mjs luna.test.mjs
+```
+
+The offline tests use simulated Pi output. They check the model, grading and ordered prompt hashes from all 32 original sessions. The other [Sol replay](#replay) has additional dependencies.
+
+For a **live run**, sign in to Pi with `openai-codex/gpt-6-luna` available. The runner checks the exact model ID before each session and refuses custom Pi profile prompts in `SYSTEM.md` or `APPEND_SYSTEM.md`. The next command uses provider quota for 32 fresh sessions at low effort. Give it a new directory. Each session receives a brief plus a full log or numbered excerpts, with access to the same original through the evidence tool. If the search finds no matches, the reviewer gets the whole log.
+
+```sh
+trial=$(mktemp -d)
+node luna.mjs run "$trial/batch"
+```
+
+The four tasks cover a failed build, staged whitespace, a SQLite restore and a proposed Blueprint. The last three combine [recorded results](luna/tasks.json) with file names and sizes from the pinned commit. Bean alternates the order across four pairs per task. It writes session answers, citations, usage and timing to `observations.jsonl` and completed measurements to `evidence.json` in the batch directory. The grader checks decisive lines and verdicts. For the two tasks that ask for a cause, it also requires [reviewed wording](luna/causes.json) for both the passing and failing check. It ignores capitalization, surrounding spaces and a final period. A correct paraphrase can remain unverified. Inspect those answers manually before drawing conclusions. A nonzero exit can mean a failed setup or an ineligible comparison. Inspect the error and retain incomplete attempts. A completed run uses the [standalone rules](../../../docs/benchmark-upgrade.md#standalone-trials) and cannot adopt a version. The delivery reviewer and installed settings stay unchanged.
+
 ## Try bounded output on one delivery
 
 Add “Use bounded output for this run” to the confirmed brief. The [workflow rule](../../../automation/coffee-bean/skills/deliver-task/SKILL.md#bounded-output) works with ordinary file reads and text search. The benchmark dependencies below are only for the three-way comparison.

@@ -38,6 +38,7 @@ const Orca = Schema.Struct({
   dedicated: Schema.Boolean,
   userDataPath: Schema.String,
   statusExtension: Schema.String,
+  thinking: Schema.optionalKey(Schema.Literals(["off", "minimal", "low", "medium", "high", "xhigh", "max"])),
   delivery: Schema.optionalKey(Schema.Struct({ id: Schema.String, run: Schema.String, role: Schema.Literals(["implementer", "reviewer"]) })),
   provider: Schema.String,
   model: Schema.String,
@@ -154,13 +155,15 @@ export function workerSettings() {
     throw new Error("Set the Herdr Pi provider and model in workers.yaml.");
   if (paseo.host && !/^(?:127\.0\.0\.1|localhost):[0-9]+$/.test(paseo.host))
     throw new Error("Paseo jobs require the local daemon or an explicit loopback endpoint.");
-  return { selected, paseo, herdr, orca } as const;
+  // Check commands belong to the host. Only their resolved argv is saved on a
+  // delivery, so changing the default file cannot redirect a resumed run.
+  return { selected, paseo, herdr, orca, orcaChecksFile: orcaRaw.checksFile, configPath: path } as const;
 }
 
 export type HerdrProfile = Extract<Runtime, { backend: "herdr" }>;
 export type PiProfile = Extract<Runtime, { backend: "herdr" | "orca" }>;
-export function localProfile(backend: "herdr" | "orca" = "herdr") {
-  const profile = workerSettings()[backend];
+export function localProfile(backend: "herdr" | "orca" = "herdr", settings = workerSettings()) {
+  const profile = settings[backend];
   if (!profile.enabled) throw new Refused(backend + " is disabled in workers.yaml.");
   if (!profile.tools.includes("read") || !profile.tools.some((t) => t === "edit" || t === "write"))
     throw new Refused(

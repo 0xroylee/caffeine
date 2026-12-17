@@ -20,6 +20,7 @@ test("Slack Socket Mode routes allowlisted threads to their configured trackers 
     linear: Ticket | undefined,
     link = false;
   const issues = new Map<string, { title: string; body: string; url: string }>();
+  const selections: Array<[string, string, string | undefined, string | undefined]> = [];
   const github = (repo: string): Tracker => ({
     repo,
     async find(marker) {
@@ -82,14 +83,21 @@ test("Slack Socket Mode routes allowlisted threads to their configured trackers 
       },
     ],
   };
+  const tokens = { appToken: "fixture", botToken: "fixture", botUserId: "UBOT" };
+  const environment = { FIXTURE_KEY: "fixture" };
+  // Pin each chat's real adapter identity before reopening with offline doubles.
+  await openSlack(config, tokens, environment).close();
   const bridge = openSlack(
     config,
-    { appToken: "fixture", botToken: "fixture", botUserId: "UBOT" },
-    { FIXTURE_KEY: "fixture" },
+    tokens,
+    environment,
     {
       github,
-      ticket: (kind, repo, _team, _key, gh) =>
-        kind === "linear" ? linearTracker : githubTicketTracker(repo, gh),
+      ticket(kind, repo, team, key, gh) {
+        expect(this.github).toBe(github);
+        selections.push([kind, repo, team, key]);
+        return kind === "linear" ? linearTracker : githubTicketTracker(repo, gh);
+      },
       post: async () => ({ id: `posted-${++posts}`, timestamp: ++stamp }),
       backend: (repo) => ({
         repo,
@@ -100,6 +108,10 @@ test("Slack Socket Mode routes allowlisted threads to their configured trackers 
       }),
     },
   );
+  expect(selections).toEqual([
+    ["github", "acme/app", undefined, undefined],
+    ["linear", "acme/app", "team", "fixture"],
+  ]);
   const stamps = new Map<string, number>();
   const send = async (channel: string, id: string, text: string, user: string, mention = false) => {
     const tid = `slack:${channel}:111.000001`;
@@ -142,6 +154,31 @@ test("Slack Socket Mode routes allowlisted threads to their configured trackers 
     expect(githubCreates).toBe(2);
   } finally {
     await bridge.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Slack falls back to the shared selector when an injected selector returns undefined", async () => {
+  const root = mkdtempSync(join(tmpdir(), "slack-selector-fallback-"));
+  let calls = 0;
+  try {
+    const bridge = openSlack(
+      {
+        stateDir: root,
+        chats: [{ channelId: "C1", requester: "U1", githubRepo: "acme/app", tracker: "github" }],
+      },
+      { appToken: "fixture", botToken: "fixture" },
+      {},
+      {
+        ticket() {
+          calls++;
+          return undefined;
+        },
+      },
+    );
+    expect(calls).toBe(1);
+    await bridge.close();
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

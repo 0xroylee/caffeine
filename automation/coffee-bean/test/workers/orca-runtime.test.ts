@@ -10,14 +10,74 @@ import {
   appendFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import { startJob, statusJob, resumeJob, sendJob } from "../../src/workers/jobs.ts";
 import { createOrcaRuntime, orcaRuntime } from "../../src/workers/orca-runtime.ts";
 import { openJobs, type SavedJob } from "../../src/workers/store.ts";
 import type { OrcaInventory } from "../../src/workers/orca-identity.ts";
 import { turn } from "../../src/workers/delivery-worker.ts";
-import { workerSettings } from "../../src/workers/runtime.ts";
+import { Refused, workerSettings } from "../../src/workers/runtime.ts";
+import { piHarness } from "../../src/workers/pi-harness.ts";
+import submitExtension from "../../workers/herdr-submit.ts";
+
+test("Orca verifies the pinned Pi thinking level and reports drift before submitting", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "orca-level-")));
+  const saved = { state: process.env.COFFEE_WORKER_STATE, profile: process.env.ORCA_USER_DATA_PATH };
+  const store = openJobs(root);
+  const job = store.start({
+    key: "ready", content: "test", checkout: process.cwd(), pane: "review", explicitBackend: "orca",
+    runtime: {
+      backend: "orca", enabled: true, dedicated: true, userDataPath: root, statusExtension: __filename,
+      provider: "test", model: "fixture", tools: ["read"], thinking: "minimal", startTimeoutMs: 1000,
+      delivery: { id: "test", role: "reviewer", run: root },
+    },
+  });
+  store.close();
+  process.env.COFFEE_WORKER_STATE = process.env.ORCA_USER_DATA_PATH = root;
+  const flags = new Map([
+    ["coffee-worker-socket", job.socket], ["coffee-worker-token", job.launchToken],
+    ["coffee-worker-session", job.sessionFile],
+  ]);
+  let level = "minimal", sent = 0;
+  const hooks: Record<string, Function> = {};
+  try {
+    submitExtension({
+      registerFlag() {}, getFlag: (name) => flags.get(name),
+      on(name, callback) { hooks[name] = callback; },
+      getActiveTools: () => ["read"], getThinkingLevel: () => level,
+      sendUserMessage: () => { sent++; },
+    });
+    hooks.session_start!({}, {
+      model: { provider: "test", id: "fixture" }, isIdle: () => true, hasPendingMessages: () => false,
+      sessionManager: { getSessionId: () => "review", getSessionFile: () => job.sessionFile },
+    });
+    for (let i = 0; i < 100 && !piHarness.readLocator(job); i++) await delay(10);
+    const {endpoint, generation} = piHarness.readLocator(job)!;
+    const identify = () => piHarness.request(job, endpoint, {kind:"identify"});
+    expect(await identify()).toMatchObject({verified:true, ready:true});
+    level = "high";
+    await expect(orcaRuntime.find(job)).rejects.toBeInstanceOf(Refused);
+    expect(await identify()).toMatchObject({refused: expect.stringMatching(/expected minimal, got high/)});
+    const submit = () => piHarness.request(job, endpoint, {
+      kind: "submit", session: "review", generation, text: "test",
+    });
+    expect(await submit()).toHaveProperty("refused");
+    expect(sent).toBe(0);
+    level = "minimal";
+    expect(await submit()).toEqual({submitted:true});
+    expect(sent).toBe(1);
+  } finally {
+    hooks.session_shutdown?.();
+    if (saved.state === undefined) delete process.env.COFFEE_WORKER_STATE;
+    else process.env.COFFEE_WORKER_STATE = saved.state;
+    if (saved.profile === undefined) delete process.env.ORCA_USER_DATA_PATH;
+    else process.env.ORCA_USER_DATA_PATH = saved.profile;
+    rmSync(dirname(job.socket!), {recursive:true, force:true});
+    rmSync(root, {recursive:true, force:true});
+  }
+});
 
 test("controlled Orca and Pi reconcile lost response, duplicate inventory and restart", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "orca-double-")));
@@ -70,7 +130,8 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
     appearAfter = -1,
     unknownTerminal = false,
     busyOnSubmit = false,
-    hideOnSubmit = false;
+    hideOnSubmit = false,
+    thinkingDrift = false;
   const exited = new Set<number>();
   let worker:
     | {
@@ -161,7 +222,7 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
                 parentId: input,
                 message: {
                   role: "assistant",
-                  content: "fixture",
+                  content: String(request.text).endsWith("\n\nready drift") ? "READY preflight-drift" : "fixture",
                   stopReason: "stop",
                   provider: "test",
                   model: "fixture",
@@ -193,6 +254,12 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
     },
   };
   Object.assign(orcaRuntime, createOrcaRuntime(io));
+  const observe = orcaRuntime.observe;
+  orcaRuntime.observe = async (...args) => {
+    if (thinkingDrift)
+      throw new Refused("Pi thinking differs from the pinned level (expected minimal, got high).");
+    return observe(...args);
+  };
   try {
     // An interrupted advisory launch may leave a terminal without a native
     // identity. Preserve the same required request through operator recovery.
@@ -267,6 +334,22 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
       profile: workerSettings().orca,
       panes: { implementer: "implementer", reviewer: "reviewer" },
     };
+    const driftPlan = { ...plan, panes: { ...plan.panes, reviewer: "reviewer-drift" } };
+    const beforeDrift = submissions;
+    busyOnSubmit = true;
+    expect(await turn(driftPlan, "reviewer", undefined, "preflight-drift", "ready drift")).toBeUndefined();
+    expect(submissions).toBe(beforeDrift + 1);
+    worker!.identity.ready = true;
+    thinkingDrift = true;
+    await expect(
+      turn(driftPlan, "reviewer", undefined, "preflight-drift", "ready drift"),
+    ).rejects.toThrow(/thinking differs.*expected minimal, got high/);
+    expect(submissions).toBe(beforeDrift + 1);
+    thinkingDrift = false;
+    const ready = await turn(driftPlan, "reviewer", undefined, "preflight-drift", "ready drift");
+    expect(ready?.reply).toBe("READY preflight-drift");
+    expect(submissions).toBe(beforeDrift + 1);
+    worker = undefined;
     const result = await turn(plan, "reviewer", undefined, "preflight", "delivery prompt");
     expect(result?.reply).toBe("fixture");
     expect(result?.verifiedModel).toEqual({ provider: "test", model: "fixture" });

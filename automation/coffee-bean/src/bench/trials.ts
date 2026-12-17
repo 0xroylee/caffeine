@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
+  accessSync,
+  constants,
   existsSync,
   linkSync,
   mkdtempSync,
@@ -53,7 +55,7 @@ export function blueprint(path: string): Blueprint {
   const value = JSON.parse(readFileSync(path, "utf8"));
   // Preview includes display metadata alongside the validated graph. It
   // never changes policy, routing or triggers when imported as a trial.
-  for (const field of ["adaptive", "workflow_policy", "selection"]) delete value[field];
+  for (const field of ["adaptive", "workflow_policy", "selection", "schedule"]) delete value[field];
   const graph = value as Blueprint;
   const checks = Object.values(graph.stages ?? {}).flatMap((s) => (s.check ? [s.check] : []));
   validateBlueprint(graph, checks);
@@ -153,7 +155,7 @@ function outcome(value: unknown): Outcome {
 export type TrialOptions = {
   repo: string;
   suite: string;
-  baseline: string;
+  baseline?: string;
   candidate: string;
   runner: string;
   output: string;
@@ -161,23 +163,51 @@ export type TrialOptions = {
   scorer?: string;
   approvedWorkers?: WorkerApprovals;
 };
-export function runTrials(
-  options: TrialOptions,
-  onComplete?: (evidence: Evidence) => unknown,
-  versions?: Pick<Evidence, "baseline" | "candidate">,
-) {
+type Versions = Pick<Evidence, "baseline" | "candidate">;
+type TrialInputs = Omit<TrialOptions, "output">;
+
+function prepareTrials(options: TrialInputs, versions?: Versions) {
   const repo = realpathSync(options.repo),
     suite = inputs(repo, options.suite, options.scorer);
-  const output = resolve(options.output);
-  if (existsSync(output)) throw new Error("Evidence output already exists; choose a new path.");
   if (!Number.isSafeInteger(options.samples) || options.samples < 2 || options.samples > 100)
     throw new Error("Samples must be between 2 and 100 per case and variant.");
   if (!isAbsolute(options.runner)) throw new Error("Provide an absolute local runner path.");
-  const runner = realpathSync(options.runner),
-    runnerDigest = hash(readFileSync(runner));
-  const baseline = versions?.baseline ?? blueprint(options.baseline),
-    candidate = versions?.candidate ?? blueprint(options.candidate);
+  const runner = realpathSync(options.runner);
+  accessSync(runner, constants.X_OK);
+  const runnerDigest = hash(readFileSync(runner));
+  const baseline = versions?.baseline ?? (options.baseline && blueprint(options.baseline));
+  if (!baseline) throw new Error("Missing --baseline.");
+  const candidate = versions?.candidate ?? blueprint(options.candidate);
   protectedChange(baseline, candidate, false, options.approvedWorkers);
+  return { repo, suite, runner, runnerDigest, baseline, candidate };
+}
+
+export function previewTrials(options: TrialInputs, versions?: Versions) {
+  const { suite, runner, baseline, candidate } = prepareTrials(options, versions);
+  return {
+    suite: options.suite,
+    cases: suite.cases.length,
+    samplesPerCase: options.samples,
+    trials: suite.cases.length * options.samples * 2,
+    baseline: baseline.digest,
+    candidate: candidate.digest,
+    runner,
+    scorer: options.scorer ?? null,
+    autoPromote: false as const,
+  };
+}
+
+export function runTrials(
+  options: TrialOptions,
+  onComplete?: (evidence: Evidence) => unknown,
+  versions?: Versions,
+) {
+  const output = resolve(options.output);
+  if (existsSync(output)) throw new Error("Evidence output already exists; choose a new path.");
+  const { repo, suite, runner, runnerDigest, baseline, candidate } = prepareTrials(
+    options,
+    versions,
+  );
   const rows: Row[] = [];
   for (const task of suite.tasks)
     for (let sample = 0; sample < options.samples; sample++)
@@ -254,10 +284,16 @@ export function runTrials(
   writeEvidence(output, evidence);
   return { output, trials: rows.length, ...(upgrade === undefined ? {} : { upgrade }) };
 }
+function evidenceText(evidence: Evidence) {
+  return JSON.stringify(evidence, null, 2) + "\n";
+}
+export function matchesEvidence(path: string, evidence: Evidence) {
+  return readFileSync(path).equals(Buffer.from(evidenceText(evidence)));
+}
 export function writeEvidence(output: string, evidence: Evidence) {
-  const bytes = JSON.stringify(evidence, null, 2) + "\n";
+  const bytes = evidenceText(evidence);
   if (existsSync(output)) {
-    if (readFileSync(output, "utf8") === bytes) return;
+    if (matchesEvidence(output, evidence)) return;
     throw new Error("Evidence output already exists with different contents.");
   }
   const temp = mkdtempSync(join(dirname(output), ".bean-trial-"));
@@ -267,7 +303,7 @@ export function writeEvidence(output: string, evidence: Evidence) {
     try {
       linkSync(ready, output);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST" || readFileSync(output, "utf8") !== bytes)
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST" || !matchesEvidence(output, evidence))
         throw e;
     }
   } finally {
@@ -278,7 +314,7 @@ export function writeEvidence(output: string, evidence: Evidence) {
 export function compareTrials(file: string, repoPath: string, runnerPath: string) {
   return compareEvidence(JSON.parse(readFileSync(file, "utf8")) as Evidence, repoPath, runnerPath);
 }
-export function compareEvidence(e: Evidence, repoPath: string, runnerPath: string) {
+export function verifyTrialInputs(e: Evidence, repoPath: string, runnerPath: string) {
   const repo = realpathSync(repoPath);
   if (
     e.version !== 1 ||
@@ -290,6 +326,10 @@ export function compareEvidence(e: Evidence, repoPath: string, runnerPath: strin
   const suite = inputs(repo, e.suite, e.scorer);
   if (suite.digest !== e.inputs || JSON.stringify(suite.cases) !== JSON.stringify(e.cases))
     throw new Error("Evidence is stale: suite changed.");
+  return suite;
+}
+export function compareEvidence(e: Evidence, repoPath: string, runnerPath: string) {
+  const suite = verifyTrialInputs(e, repoPath, runnerPath);
   if (
     !Number.isSafeInteger(e.samples) ||
     e.samples < 2 ||

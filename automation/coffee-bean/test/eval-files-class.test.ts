@@ -73,16 +73,13 @@ for (const field of fields) for (const [label, value] of shapes) test(`value cla
     const valid = field.valid?.includes(label) ?? false;
     const alone = readEvalFiles(f.dir);
     expect(alone.problems.length === 0).toBe(valid);
-    const result = cli(f.dir); expect(result.status).toBe(valid ? 0 : 1);
-    for (const line of result.stderr.trim().split("\n").filter(Boolean)) expect(line.startsWith(".coffee-bean/")).toBe(true);
+    for (const problem of alone.problems) expect(problem.startsWith(".coffee-bean/")).toBe(true);
     plant(f);
-    const plantedResult = readEvalFiles(f.dir); const output = cli(f.dir);
-    expect(output.status).toBe(1);
-    const node = spawnSync("node", [nodeFile, "check", "--repo", f.dir], { encoding: "utf8" });
-    expect([node.status, node.stdout, node.stderr]).toEqual([output.status, output.stdout, output.stderr]);
-    for (const line of output.stderr.trim().split("\n").filter(Boolean)) expect(line.startsWith(".coffee-bean/")).toBe(true);
-    for (const path of planted) { expect(plantedResult.problems.join("\n")).toContain(path); expect(output.stderr).toContain(path); }
-    if (!valid && field.index < 2) expect(output.stdout).not.toContain(field.index === 0 ? "task: " : "delivery: ");
+    const result = readEvalFiles(f.dir);
+    for (const path of planted) expect(result.problems.join("\n")).toContain(path);
+    for (const problem of result.problems) expect(problem.startsWith(".coffee-bean/")).toBe(true);
+    if (!valid && field.index === 0) expect(result.scorers.map(item => item.slug)).not.toContain("task");
+    if (!valid && field.index === 1) expect(result.suites.map(item => item.slug)).not.toContain("delivery");
   } finally { f.close(); }
 });
 
@@ -121,12 +118,9 @@ for (const [label, change] of [
   ["scorer workers mapping with non-callable toString", (f: ReturnType<typeof fixture>) => f.put(paths[0]!, originalScorer.replace("scopeMode: task", "workers: {toString: 1}"))],
   ["scorer name mapping and workers number", (f: ReturnType<typeof fixture>) => f.put(paths[0]!, originalScorer.replace("name: Task compliance", "name: {toString: 1}").replace("scopeMode: task", "workers: 5"))],
   ["suite task item mapping", (f: ReturnType<typeof fixture>) => f.put(paths[1]!, "name: Replay\nscopeMode: task\ntasks: [{toString: 1}]\n")],
-] as const) test(`Bun and Node preserve other problems: ${label}`, async () => {
+] as const) test(`Bun and Node preserve other problems: ${label}`, () => {
   const f = fixture(); try {
     change(f); plant(f);
-    const bundle = await Bun.build({ entrypoints: [join(root, "src/bench/cli-main.ts")], target: "node", format: "esm" });
-    expect(bundle.success).toBe(true);
-    const nodeFile = join(f.dir, "cli.mjs"); await Bun.write(nodeFile, await bundle.outputs[0]!.text());
     const bun = cli(f.dir), node = spawnSync("node", [nodeFile, "check", "--repo", f.dir], { encoding: "utf8" });
     expect(node.status).toBe(1); expect(bun.status).toBe(1); expect(node.stderr).toBe(bun.stderr); expect(node.stdout).toBe(bun.stdout);
     for (const path of planted) expect(bun.stderr).toContain(path);

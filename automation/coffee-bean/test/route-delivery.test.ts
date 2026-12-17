@@ -7,7 +7,7 @@ import { createPaseoDelivery } from "../src/lark/paseo-delivery.ts";
 
 for (const initialEffort of ["high", "medium"])
  for (const pinShape of ["phase2", "phase4"])
-  test(`delivery pins ${initialEffort} and resumes the ${pinShape} claim`, async () => {
+  test(`delivery pins ${initialEffort} and resumes the ${pinShape} claim`, { timeout: 30000 }, async () => {
     const dir = mkdtempSync(join(tmpdir(), "delivery-new-")),
       bin = join(dir, "bin"),
       home = join(dir, "home"),

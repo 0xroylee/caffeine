@@ -4,7 +4,15 @@ A project can add a QA stage, choose review concurrency and change recovery limi
 
 ## Try it
 
-List the presets, then check which graph will run for a confirmed request. Preview never starts work.
+Choose a preset for the work and a trigger for when it starts. All three presets support manual starts and UTC schedules.
+
+| Preset | Result | Event |
+| --- | --- | --- |
+| `delivery` | A reviewed change | `ticket.ready` through the managed queue |
+| `review` | A report on a tracked diff | `pull_request.opened` |
+| `triage` | A recommended next step for a ticket | `ticket.created` |
+
+Use `preview` to check a preset before starting work. It reads the committed configuration without creating a run or contacting a model.
 
 ```sh
 bean blueprint list
@@ -12,7 +20,7 @@ bean blueprint preview delivery --repo . --trigger ticket.ready
 bean blueprint run delivery --repo . --task /path/to/task.json --brief /path/to/confirmed-brief.txt --run /path/to/new-run --json
 ```
 
-The manual command starts a [reviewed local delivery](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) from a clean checkout. Supply a task such as `{"runtime":"paseo","requiredChecks":["test"]}` and a new run directory outside the checkout. On Paseo, exit 2 means the coordinator has an assignment. Use `bean delivery status --run DIR` and `bean delivery resume --run DIR` to continue it. A local pass leaves the reviewed changes in the checkout.
+The manual command starts a [reviewed local delivery](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) from a clean checkout. Supply a task such as `{"runtime":"paseo","requiredChecks":["test"]}` and a new run directory outside the checkout. With [Orca configured on the host](orca.md#switch-a-local-delivery), change only `runtime` to `"orca"` for a new run. On Paseo, exit 2 means the coordinator has an assignment. Use `bean delivery status --run DIR` and `bean delivery resume --run DIR` to continue it. A local pass leaves the reviewed changes in the checkout.
 
 The `ticket.ready` trigger uses the existing GitHub issue and delivery queue. In a configured Lark thread the requester can reply `確認並開始` on the latest delivery-enabled brief or use `開始實作` after filing the issue separately. The listener checks the issue again before dispatch. Previewing that trigger grants no authority to publish. A ticket preview accepts only the runtime, review scopes and the worker's checks. Its task file must set `requiredChecks` to `[]` or `["confirmed-acceptance"]`. See [chat and ticket plugins](plugins.md) for team preapproval.
 
@@ -29,7 +37,14 @@ The output is a report, saved in `report.json` outside the checkout. Repeating t
 
 ### Events and schedules
 
-Use `--trigger ticket.created --event-id ID` for triage or `--trigger pull_request.opened --event-id ID` for review. A trusted host passes a unique, provider-qualified event ID along with the prepared brief and checkout. The CLI consumes the supplied event. It does not subscribe to every ticket or pull request in an organization.
+Preview the same trigger flags you plan to run. For a scheduled preset, the preview shows the expression and whether the current UTC minute matches. JSON output includes `schedule.expression`, `schedule.timezone` and `schedule.due`. A preview with only `--trigger` checks whether the preset supports that trigger.
+
+```sh
+bean blueprint preview delivery --repo . --schedule '0 9 * * 1-5' --json
+bean blueprint preview triage --repo . --trigger ticket.created --event-id linear:abc-123
+```
+
+For triage and review events, a trusted host supplies a unique, provider-qualified event ID with the prepared brief and checkout. Preview checks the flags without looking up or consuming the event. Use `--trigger ticket.created --event-id ID` for triage or `--trigger pull_request.opened --event-id ID` for review. Managed delivery stays in the queue. Only the configured integration can start work on `ticket.ready` after approval.
 
 For a timed run, have the host scheduler invoke the command once a minute. Bean evaluates the five-field UTC expression using Effect Cron. For example, the following command is due on weekdays at 09:00 UTC.
 

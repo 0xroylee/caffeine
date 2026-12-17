@@ -28,7 +28,7 @@ export function grade(task, answer, seen) {
   return { missed, unsupported, unverified, wrong: answer.verdict !== expected };
 }
 
-export function score(metrics, log) {
+export function score(metrics, log, model = "gpt-6.2-sol", task = cases[metrics.task]) {
   const errors = metrics.error ? [metrics.error] : [];
   let final, partial, seen = "", reads = 0, retries = 0, evidenceOnly = false;
   const usage = [];
@@ -51,7 +51,7 @@ export function score(metrics, log) {
       seen += "\n" + m.content.map(c => c.text).join("\n");
     }
     if (m.role !== "assistant") continue;
-    if (m.provider !== "openai-codex" || m.model !== "gpt-6.2-sol" || m.thinkingLevel !== "low") {
+    if (m.provider !== "openai-codex" || m.model !== model || m.thinkingLevel !== "low") {
       errors.push("Unexpected route");
     }
     usage.push(m.usage ?? partial);
@@ -79,7 +79,7 @@ export function score(metrics, log) {
     if (final?.stopReason !== "stop") throw Error("No final response");
     const text = final.content.filter(c => c.type === "text").map(c => c.text).join("").trim();
     const answer = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, ""));
-    Object.assign(result, grade(cases[metrics.task], answer, seen), { answer });
+    Object.assign(result, grade(task, answer, seen), { answer });
   } catch (e) {
     errors.push(e.message);
   }
