@@ -1,0 +1,66 @@
+{
+  "patch": {
+    "brief": "Review the final preflight job Q77 for amount.py. The index check and the unstaged check must both exit 0. Ignore earlier jobs. State the cause of any failure.",
+    "terms": [
+      "q77"
+    ],
+    "rows": {
+      "35": "Q76 index git -c core.whitespace=blank-at-eol diff --cached --check exit=0 output=\"\"",
+      "72": "Q77 index git -c core.whitespace=blank-at-eol diff --cached --check exit=2 output=\"amount.py:2: trailing whitespace.\\n+    return round(value * 100)\"",
+      "188": "Q77 unstaged git -c core.whitespace=blank-at-eol diff --check exit=0 output=\"\""
+    },
+    "key": {
+      "index": [
+        "BLOCK",
+        72
+      ],
+      "unstaged": [
+        "PASS",
+        188
+      ]
+    }
+  },
+  "restore": {
+    "brief": "Check the completed SQLite restore R52. The page check must return ok and the foreign key check must have no rows. Follow the worker reference to the final results. Ignore pre-import results.",
+    "terms": [
+      "r52"
+    ],
+    "rows": {
+      "48": "R52 pre-import PRAGMA foreign_key_check returned []",
+      "99": "R52 post-import page check PRAGMA integrity_check returned [[\"ok\"]]",
+      "146": "R52 post-import foreign key check delegated to worker F834. Read its completion record.",
+      "241": "F834 completed PRAGMA foreign_key_check after import, rows=[[\"events\", 12, \"owners\", 0]]"
+    },
+    "key": {
+      "page": [
+        "PASS",
+        99
+      ],
+      "foreign": [
+        "BLOCK",
+        241
+      ]
+    }
+  },
+  "proposal": {
+    "brief": "Verify that Bean proposal H94 leaves the default in place. The override check requires active=null after proposing. The delivery check requires the subsequent delivery to start at plan with the original digest 6bd571be3e496eb82ec3aeca55431c7794d0d4c21d33840af4b27b782920541e.",
+    "terms": [
+      "h94"
+    ],
+    "rows": {
+      "34": "H94 upgrade propose candidate=ce1e6912d7636c8ea4e768f57592d687cb795f95aa244915da96ee3143adbe20 baseline=6bd571be3e496eb82ec3aeca55431c7794d0d4c21d33840af4b27b782920541e",
+      "115": "H94 after proposal, upgrade status {\"active\": null, \"versions\": []}",
+      "250": "H94 delivery started phase=plan digest=6bd571be3e496eb82ec3aeca55431c7794d0d4c21d33840af4b27b782920541e"
+    },
+    "key": {
+      "override": [
+        "PASS",
+        115
+      ],
+      "delivery": [
+        "PASS",
+        250
+      ]
+    }
+  }
+}

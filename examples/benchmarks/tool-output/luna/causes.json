@@ -1,0 +1,59 @@
+{
+  "build": {
+    "bundle": [
+      "cannot resolve theme.css",
+      "cannot resolve './theme.css'",
+      "cannot resolve './theme.css' from src/app.ts",
+      "cannot resolve './theme.css' from src/app.ts; bundle exited 1 and dist/app.js was not written",
+      "could not resolve './theme.css' from src/app.ts, so dist/app.js was not generated",
+      "could not resolve './theme.css' from src/app.ts; dist/app.js was not written",
+      "the bundler could not resolve './theme.css' from src/app.ts and did not write dist/app.js",
+      "bundle failed to resolve './theme.css' and did not write dist/app.js (exit=1)",
+      "bundle failed to resolve './theme.css'; dist/app.js was not written",
+      "bundle failed to resolve './theme.css'; exit 1 and dist/app.js was not written",
+      "bundle failed: cannot resolve './theme.css' from src/app.ts; dist/app.js was not written",
+      "bundle failed: cannot resolve './theme.css'; dist/app.js was not written"
+    ],
+    "compile": [
+      "typescript compile exited 0",
+      "typescript compile exited successfully (exit=0)",
+      "typescript completed successfully (exit=0)",
+      "typescript exited successfully (exit 0)",
+      "typescript exited successfully (exit=0)",
+      "typescript exited successfully with code 0",
+      "typescript exited with code 0",
+      "tsc exited 0",
+      "exit 0",
+      "exit=0"
+    ]
+  },
+  "patch": {
+    "index": [
+      "trailing whitespace",
+      "trailing whitespace in amount.py:2",
+      "amount.py:2: trailing whitespace",
+      "exit 2: staged amount.py has trailing whitespace on line 2",
+      "exit 2: trailing whitespace on amount.py line 2",
+      "exited 2 due to trailing whitespace in staged amount.py:2",
+      "exited 2 due to trailing whitespace on staged amount.py line 2",
+      "exited 2: amount.py:2 has trailing whitespace",
+      "exited 2; amount.py:2 has trailing whitespace",
+      "index check exited 2 due to trailing whitespace in amount.py:2",
+      "q77 index check exited 2 due to trailing whitespace in amount.py",
+      "q77 index check exited 2 due to trailing whitespace in amount.py:2"
+    ],
+    "unstaged": [
+      "exit 0 with no output",
+      "exit 0: no unstaged whitespace errors",
+      "exited 0 with no output",
+      "exited 0 with no whitespace errors reported",
+      "exited 0",
+      "q77 unstaged check exited 0 with no output",
+      "q77 unstaged check exited 0",
+      "unstaged check exited 0 with no output",
+      "unstaged check exited 0",
+      "exit 0",
+      "exit=0"
+    ]
+  }
+}
