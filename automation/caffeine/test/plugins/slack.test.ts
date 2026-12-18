@@ -5,10 +5,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Message, Thread } from "chat";
-import { openSlack } from "../../src/lark/slack.ts";
+import { openSlack } from "../../src/plugins/slack.ts";
 import { githubTicketTracker } from "../../src/plugins/github.ts";
 import type { Ticket, TicketTracker } from "../../src/plugins/contracts.ts";
-import type { Tracker } from "../../src/lark/github.ts";
+import type { Tracker } from "../../src/plugins/github.ts";
 
 test("Slack Socket Mode routes allowlisted threads to their configured trackers and existing queue", async () => {
   const root = mkdtempSync(join(tmpdir(), "slack-plugin-"));

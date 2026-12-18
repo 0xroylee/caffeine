@@ -5,8 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "bun:test";
-import { checkAcceptance } from "../../src/intake-task/open-reviewed-pr.ts";
-import { createPaseoDelivery } from "../../src/lark/paseo-delivery.ts";
+import { checkAcceptance } from "../../src/intake-task/checkpoint-review.ts";
+import { createPaseoDelivery } from "../../src/plugins/paseo-delivery.ts";
 
 const caffeine = join(import.meta.dirname, "../../../../scripts/caffeine");
 

@@ -1,3 +1,4 @@
+import type { Plugin, PluginManifest } from "../shared/plugin-contract.ts";
 import { confirmProduct, uncertain, type ProductClient } from "./product-action.ts";
 import { createCards, type Click, type IntakeCard } from "./intake-cards.ts";
 import { createHash } from "node:crypto";
@@ -6,9 +7,7 @@ import { join } from "node:path";
 import { Clock, Duration, Effect, Exit, Fiber, Schedule, Scope } from "effect";
 import { openDatabase } from "../shared/sqlite.ts";
 import { larkRequest } from "./http.ts";
-import type { Tracker } from "./github.ts";
 import type { Grill } from "./grill-flow.ts";
-import type { DeliveryBackend } from "./delivery-queue.ts";
 import type { SpoolAck, SpoolDisposition } from "./spool-channel.ts";
 import { board } from "@vercel/board";
 import { local } from "@vercel/board/backend-local";
@@ -18,14 +17,15 @@ import { createLarkAdapter } from "@larksuite/vercel-chat-adapter";
 import { createLarkChannel, type CardActionEvent } from "@larksuite/channel";
 import { createAttachments } from "./attachments.ts";
 import { createIntake } from "./intake.ts";
-import { createIssueFlow, isCombinedConfirmation, issueReference } from "./github.ts";
-import { createDeliveryQueue } from "./delivery-queue.ts";
-import { createPaseoDelivery } from "./paseo-delivery.ts";
+import { createIssueFlow } from "./github.ts";
+import { isCombinedConfirmation, issueReference, type Tracker } from "../plugins/github.ts";
+import { createDeliveryQueue } from "../plugins/delivery-queue.ts";
+import { createPaseoDelivery } from "../plugins/paseo-delivery.ts";
 import { createProgress, reportPeriod } from "./progress.ts";
 import { groupDirectory } from "./state-paths.ts";
 import { createPluginFlow } from "../plugins/flow.ts";
 import { deliveryReplies, rateLimitRetryAt } from "../plugins/outbound.ts";
-import type { PluginSettings, TicketTracker } from "../plugins/contracts.ts";
+import type { ChatTransport, DeliveryBackend, PluginSettings, TicketTracker } from "../plugins/contracts.ts";
 
 type BridgeOptions = {
   appId?: string | undefined;
@@ -100,6 +100,20 @@ export function readCommandInput({ content, rawContentType, mentionedBot }: Read
   const command = mentionedBot && (rawContentType === "text" || rawContentType === "post")
     ? classifyReadCommand(text.trim().normalize("NFKC")) : undefined;
   return { text, command };
+}
+
+export const larkManifest = {
+  id: "lark",
+  version: "1.0.0",
+  apiVersion: 1,
+  capabilities: ["messaging"],
+} as const satisfies PluginManifest;
+
+export function createLarkPlugin(send: ChatTransport["send"]) {
+  return {
+    manifest: larkManifest,
+    implementations: { messaging: { send } },
+  } satisfies Plugin<typeof larkManifest>;
 }
 
 export function openBridge({
@@ -302,7 +316,7 @@ export function openBridge({
       : null;
     const pluginFlow = plugin ? createPluginFlow({
       db, settings: plugin.settings, tracker: plugin.tracker, github: tracker!,
-      transport: { send: status },
+      transport: createLarkPlugin(status).implementations.messaging,
       receipt: statusReceipt,
       ...delivery,
     }) : null;

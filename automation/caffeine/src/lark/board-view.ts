@@ -1,6 +1,6 @@
 import { readWorkflow } from "../workflow/engine.ts";
 import { latestProgress } from "../checkpoints.ts";
-import { runDirName, runsRoot } from "./run-paths.ts";
+import { runDirName, runsRoot } from "../plugins/run-paths.ts";
 import {
   readReports,
   reportVerdict,
@@ -11,9 +11,15 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
-import { piSessionPath } from "../board/board-herdr.ts";
-import { emptyBoard, loadLocalProgress, type Agent, type BoardView, type Thread } from "../board/board-view.ts";
-export { emptyBoard, stage, type Thread, type BoardView } from "../board/board-view.ts";
+import {
+  emptyBoard,
+  loadLocalProgress,
+  piSessionPath,
+  type Agent,
+  type BoardView,
+  type Thread,
+} from "../reporting/board-view.ts";
+export { emptyBoard, stage, type Thread, type BoardView } from "../reporting/board-view.ts";
 
 function objectFile(file: string): Record<string, unknown> {
   const value: unknown = JSON.parse(readFileSync(file, "utf8"));

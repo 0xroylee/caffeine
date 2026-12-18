@@ -22,10 +22,18 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
+      - name: Build with required dependencies alone
+        run: |
+          bun install --production --omit=optional --frozen-lockfile --ignore-scripts
+          bun run build --minimal
+          bun run check:bundles --minimal
+          node workers/job.mjs list --json
+          node --test ../../tests/install-skills.test.mjs
       - run: bun install --production --frozen-lockfile --ignore-scripts
-      - name: Build without Lark source and check the dependency boundary
+      - name: Build without optional source and check the dependency boundary
         run: bun test ./test/core-only.test.ts ./test/lark/dependency-parity.test.ts
       - name: Exercise the installed CLI with only core bundles
         run: |
           bun run build --core-only
+          bun run check:bundles --core-only
           node --test ../../tests/install-skills.test.mjs

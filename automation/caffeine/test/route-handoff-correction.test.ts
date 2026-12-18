@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPaseoDelivery } from "../src/lark/paseo-delivery.ts";
+import { createPaseoDelivery } from "../src/plugins/paseo-delivery.ts";
 import { resolveRoutes } from "../src/routes/resolve.ts";
 
 test("handoff passes the existing route pin", async () => exerciseHandoff(true));

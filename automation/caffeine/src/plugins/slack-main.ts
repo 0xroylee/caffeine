@@ -1,7 +1,7 @@
 import { setting } from "../shared/environment.ts";
 import { readFileSync } from "node:fs";
 import { openSlack } from "./slack.ts";
-import { slackConfig } from "../plugins/config.ts";
+import { slackConfig } from "./config.ts";
 
 async function main() {
   const configFile = setting("SLACK_CONFIG");

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { archive, digest, github, savePreview } from '../scripts/release/controller.mjs';
+import { archive, minimalArchive, digest, github, savePreview } from '../scripts/release/controller.mjs';
 import { download, publish } from '../scripts/release/publish.mjs';
 
 const approval = { repo: 'example/caffeine', runId: '31', sha: 'a'.repeat(40), version: 'v0.1.0' };
@@ -13,8 +13,9 @@ function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'caffeine-release-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, archive), 'test archive');
+  writeFileSync(join(dir, minimalArchive), 'test minimal archive');
   savePreview(dir, { ...approval, current: null, bump: 'patch' }, '# Notes\n');
-  execFileSync('zip', ['-q', 'artifact.zip', archive, 'release-manifest.json', 'SHA256SUMS', 'notes.md'], { cwd: dir });
+  execFileSync('zip', ['-q', 'artifact.zip', archive, minimalArchive, 'release-manifest.json', 'SHA256SUMS', 'notes.md'], { cwd: dir });
   const zip = readFileSync(join(dir, 'artifact.zip'));
   const repository = { full_name: approval.repo };
   const state = {
@@ -51,7 +52,7 @@ function fixture(t) {
       }
       case 'releases/9':
         assert.equal(data.draft, false);
-        assert.equal(state.assets.size, 3);
+        assert.equal(state.assets.size, 4);
         state.releases[0].draft = false;
         state.tags.push({ name: approval.version, commit: { sha: approval.sha } });
         return;
@@ -83,7 +84,7 @@ test('only accepts the matching successful main preview with an unexpired verifi
 test('approval, baseline, tag and file mismatches prevent all writes', async t => {
   const { api, state } = fixture(t);
   const files = await download(api, approval);
-  for (const key of [archive, 'SHA256SUMS', 'notes.md']) {
+  for (const key of [archive, minimalArchive, 'SHA256SUMS', 'notes.md']) {
     await assert.rejects(publish(api, approval, { ...files, [key]: Buffer.from('changed') }), /approval/);
   }
   await assert.rejects(publish(api, { ...approval, version: 'v0.2.0' }, files), /approval/);
@@ -97,7 +98,9 @@ test('approval, baseline, tag and file mismatches prevent all writes', async t =
 test('resume a partial draft, publish tested bytes once and verify a retry without writes', async t => {
   const { api, state } = fixture(t);
   const files = await download(api, approval);
-  state.failAt = 'SHA256SUMS';
+  assert.equal(files.SHA256SUMS.toString(),
+    `${digest(files[archive])}  ${archive}\n${digest(files[minimalArchive])}  ${minimalArchive}\n`);
+  state.failAt = minimalArchive;
   await assert.rejects(publish(api, approval, files), /Interrupted/);
   assert.equal(state.releases[0].draft, true);
   assert.equal(state.assets.size, 1);
@@ -106,12 +109,13 @@ test('resume a partial draft, publish tested bytes once and verify a retry witho
   assert.equal(state.releases[0].draft, false);
   assert.equal(state.tags.length, 1);
   assert.deepEqual(state.assets.get(1), files[archive]);
+  assert.deepEqual(state.assets.get(2), files[minimalArchive]);
   const count = state.writes.length;
   await publish(api, approval, files);
   assert.equal(state.writes.length, count);
   assert.deepEqual(state.writes.map(([method]) => method), [
-    'POST', 'POST', 'POST', // Create draft, upload archive, attempt checksum.
-    'POST', 'POST', 'PATCH', // Retry checksum, upload manifest, publish once.
+    'POST', 'POST', 'POST', // Create draft, upload full, attempt minimal.
+    'POST', 'POST', 'POST', 'PATCH', // Retry minimal, upload checksums and manifest, publish once.
   ]);
 });
 

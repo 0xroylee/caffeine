@@ -16,7 +16,7 @@ flowchart TB
     L2["2. Harness<br>Claude Code, Codex, Pi, OpenCode"]
     L1["1. Model<br>Claude, GPT through Codex or Pi, DeepSeek and GLM through OpenCode"]
     L5 -->|"request"| L4
-    Plugin["Optional Lark plugin"] -.->|"confirmed request via Paseo"| L4
+    Plugin["Optional messaging plugin"] -.->|"confirmed request via Paseo"| L4
     L4 -->|"runtime commands"| L3
     L3 -->|"starts agent sessions"| L2
     L2 -->|"model calls"| L1
@@ -45,6 +45,10 @@ Caffeine also keeps worker context small. Ordinary planner, builder, fixer and r
 When a harness improves, Caffeine gets the improvement without a code change. Change a role's model or provider in the route file and the next run uses it.
 
 ## Shared execution
+
+The [Plugin Contract v1](plugin-contract.md) describes how first-party integrations expose runtime, messaging, tracker, reporting and publication capabilities. Core decides whether a run can advance and whether publication is authorized. A capability declaration grants no permission. The [build profile](../CONTRIBUTING.md#build-from-source) determines which commands ship. The [build script](../automation/caffeine/scripts/build.ts) shares minified modules across Node commands and lists them in `.node-runtime`. The intake scripts share a separate set inside the skill so a [copied or linked skill](../automation/caffeine/test/runtime-resources.test.ts) can run independently.
+
+Each first-party integration owns one typed binding. Core source stays independent of reporting and messaging source and their optional packages. Scoped job and board commands load saved Lark views through one fixed loader. Board schema and display types live in reporting. Required CI checks the source boundary, including type-only references. [Import boundary test](../automation/caffeine/test/import-boundaries.test.ts)
 
 A [Blueprint](executable-blueprints.md) selects a preset when a trigger matches. Manual delivery and chat requests keep the same approval rules. The [Pi harness adapter](../automation/caffeine/src/workers/pi-harness.ts) verifies native sessions and receipts independently of Herdr or Orca. The host adapters manage workers through the existing runtime contract. Paseo retains its own managed transcript verification.
 
@@ -98,7 +102,8 @@ When blockers exhaust the unit budget or an explicit review cap, the coordinator
 akari warns that a resumed step repeats any side effect that ran before the pause, so opening a PR and then pausing for approval gives you two PRs. Caffeine's helpers exist for these steps.
 
 - [dispatch-once](../automation/caffeine/src/intake-task/dispatch-once.ts) allows one coordinator per repo, issue, scope revision and route. If the launch reply is lost, it finds the agent it already started by its title. If the send reply is lost, it looks for the exact brief in that agent's timeline. It never sends the brief twice.
-- [open-reviewed-pr](../automation/caffeine/src/intake-task/open-reviewed-pr.ts) commits the reviewed bytes, pushes and opens the PR. On resume it checks for the existing PR and its head SHA first.
+- Local delivery, Paseo and the messaging worker use [checkpoint review](../automation/caffeine/src/intake-task/checkpoint-review.ts) to evaluate reports and check receipts without loading the GitHub publisher. A passing local review cannot authorize a PR.
+- After the coordinator pushes the reviewed commit, [open-reviewed-pr](../automation/caffeine/src/intake-task/open-reviewed-pr.ts) checks the delivery target and evidence, verifies the remote commit and tree, and opens or recovers the matching PR. On retry it checks for an existing PR before attempting a create.
 - The [launch gate](../automation/caffeine/skills/deliver-task/references/launch-gate.md) checks that a new worker replied READY and that the provider's own records show the pinned model and effort. A mismatch stops the assignment.
 
 Each of these started as a sentence in a skill and moved into code when the sentence wasn't enough. akari recommends the same move, from rules the agent has to remember to checks the environment enforces.
@@ -107,7 +112,9 @@ Each of these started as a sentence in a skill and moved into code when the sent
 
 Start in Claude Code or Codex with `/intake-task` or `$intake-task`. Describe the change or supply a GitHub issue URL. The result can stay in the checkout or go to an authorized PR.
 
-The [optional Lark plugin](../automation/caffeine/lark/README.md) owns group messages, thread state, issue filing from chat and reports. Its listener dispatches confirmed delivery to Paseo. The board and job commands load the plugin’s [read-only views](../automation/caffeine/src/lark/views.ts) only for group records. A local run needs no listener, chat credentials or Lark SDK. See the [core build](../CONTRIBUTING.md#build-from-source).
+The [messaging plugin](plugins.md) connects Slack and Lark to the same [ticket adapters](../automation/caffeine/src/plugins/config.ts), [delivery queue](../automation/caffeine/src/plugins/delivery-queue.ts) and [Paseo worker](../automation/caffeine/src/plugins/paseo-delivery.ts). The listeners handle their own SDKs and conversations. Lark owns cards, attachments and group records. The board and job commands load [read-only group views](../automation/caffeine/src/lark/views.ts) on demand.
+
+The reporting plugin renders the [terminal board](../automation/caffeine/src/reporting/board-main.ts) and [imports and compares trial samples](../automation/caffeine/src/reporting/performance-main.ts). Core saves checkpoints and collects delivery samples independently. The [minimal build](../CONTRIBUTING.md#build-from-source) omits both plugins. All runtimes, review gates, Benchmark and Upgrade remain available. Use `caffeine checkpoint show --run DIR` for saved progress on any build.
 
 ## Beside the layers
 
@@ -131,7 +138,7 @@ Consider a request in Claude Code to add a “Cancel order” button that refund
 | Plan and build | Whether to plan with a separate planner, and the units with their acceptance checks | Codex workers in Paseo worktrees |
 | Checks | Which of your repo's checks prove the result | The worker's harness, inside the worktree |
 | Freeze and review | The candidate hash, a reviewer who didn't write it, and the verdict rules | A Pi agent on Paseo |
-| Publish | Commit the reviewed bytes, push, open the PR and verify it | GitHub, through `open-reviewed-pr` |
+| Publish | Verify the pushed commit and reviewed tree, then open or recover the PR | GitHub, through `open-reviewed-pr` |
 
 A corrected candidate needs a new freeze. Concurrent reviewers share a round. An interrupted reviewer can resume on the same freeze without spending another round.
 

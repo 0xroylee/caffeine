@@ -1,22 +1,81 @@
 #!/bin/sh
 # Exercise the packaged installer with no checkout, user config or source rebuild.
 set -eu
+profile=full
+compressed_limit=768
+expanded_limit=2560
+if [ "${1:-}" = --minimal ]; then
+    profile=minimal
+    compressed_limit=576
+    expanded_limit=1920
+    shift
+fi
+# Measure the distributed bytes and the entire expanded tar stream, including headers.
+compressed=$(wc -c < "$1" | tr -d ' ')
+if [ "$compressed" -gt $((compressed_limit * 1024)) ]; then
+    echo "Compressed release archive is $compressed bytes, over $compressed_limit KiB." >&2
+    exit 1
+fi
+expanded=$(gzip -dc "$1" | wc -c | tr -d ' ')
+if [ "$expanded" -gt $((expanded_limit * 1024)) ]; then
+    echo "Expanded release archive is $expanded bytes, over $expanded_limit KiB." >&2
+    exit 1
+fi
+summary="Release archive ($profile) uses $compressed bytes compressed and $expanded bytes expanded."
+echo "$summary"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    echo "$summary" >> "$GITHUB_STEP_SUMMARY"
+fi
+
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 tar -xzf "$1" -C "$scratch"
 cd "$scratch/caffeine"
+pkg=automation/caffeine
+test "$(sed -n '2p' "$pkg/.node-runtime")" = "profile=$profile"
+for excluded in "$pkg/src" "$pkg/scripts" "$pkg/test/lark" tests brand/png brand/sources; do
+    if [ -e "$excluded" ]; then
+        echo "Unexpected development files in release archive at $excluded" >&2
+        exit 1
+    fi
+done
+test -f "$pkg/test/fixtures/dispatch-paseo.ts"
+test -f "$pkg/workers/herdr-submit.ts"
+test -f docs/delivery-handbook.md
+test -f examples/benchmarks/build-runner/runner.mjs
+test -f settings/claude.json
 export HOME="$scratch/home" CODEX_HOME="$scratch/codex" CLAUDE_CONFIG_DIR="$scratch/claude"
 mkdir -p "$scratch/bin"
 ln -s "$(command -v node)" "$scratch/bin/node"
 env PATH="$scratch/bin:/usr/bin:/bin" ./install all
+for host in "$CODEX_HOME" "$CLAUDE_CONFIG_DIR"; do
+    test -f "$host/skills/deliver-task/SKILL.md"
+    test -f "$host/skills/run-paseo-workflow/scripts/review-context.mjs"
+    node "$host/skills/intake-task/scripts/skill-scope.mjs" --catalog > /dev/null
+done
+test -f "$CODEX_HOME/agents/feature-map-sync.toml"
+test -f "$CLAUDE_CONFIG_DIR/agents/feature-map-sync.md"
 caffeine="$HOME/.local/bin/caffeine"
 if [ "$#" -eq 3 ]; then
     test "$("$caffeine" --version)" = "$(printf 'Caffeine %s (%.7s)' "$2" "$3")"
 fi
 "$caffeine" --help
 "$caffeine" job --help
-"$caffeine" board --snapshot
 "$caffeine" blueprint list --json | grep -q "ticket.ready"
+if [ "$profile" = minimal ]; then
+    test ! -e "$pkg/lark"
+    test ! -e "$pkg/workflow/board.mjs"
+    test ! -e "$pkg/performance/cli.mjs"
+    "$caffeine" checkpoint --help
+    "$caffeine" job list --json
+    if "$caffeine" board --run "$scratch/no-run" 2> "$scratch/board.log"; then exit 1; fi
+    grep -q "caffeine checkpoint show" "$scratch/board.log"
+    test ! -e "$scratch/no-run"
+    if "$caffeine" plugin slack listen 2> "$scratch/slack.log"; then exit 1; fi
+    grep -q "full runtime" "$scratch/slack.log"
+    exit 0
+fi
+"$caffeine" board --snapshot
 npm ci --prefix automation/caffeine/lark
 status=0
 node automation/caffeine/lark/cli.mjs --help 2> "$scratch/lark-usage.log" || status=$?

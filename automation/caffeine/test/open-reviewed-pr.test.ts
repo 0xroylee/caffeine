@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test, {after} from 'node:test';
-import {checkAcceptance, openReviewedPr} from '../src/intake-task/open-reviewed-pr.ts';
+import {Effect} from 'effect';
+import {checkAcceptance, HeadMismatch, InsufficientEvidence, openReviewedPr, openReviewedPrEffect} from '../src/intake-task/open-reviewed-pr.ts';
 
 const testStateRoot = mkdtempSync(join(tmpdir(), 'caffeine-pr-tests-'));
 after(() => rmSync(testStateRoot, {recursive: true, force: true}));
@@ -60,6 +61,12 @@ test('publishes the passed tree once and resumes at the same URL after a lost re
   assert.deepEqual(creates, [{base: task.base, head: task.head, title: task.title, body: task.body}]);
 });
 
+test('rejects a local-only target before contacting GitHub even with a passing review', () => {
+  const local = {...required, runtime: 'paseo', workflow_policy: {delivery: {target: 'local'}}};
+  assert.throws(() => openReviewedPr({...task, required: local},
+    () => assert.fail('unexpected GitHub request')), /delivery target conflicts/);
+});
+
 test('publishes only after both required reviewers attest to the integrated tree', () => {
   const {api, creates, stateDir} = fixture();
   const assignments = ['correctness', 'compat'].map(id => ({
@@ -68,10 +75,10 @@ test('publishes only after both required reviewers attest to the integrated tree
   const reviewPlan = {checkpoint: 'last', round: 2, implementerRunId: 'builder',
     tree, baseline_commit: baseline, assignments};
   const reports: Record<string, string> = {};
-  const publish = () => openReviewedPr({...task, reviewPlan, required: {...required, review_scopes: []},
-    review: JSON.stringify(reports)}, api, {stateDir, reviewStateDir: join(stateDir, "reviews")});
+  const publish = (github = api) => openReviewedPr({...task, reviewPlan, required: {...required, review_scopes: []},
+    review: JSON.stringify(reports)}, github, {stateDir, reviewStateDir: join(stateDir, "reviews")});
   for (const a of assignments) {
-    assert.throws(publish, /missing or stale/i);
+    assert.throws(() => publish(() => assert.fail("unexpected GitHub request")), /missing or stale/i);
     assert.equal(creates.length, 0);
     reports[a.attempt] = [
       'Review-assignment: last 2 ' + a.reviewerRunId + ' required',
@@ -267,4 +274,44 @@ test('adapter evidence validation blocks publication before any GitHub call', ()
     (endpoint, payload) => { calls++; return api(endpoint, payload); }, {stateDir}), /workflow incomplete/);
   assert.equal(calls, 0);
   assert.equal(creates.length, 0);
+});
+
+test('both publication APIs preserve the invocation snapshot through evidence validation', async () => {
+  for (const deferred of [false, true]) {
+    const {api, creates, stateDir} = fixture();
+    const options = {stateDir, reviewStateDir: join(stateDir, 'reviews')};
+    const input = {...task, validateEvidence() {
+      input.title = 'Changed after checks';
+      input.body = 'Changed after checks.';
+      input.review = 'Changed after checks.';
+    }};
+    if (deferred) {
+      const publication = openReviewedPrEffect(input, api, options);
+      input.title = 'Changed before execution';
+      input.body = 'Changed before execution.';
+      input.review = 'Changed before execution.';
+      assert.equal(await Effect.runPromise(publication), url);
+    } else {
+      assert.equal(openReviewedPr(input, api, options), url);
+    }
+    assert.equal(input.body, 'Changed after checks.');
+    assert.deepEqual(creates, [{base: task.base, head: task.head, title: task.title, body: task.body}]);
+    assert.equal(readFileSync(join(options.reviewStateDir, 'demo/product/pr-17/review.md'), 'utf8'), task.review);
+  }
+});
+
+test('the publication binding preserves tagged failures and reconciles a lost fork response', async () => {
+  const input = {...task, headRepo: 'dev/product-fork'};
+  const {api, creates, stateDir} = fixture({input, loseReceipt: true});
+  const options = {stateDir, reviewStateDir: join(stateDir, 'reviews')};
+  const run = (candidate = input, github = api) => Effect.runPromise(openReviewedPrEffect(candidate, github, options));
+
+  await assert.rejects(run({...input, receipts: []}, () => assert.fail('unexpected API call')), InsufficientEvidence);
+  await assert.rejects(run(input, fixture({input, remoteTree: 'd'.repeat(40)}).api), HeadMismatch);
+  assert.deepEqual(creates, []);
+  assert.equal(await run(), url);
+  assert.equal(await run(), url);
+  assert.deepEqual(creates, [{
+    base: task.base, head: 'dev:delivery/17', title: task.title, body: task.body, head_repo: 'product-fork',
+  }]);
 });

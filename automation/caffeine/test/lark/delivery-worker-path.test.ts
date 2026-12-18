@@ -20,7 +20,7 @@ test("Node and Bun advance through their respective delivery worker entries", ()
       "else echo https://github.com/evil/repo.git; fi\n",
     { mode: 0o755 },
   );
-  const module = new URL("../../src/lark/paseo-delivery.ts", import.meta.url).href;
+  const module = new URL("../../src/plugins/paseo-delivery.ts", import.meta.url).href;
   const program = `
     import { createPaseoDelivery } from ${JSON.stringify(module)};
     const delivery = createPaseoDelivery({ repo: "owner/repo", stateDir: process.env.STATE });

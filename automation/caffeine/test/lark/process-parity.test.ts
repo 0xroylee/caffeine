@@ -60,7 +60,7 @@ async function runFixture(site: Site, kind: keyof typeof cases, runtime: string)
   }
   fake(site === "tracker" ? "gh" : site, cases[kind]);
   const modulePath = site === "tracker" ? "github.ts" : "paseo-delivery.ts";
-  const moduleUrl = pathToFileURL(join(import.meta.dir, "../../src/lark", modulePath)).href;
+  const moduleUrl = pathToFileURL(join(import.meta.dir, "../../src/plugins", modulePath)).href;
   const invoke = site !== "tracker"
     ? `await m.createPaseoDelivery({repo:'owner/repo',stateDir:process.argv[1]}).advance({
         root:'r',issueUrl:'https://github.com/owner/repo/issues/9',request:'r',accepted:'a'})`

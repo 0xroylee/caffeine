@@ -1,3 +1,4 @@
+import type { Plugin, PluginManifest } from "../shared/plugin-contract.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -152,3 +153,15 @@ export const paseoRuntime: RuntimeAdapter = {
     };
   },
 };
+
+export const paseoManifest = {
+  id: "paseo",
+  version: "1.0.0",
+  apiVersion: 1,
+  capabilities: ["runtime"],
+} as const satisfies PluginManifest;
+
+export const paseoPlugin = {
+  manifest: paseoManifest,
+  implementations: { runtime: paseoRuntime },
+} satisfies Plugin<typeof paseoManifest>;

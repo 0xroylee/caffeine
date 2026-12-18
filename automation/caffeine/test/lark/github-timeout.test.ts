@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { githubTracker } from "../../src/lark/github.ts";
+import { githubTracker } from "../../src/plugins/github.ts";
 
 test("tracker timeout uses SIGTERM and preserves the child's exit code", async () => {
   const dir = mkdtempSync(join(tmpdir(), "caffeine-gh-term-"));

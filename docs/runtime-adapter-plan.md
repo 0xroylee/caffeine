@@ -8,7 +8,16 @@ An operator on one host can start a job on Herdr or Paseo. They can see which sy
 
 Success means four things. Each confirmed write reaches the single worker identified by the job record. A lost response never leads to a second launch or a second prompt. Saved history stays readable when either backend is down. Existing Lark delivery jobs behave as they do today.
 
-Production Lark jobs remain under the existing Paseo delivery route. The local CLI can read those jobs and directs operators to their Lark thread for actions. [Delivery wiring](../automation/caffeine/src/lark/bridge.ts) · [Queue seam](../automation/caffeine/src/lark/delivery-queue.ts)
+Production Lark jobs remain under the existing Paseo delivery route. The local CLI can read those jobs and directs operators to their Lark thread for actions. [Delivery wiring](../automation/caffeine/src/lark/bridge.ts) · [Queue seam](../automation/caffeine/src/plugins/delivery-queue.ts)
+
+## Local Pi adapters
+
+The [job selector](../automation/caffeine/src/workers/jobs.ts) uses the pinned runtime ID to find the adapter. Herdr and Orca extend the job interface with [local delivery settings](../automation/caffeine/src/workers/runtime.ts). The controller enforces the project's reviewer requirements, trusted check locations and evidence rules.
+
+- [Herdr](../automation/caffeine/src/workers/herdr-runtime.ts) requires explicit panes and checks, verifies the original pane on resume and checks the pinned Herdr environment before reading Pi evidence. Independent reviewers may run concurrently when project policy allows.
+- [Orca](../automation/caffeine/src/workers/orca-runtime.ts) can allocate fresh slots and supply a host checks file. Each launch checks the dedicated terminal inventory, so required reviews run one at a time. Pending advisory work stays skipped on resume. Only a confirmed pre-dispatch failure releases the request for retry.
+
+The [job store](../automation/caffeine/src/workers/store.ts) checks replayed requests before reserving a new pane or slot. Its persisted keys keep their existing format. Reading saved jobs does not load the live adapters.
 
 ## V1 support targets
 

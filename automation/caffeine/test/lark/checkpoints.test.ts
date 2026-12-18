@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "bun:test";
 import stringWidth from "string-width";
 import { latestProgress, saveProgress } from "../../src/checkpoints.ts";
-import { boardFrame } from "../../src/board/board-layout.ts";
+import { boardFrame } from "../../src/reporting/board-layout.ts";
 import { emptyBoard, issuePath, loadProgress } from "../../src/lark/board-view.ts";
 
 const caffeine = join(import.meta.dirname, "../../../../scripts/caffeine");

@@ -11,6 +11,10 @@ while [ -L "$entry" ]; do
     esac
 done
 repo=$(CDPATH='' cd "$(dirname "$entry")/.." && pwd -P)
+pkg=$repo/automation/caffeine
+has_bundle() {
+    [ -f "$pkg/$1" ] && grep -qxF "$1" "$pkg/.node-runtime"
+}
 
 case ${1:-} in
     --version)
@@ -27,14 +31,25 @@ case ${1:-} in
         ;;
     update) shift; exec "$repo/install" --update "$@" ;;
     route) shift; exec node "$repo/automation/caffeine/skills/intake-task/scripts/routes.mjs" "$@" ;;
-    board|checkpoint)
+    board|checkpoint|performance)
         command_name=$1
+        bundle=workflow/$command_name.mjs
+        if [ "$command_name" = performance ]; then bundle=performance/cli.mjs; fi
+        if [ "$command_name" != checkpoint ] && ! has_bundle "$bundle"; then
+            echo "Reporting is unavailable. For progress, run caffeine checkpoint show --run DIR." >&2
+            if [ -f "$pkg/scripts/build-runtime.sh" ]; then
+                echo "Restore reporting with sh \"$pkg/scripts/build-runtime.sh\" core-only or install the full release." >&2
+            else
+                echo "Restore reporting by installing the full caffeine-node.tar.gz release." >&2
+            fi
+            exit 1
+        fi
         shift
         if ! command -v node >/dev/null 2>&1; then
             echo "caffeine $command_name requires Node.js 24 or later." >&2
             exit 1
         fi
-        exec node "$repo/automation/caffeine/workflow/$command_name.mjs" "$@"
+        exec node "$pkg/$bundle" "$@"
         ;;
     blueprint|workflow)
         command_name=$1
@@ -62,10 +77,6 @@ case ${1:-} in
         fi
         exec node "$repo/automation/caffeine/workers/$command_name.mjs" "$@"
         ;;
-    performance)
-        shift
-        exec node "$repo/automation/caffeine/performance/cli.mjs" "$@"
-        ;;
     score)
         shift
         if ! command -v node >/dev/null 2>&1; then
@@ -82,12 +93,12 @@ case ${1:-} in
             *) echo "Usage: caffeine plugin slack|lark listen" >&2; exit 2 ;;
         esac
         shift
-        entry="$repo/automation/caffeine/lark/$listener.mjs"
-        if [ ! -f "$entry" ]; then
+        bundle=lark/$listener.mjs
+        if ! has_bundle "$bundle"; then
             echo "Install the full runtime for messaging plugins." >&2
             exit 1
         fi
-        exec node "$entry" "$@"
+        exec node "$pkg/$bundle" "$@"
         ;;
     benchmark|bench|upgrade)
         if [ "$1" = benchmark ]; then

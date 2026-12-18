@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { latestProgress, saveProgress } from "../checkpoints.ts";
-import { checkEvidence } from "../intake-task/open-reviewed-pr.ts";
 import {
+  checkEvidence,
   validPlan,
   readReports,
   reportVerdict,
@@ -21,6 +21,7 @@ import {
   type Checks,
 } from "./delivery-git.ts";
 import { turn, type WorkerPlan, type Actor } from "./delivery-worker.ts";
+import { piRuntimes } from "./jobs.ts";
 import { operationSubmitted, operationPrompt } from "./store.ts";
 import { fullReview, reviewFocus } from "../workflow/review-focus.ts";
 import { jobStatePath, maxPromptBytes, Refused } from "./runtime.ts";
@@ -172,8 +173,21 @@ function save(s: Delivery, name: string, data: unknown) {
   writeFileSync(join(folder(s), name), JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
 }
 
-const orcaAdvisorySkip = "Orca reserves the dedicated profile for required reviewers.";
-export function scopes(settings: Settings, reviewerCount = 1, backend?: "herdr" | "orca") {
+function eligibleReviewers(s: Delivery) {
+  const reviewers = s.reviewers ?? (s.reviewer ? [s.reviewer] : []);
+  const optional = s.advisoryReviewer;
+  if (piRuntimes[s.profile.backend].delivery.review.mode === "exclusive" && optional) {
+    return reviewers.filter((a) => a.job !== optional.job && a.session !== optional.session);
+  }
+  // Preflight appends to the list before persisting it.
+  return [...reviewers];
+}
+
+export function scopes(
+  settings: Settings,
+  reviewerCount = 1,
+  backend?: Delivery["profile"]["backend"],
+) {
   const required = new Map([
     ["correctness", "Verify behavior, regressions and every acceptance requirement."],
   ]);
@@ -188,18 +202,15 @@ export function scopes(settings: Settings, reviewerCount = 1, backend?: "herdr" 
     if (scope.mode === "advisory") advisory.set(scope.id, scope.focus ?? scope.id);
     else required.set(scope.id, scope.focus ?? scope.id);
   }
-  if (
-    backend === "orca" ||
-    reviewerCount === 1 ||
-    settings.workflow_policy?.review?.parallel === false
-  ) {
-    for (const id of advisory.keys())
-      skipped[id] =
-        backend === "orca"
-          ? orcaAdvisorySkip
-          : settings.workflow_policy?.review?.parallel === false
-            ? "Sequential required reviews take priority over optional work."
-            : "No separate advisory reviewer is available.";
+  const review = backend && piRuntimes[backend].delivery.review;
+  const sequential = settings.workflow_policy?.review?.parallel === false;
+  if (review?.mode === "exclusive" || reviewerCount === 1 || sequential) {
+    const reason = review?.mode === "exclusive"
+      ? review.reason
+      : sequential
+        ? "Sequential required reviews take priority over optional work."
+        : "No separate advisory reviewer is available.";
+    for (const id of advisory.keys()) skipped[id] = reason;
     advisory.clear();
   }
   return {
@@ -263,11 +274,9 @@ export function recordProgress(s: Delivery) {
     revision: (previous?.revision ?? 0) + 1,
     coordinatorId: s.id,
     title:
-      previous && !["Local Herdr delivery", "Local Orca delivery"].includes(previous.title)
+      previous && !Object.values(piRuntimes).some((host) => host.delivery.title === previous.title)
         ? previous.title
-        : s.profile.backend === "orca"
-          ? "Local Orca delivery"
-          : "Local Herdr delivery",
+        : piRuntimes[s.profile.backend].delivery.title,
     action: s.result?.reason ?? null,
     units: [{ id: "local", checkpoints }],
   });
@@ -563,27 +572,23 @@ export async function advance(
 ) {
   verifyBaseline(s);
   mkdirSync(folder(s), { recursive: true, mode: 0o700 });
+  const review = piRuntimes[s.profile.backend].delivery.review;
   if (s.phase === "preflight") {
     const panes = s.reviewerPanes ?? [s.panes.reviewer];
-    const reviewers = (s.reviewers ?? (s.reviewer ? [s.reviewer] : [])).filter(
-      (actor) =>
-        s.profile.backend !== "orca" ||
-        !s.advisoryReviewer ||
-        (actor.job !== s.advisoryReviewer.job && actor.session !== s.advisoryReviewer.session),
-    );
-    const reserved = scopes(s.settings, panes.length).advisory.length ? 1 : 0;
-    const selected = scopes(s.settings, panes.length, s.profile.backend);
+    const reviewers = eligibleReviewers(s);
+    // A provisioned advisory slot stays reserved even if this host must skip it.
+    const selected = scopes(s.settings, panes.length);
+    const reserved = selected.advisory.length ? 1 : 0;
     const requiredCount = Math.min(panes.length - reserved, selected.scopes.length);
     const index = reviewers.length;
     const role = index < requiredCount ? "reviewer" : "implementer";
     const key = s.id + ":" + role + (role === "reviewer" && panes.length > 1 ? ":" + index : "");
     const plan = role === "reviewer" ? { ...s, panes: { ...s.panes, reviewer: panes[index]! } } : s;
     let optional: Awaited<ReturnType<typeof turn>>;
-    const startOptional = () => {
-      if (!selected.advisory.length || s.advisoryReviewer) return Promise.resolve();
+    if (review.mode === "concurrent" && reserved && !s.advisoryReviewer) {
       const optionalKey = s.id + ":reviewer:" + requiredCount;
       const optionalPlan = { ...s, panes: { ...s.panes, reviewer: panes[requiredCount]! } };
-      return worker(
+      void worker(
         optionalPlan,
         "reviewer",
         undefined,
@@ -594,10 +599,7 @@ export async function advance(
           if (value?.reply.trim() === "READY " + optionalKey) optional = value;
         })
         .catch(() => {});
-    };
-    // Orca inventories the entire checkout at launch. Do not let an advisory
-    // launch change that inventory while the required worker is starting.
-    if (s.profile.backend !== "orca") void startOptional();
+    }
     const ready = await worker(
       plan,
       role,
@@ -630,7 +632,7 @@ export async function advance(
       return;
     }
     s.implementer = ready.actor;
-    if (s.profile.backend !== "orca" && s.advisoryReviewer) reviewers.push(s.advisoryReviewer);
+    if (review.mode === "concurrent" && s.advisoryReviewer) reviewers.push(s.advisoryReviewer);
     s.reviewers = reviewers;
     s.phase = "build";
     return;
@@ -751,12 +753,7 @@ export async function advance(
       s.workflow = step(s.workflow, "pass", tree);
       return;
     }
-    const reviewers = (s.reviewers ?? [s.reviewer!]).filter(
-      (actor) =>
-        s.profile.backend !== "orca" ||
-        !s.advisoryReviewer ||
-        (actor.job !== s.advisoryReviewer.job && actor.session !== s.advisoryReviewer.session),
-    );
+    const reviewers = eligibleReviewers(s);
     const selected = scopes(
       s.settings,
       s.advisoryReviewer ? reviewers.length : 1,
@@ -806,7 +803,7 @@ export async function advance(
     const reviewers = s.reviewers ?? [s.reviewer!];
     const panes = s.reviewerPanes ?? [s.panes.reviewer];
     const reports = s.reports ?? {};
-    if (s.profile.backend === "orca") {
+    if (review.mode === "exclusive") {
       const skipped = plan.assignments.filter(
         (a) => a.mode === "advisory" && !Object.hasOwn(reports, a.attempt),
       );
@@ -817,7 +814,7 @@ export async function advance(
           skipped: {
             ...plan.skipped,
             ...Object.fromEntries(
-              skipped.flatMap((a) => a.scopes.map((scope) => [scope.id, orcaAdvisorySkip])),
+              skipped.flatMap((a) => a.scopes.map((scope) => [scope.id, review.reason])),
             ),
           },
         };
@@ -868,7 +865,7 @@ export async function advance(
     const required = pending.filter((a) => a.mode === "required");
     const selectedRequired = serial ? required.slice(0, 1) : required;
     let results: Awaited<ReturnType<typeof dispatch>>[];
-    if (s.profile.backend === "orca") {
+    if (review.mode === "exclusive") {
       results = [];
       for (const a of selectedRequired) results.push(await dispatch(a));
     } else {

@@ -3,7 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { createIssueFlow, githubTracker } from "../../src/lark/github.ts";
+import { githubTracker } from "../../src/plugins/github.ts";
+import { createIssueFlow } from "../../src/lark/github.ts";
 
 test("GitHub tracker uses a private temporary body and cleans it up", async () => {
   const dir = mkdtempSync(join(tmpdir(), "caffeine-github-"));

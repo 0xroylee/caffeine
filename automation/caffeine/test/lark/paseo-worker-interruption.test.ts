@@ -15,7 +15,7 @@ test("interrupting the parent scope terminates the delivery worker", async () =>
   writeFileSync(join(bin, "gh"),
     `#!/bin/sh\necho $PPID > "${workerFile}"\necho $$ > "${commandFile}"\nexec /bin/sleep 30\n`,
     { mode: 0o700 });
-  const source = fileURLToPath(new URL("../../src/lark/delivery-worker-main.ts", import.meta.url));
+  const source = fileURLToPath(new URL("../../src/plugins/delivery-worker-main.ts", import.meta.url));
   const input = JSON.stringify({
     repo: "owner/repo",
     stateDir: join(dir, "state"),

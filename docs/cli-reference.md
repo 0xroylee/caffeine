@@ -71,7 +71,20 @@ Answer any questions in the same chat. With `intake-only`, confirming the brief 
 - **One assistant.** Append `-s -- codex` or `-s -- claude` after `sh` in the install command. Use the same name for updates, such as `caffeine update codex`.
 - **Custom location.** Replace the final `sh` with `CAFFEINE_HOME=/path/to/folder sh`.
 - **From a clone.** Run `git clone https://github.com/0xroylee/caffeine.git && cd caffeine && ./install`. Keep the checkout in place.
-- **Stable archive.** Download `caffeine-node.tar.gz` and `SHA256SUMS` from [Releases](https://github.com/0xroylee/caffeine/releases). Verify the archive with `shasum -a 256 -c SHA256SUMS`. Extract it into a permanent folder and run `./install` there with Node.js 24 or later. To upgrade or roll back, move the old installation aside, extract the verified version into the same path and rerun `./install`.
+- **Minimal release.** For a fresh install with Node.js 24+, curl and tar, use the command below once the [latest release](https://github.com/0xroylee/caffeine/releases/latest) includes `caffeine-node-minimal.tar.gz`. It checks the download against the release checksum before extracting it. No source build is required. Append `codex` or `claude` to select one host. The minimal CLI keeps delivery, all three runtimes, jobs, checkpoints, Blueprint, Benchmark and Upgrade. Use `caffeine checkpoint show --run DIR` for progress. Choose the full release for the board, performance reports or chat plugins.
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/0xroylee/caffeine/main/install.sh | sh -s -- --minimal
+  ```
+
+- **Manual archive install.** Download `caffeine-node.tar.gz` (full) or `caffeine-node-minimal.tar.gz` and the matching `SHA256SUMS` from [Releases](https://github.com/0xroylee/caffeine/releases). Verify the selected archive, replacing the filename below for minimal. Extract it into a permanent folder and run `./install` there with Node.js 24 or later. Both archives include skills, worker profiles and guides. Links to omitted files open the matching GitHub revision. Use a clone for development.
+
+  ```sh
+  archive=caffeine-node.tar.gz
+  awk -v file="$archive" '$2 == file' SHA256SUMS | shasum -a 256 -c -
+  ```
+
+- **Upgrade or roll back a prebuilt install.** Move the old installation aside, extract the verified version into the same path and rerun `./install`.
 - **Earlier installations.** Run `skill-mono update` once to install `caffeine`.
 
 Run `caffeine --version` to see the installed version and short commit. Git installations show `dev` and track their branch through `caffeine update`. A published archive shows its release version, such as `v0.1.0`, and stays there until you replace it.

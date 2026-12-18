@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { parseArgs, isDeepStrictEqual } from "node:util";
 import { manifest, saveManifest } from "./manifest.ts";
-import { recommend, summarize } from "./report.ts";
-import { readSamples, saveSample, validateSample, type Sample } from "./store.ts";
+import { readReportSamples, recommend, summarize } from "./report.ts";
+import { saveSample, validateSample, type Sample } from "../performance/store.ts";
 
 const usage = `Usage: caffeine performance import FILE [--json]
        caffeine performance report [--suite NAME] [--json]
@@ -26,7 +26,7 @@ try {
     const suite = manifest(data.manifest);
     if (!Array.isArray(data.samples) || !data.samples.length)
       throw new Error("Supply trial samples.");
-    const seen = new Map(readSamples().map((x) => [x.id, x]));
+    const seen = new Map(readReportSamples().map((x) => [x.id, x]));
     const rows: Sample[] = data.samples.map(validateSample);
     const ids = new Set<string>();
     for (const s of rows) {
@@ -59,7 +59,7 @@ try {
         : `Imported ${inserted} samples, ${rows.length - inserted} already saved.`,
     );
   } else if (command === "report" && !file && !rest.length) {
-    const rows = readSamples().filter((x) => !values.suite || x.suite === values.suite);
+    const rows = readReportSamples().filter((x) => !values.suite || x.suite === values.suite);
     const results = {
       samples: rows.length,
       summary: summarize(rows),

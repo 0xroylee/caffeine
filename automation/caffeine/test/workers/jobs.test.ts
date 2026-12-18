@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   openJobs,
   readJobs,
@@ -12,6 +13,48 @@ import {
 import type { Binding, Runtime } from "../../src/workers/runtime.ts";
 
 const paseo: Runtime = { backend: "paseo", enabled: true, host: null, provider: "pi" };
+
+test("Pi reservations keep the saved host identity and refuse collisions after restart", () => {
+  const state = mkdtempSync(join(tmpdir(), "caffeine-reservations-"));
+  const common = { enabled: true, model: "model", provider: "pi", tools: [], startTimeoutMs: 1000 };
+  const herdr = { ...common, backend: "herdr", configRoot: state, session: "local" } as const;
+  const orca = {
+    ...common,
+    backend: "orca",
+    dedicated: true,
+    userDataPath: state,
+    statusExtension: join(state, "status.ts"),
+  } as const;
+  let store = openJobs(state);
+  const start = (runtime: Runtime, key: string, pane?: string) =>
+    store.start({ checkout: state, runtime, key, pane, explicitBackend: undefined, content: "brief" });
+  try {
+    expect(() => start(herdr, "no-pane")).toThrow(/--pane/);
+    expect(() => start(orca, "bad-slot", "w1:p1")).toThrow(/Orca worker slot/);
+    expect(() => start(paseo, "no-slots", "slot")).toThrow(/local Pi workers/);
+    const pane = start(herdr, "pane", "w1:p1");
+    const slot = start(orca, "slot", "build-1");
+    store.close();
+    store = openJobs(state);
+    const db = new DatabaseSync(join(state, "jobs.sqlite"), { readOnly: true });
+    try {
+      const key = db.prepare("SELECT pane_key FROM jobs WHERE id=?");
+      expect(key.get(pane.id)?.pane_key).toBe(JSON.stringify([state, "local", "w1:p1"]));
+      expect(key.get(slot.id)?.pane_key).toBe(JSON.stringify(["orca", state, "build-1"]));
+    } finally {
+      db.close();
+    }
+    expect(start(paseo, "pane").id).toBe(pane.id);
+    expect(start(paseo, "slot").id).toBe(slot.id);
+    expect(() => start(herdr, "another", "w1:p1")).toThrow(/reserved/);
+    expect(() => start(orca, "another", "build-1")).toThrow(/reserved/);
+    expect(store.all()).toHaveLength(2);
+  } finally {
+    for (const job of store.all()) if (job.socket) rmdirSync(dirname(job.socket));
+    store.close();
+    rmSync(state, { recursive: true, force: true });
+  }
+});
 
 test("replayed start and send keys reuse durable claims across controllers and backend defaults", () => {
   const directory = mkdtempSync(join(tmpdir(), "caffeine-claims-"));

@@ -64,7 +64,7 @@ Caffeine installs for that assistant. In an existing project, it reads your inst
 <details>
 <summary>Install from a terminal instead</summary>
 
-The terminal installer sets up both assistants. You'll need a Unix shell, curl, Git, and Node.js 24 or later with npm. [Check prerequisites and install options](docs/cli-reference.md#install-from-a-terminal).
+The terminal installer sets up both assistants. You'll need a Unix shell, curl, Git, and Node.js 24 or later with npm. [Check prerequisites and install options](docs/cli-reference.md#install-from-a-terminal). A [prebuilt minimal release](docs/cli-reference.md#install-options) skips reporting and messaging.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/0xroylee/caffeine/main/install.sh | sh

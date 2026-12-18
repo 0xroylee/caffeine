@@ -1,7 +1,10 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { checkAcceptance, openReviewedPr } from "../src/intake-task/open-reviewed-pr.ts";
-import type { ReviewPlan } from "../src/intake-task/checkpoint-review.ts";
+import {
+  checkAcceptance,
+  checkEvidence,
+  type ReviewPlan,
+} from "../src/intake-task/checkpoint-review.ts";
 
 const tree = "b".repeat(40);
 const baseline_commit = "a".repeat(40);
@@ -55,6 +58,18 @@ const inputs = {
 };
 const verdict = (changes: Partial<Parameters<typeof checkAcceptance>[0]>) =>
   checkAcceptance({ ...inputs, ...changes }).verdict;
+
+test("valid local evidence passes on all runtimes without authorizing a PR", () => {
+  for (const runtime of ["paseo", "herdr", "orca"]) {
+    const local = {
+      ...inputs,
+      required: { ...required, runtime, workflow_policy: { delivery: { target: "local" } } },
+    };
+    assert.equal(checkEvidence(local).verdict, "PASS");
+    assert.equal(checkAcceptance(local).verdict, "INSUFFICIENT_EVIDENCE");
+    assert.equal(checkEvidence({ ...local, receipts: [] }).verdict, "INSUFFICIENT_EVIDENCE");
+  }
+});
 
 test("all mandatory scopes share a round, missing advisory and optional rejections permit delivery", () => {
   assert.equal(verdict({}), "PASS");
@@ -125,23 +140,7 @@ test("required coverage, identities and integrated freeze cannot be downgraded",
     verdict({ required: { ...required, review_scopes: [{ id: "style", mode: "disabled" }] } }),
     "INSUFFICIENT_EVIDENCE",
   );
-  assert.throws(
-    () =>
-      openReviewedPr(
-        {
-          ...inputs,
-          repo: "user/repo",
-          base: "main",
-          sha: tree,
-          head: "task",
-          title: "Change",
-          body: "Body",
-          review: "{}",
-        },
-        () => assert.fail("unexpected publication"),
-      ),
-    /missing or stale/,
-  );
+  assert.match(checkEvidence({ ...inputs, review: "{}" }).reason ?? "", /missing or stale/);
 });
 
 test("recover only the missing attempt and preserve sibling evidence on the same candidate", () => {

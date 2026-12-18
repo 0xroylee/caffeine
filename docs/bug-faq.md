@@ -1,16 +1,34 @@
 # Bug FAQ
 
+## Why did a core-only install gain messaging after the rename?
+
+Build with `--core-only` at `1e8a54f` and run `bean update` against the first Caffeine revision. In a local replay the installer looked for the manifest only under the new package directory, selected the full build and added listeners.
+
+The [installer](../scripts/install-skills.sh) now reads the previous profile from `automation/coffee-bean/.node-runtime` when a Git checkout has no current manifest. It builds fresh Caffeine commands. The [update test](../tests/install-skills.test.mjs) checks the first migration and a later switch to full.
+
+## Why did Git show thousands of untracked files after the Caffeine rename?
+
+In a disposable clone, building Coffee Bean at `1e8a54f` and updating to Caffeine left the old dependencies and generated commands in `automation/coffee-bean`. The rename moved the ignore rules to `automation/caffeine`. Git began listing the old output and could also list private listener settings.
+
+The [compatibility rules](../automation/.gitignore) keep that output and local listener state out of Git without deleting files. Run `node --test --test-name-pattern="upgrading a pre-rename checkout" tests/install-skills.test.mjs` to verify the [upgrade fixture](../tests/install-skills.test.mjs). It also checks that custom source files and the example configuration remain visible.
+
+## Why did the performance CLI bundle grow to 197 KB?
+
+After Plugin Contract v1 adoption, `caffeine performance report` imported the entire reporting plugin. Bun included the checkpoint reader and 49 Effect modules in `performance/cli.mjs` even though the report uses only samples. The [performance command](../automation/caffeine/src/reporting/performance-main.ts) now imports the same typed sample reader as the board. The [saved group views](../automation/caffeine/src/lark/views.ts) use the progress reader without the sample store.
+
+Before code splitting, the fix reduced the bundle from 197,457 to 16,620 bytes with Bun 1.4.4. The entry file now imports shared chunks. From `automation/caffeine`, run `bun run build` and `bun run check:bundles` to check the [24 KiB limit including shared imports](../automation/caffeine/scripts/build.ts). Run `bun test test/core-only.test.ts` to [check the build inputs](../automation/caffeine/test/core-only.test.ts).
+
 ## Why did a local Orca delivery stay in preflight?
 
 Pi 1.10.0 selected `minimal` when a model could not use `off`. The worker refused the assignment, but discovery retried the refusal as a missing connection. The [adapter](../automation/caffeine/src/workers/orca-runtime.ts) now reports the expected and observed levels. Set a [supported thinking level](orca.md#switch-a-local-delivery) in the host profile for a new run. The [worker test](../automation/caffeine/test/workers/orca-runtime.test.ts) checks that a mismatch stops submission and a matching level works.
 
 ## Why did the board say Herdr on an Orca run?
 
-The shared progress writer used a fixed Herdr title. Run `caffeine board --run DIR --snapshot` on an Orca delivery. The [board](../automation/caffeine/src/board/board-view.ts) now uses the saved runtime to correct that old default without changing the record. The [snapshot test](../automation/caffeine/test/workers/delivery.test.ts) covers new progress, older snapshots, custom titles and Herdr labels.
+The shared progress writer used a fixed Herdr title. Run `caffeine board --run DIR --snapshot` on an Orca delivery. The [board](../automation/caffeine/src/reporting/board-view.ts) now uses the saved runtime to correct that old default without changing the record. The [snapshot test](../automation/caffeine/test/workers/delivery.test.ts) covers new progress, older snapshots, custom titles and Herdr labels.
 
 ## Why did Lark block a PR that passed review?
 
-In [issue #156](https://github.com/0xroylee/caffeine/issues/156), Pi put matching begin and end markers around its findings. The saved report contained the same findings and review details without the markers. In [issue #161](https://github.com/0xroylee/caffeine/issues/161), Pi wrapped the entire report instead. The [worker](../automation/caffeine/src/lark/paseo-delivery.ts) accepts one matching pair for the assigned attempt around the findings or the full report. The findings and review details must still match the saved text. The [worker tests](../automation/caffeine/test/lark/paseo-delivery.test.ts) change a marker, finding or verdict to check that the PR stays blocked.
+In [issue #156](https://github.com/0xroylee/caffeine/issues/156), Pi put matching begin and end markers around its findings. The saved report contained the same findings and review details without the markers. In [issue #161](https://github.com/0xroylee/caffeine/issues/161), Pi wrapped the entire report instead. The [worker](../automation/caffeine/src/plugins/paseo-delivery.ts) accepts one matching pair for the assigned attempt around the findings or the full report. The findings and review details must still match the saved text. The [worker tests](../automation/caffeine/test/lark/paseo-delivery.test.ts) change a marker, finding or verdict to check that the PR stays blocked.
 
 The same pilot used a worker title like `builder: Lark example`. The role check missed the colon after `builder`. This title form now requires a matching verification record for that worker and role. A wrong ID, workspace or route still blocks the link.
 
@@ -22,11 +40,11 @@ In the [handbook pilot](https://github.com/0xroylee/caffeine/issues/152), the li
 
 ## Why did Caffeine cut a GitHub issue title off mid-sentence?
 
-In [issue #148](https://github.com/0xroylee/caffeine/issues/148), the old listener copied the first 180 characters of a multi-sentence request. The title ended in “and”. [The shared title helper](../automation/caffeine/src/lark/github.ts) now uses the first sentence and shortens long titles at a word or grapheme boundary. [Title tests](../automation/caffeine/test/plugins/issue-title.test.ts) replay the handbook request. The Lark and Linear intake tests check that the full request survives in the body.
+In [issue #148](https://github.com/0xroylee/caffeine/issues/148), the old listener copied the first 180 characters of a multi-sentence request. The title ended in “and”. [The shared title helper](../automation/caffeine/src/plugins/github.ts) now uses the first sentence and shortens long titles at a word or grapheme boundary. [Title tests](../automation/caffeine/test/plugins/issue-title.test.ts) replay the handbook request. The Lark and Linear intake tests check that the full request survives in the body.
 
 ## Why did a queued delivery start after the ready label was removed?
 
-In the initial #146 candidate, fail the first backend call before it returns a run ID, remove the ready label and resume. The queue retried without checking the ticket. The [queue](../automation/caffeine/src/lark/delivery-queue.ts) now asks the [plugin](../automation/caffeine/src/plugins/flow.ts) to recheck approval before launch. The [retry tests](../automation/caffeine/test/plugins/flow.test.ts) hold closed, edited and unlabelled tickets and verify that a recorded run can still recover. They also switch Lark to its default listener and revoke readiness between reads. The queue persists the verification requirement, and the final ticket read checks both contents and readiness.
+In the initial #146 candidate, fail the first backend call before it returns a run ID, remove the ready label and resume. The queue retried without checking the ticket. The [queue](../automation/caffeine/src/plugins/delivery-queue.ts) now asks the [plugin](../automation/caffeine/src/plugins/flow.ts) to recheck approval before launch. The [retry tests](../automation/caffeine/test/plugins/flow.test.ts) hold closed, edited and unlabelled tickets and verify that a recorded run can still recover. They also switch Lark to its default listener and revoke readiness between reads. The queue persists the verification requirement, and the final ticket read checks both contents and readiness.
 
 ## Why could a changed Linear ticket get stuck after linking GitHub?
 
@@ -154,13 +172,13 @@ In the initial checkpoint implementation, let reviewer A pass on the project mod
 
 ## Why did an older Lark job demand a missing review plan on resume?
 
-Resume a claimed coordinator without either a route pin or an assignment file. The first checkpoint implementation asked for multiple pinned reviews even though the legacy claim forbids repinning. The [delivery worker](../automation/caffeine/src/lark/paseo-delivery.ts) keeps the original single-reviewer packet. The [state comparison](../automation/caffeine/test/lark/paseo-state-comparison.ts) verifies delivery without creating a route pin.
+Resume a claimed coordinator without either a route pin or an assignment file. The first checkpoint implementation asked for multiple pinned reviews even though the legacy claim forbids repinning. The [delivery worker](../automation/caffeine/src/plugins/paseo-delivery.ts) keeps the original single-reviewer packet. The [state comparison](../automation/caffeine/test/lark/paseo-state-comparison.ts) verifies delivery without creating a route pin.
 
 ## Why did Lark reject a reviewed PR when the coordinator wrote the change?
 
 At `6f6d518`, set `implementerRunId` to the recorded coordinator ID in a valid Lark release fixture. With a separate reviewer, a passing report on the exact tree and passing receipts, delivery still returned `blocked`. The verifier rejected the coordinator as a writer before checking the independent review.
 
-The [release verifier](../automation/caffeine/src/lark/paseo-delivery.ts) recognizes the claimed coordinator by ID and checks its workspace and pinned build settings. A separate builder still needs the build role. Run `bun test test/lark/paseo-delivery.test.ts` from `automation/caffeine`. The [release fixture](../automation/caffeine/test/lark/paseo-delivery.test.ts) accepts both writer routes and rejects a writer presented as the independent reviewer.
+The [release verifier](../automation/caffeine/src/plugins/paseo-delivery.ts) recognizes the claimed coordinator by ID and checks its workspace and pinned build settings. A separate builder still needs the build role. Run `bun test test/lark/paseo-delivery.test.ts` from `automation/caffeine`. The [release fixture](../automation/caffeine/test/lark/paseo-delivery.test.ts) accepts both writer routes and rejects a writer presented as the independent reviewer.
 
 ## Why did the coordinator spend the remaining space below a token cap?
 

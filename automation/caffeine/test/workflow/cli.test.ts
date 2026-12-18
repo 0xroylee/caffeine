@@ -1,7 +1,7 @@
 import { test, expect } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { checkAcceptance } from "../../src/intake-task/open-reviewed-pr.ts";
+import { checkAcceptance } from "../../src/intake-task/checkpoint-review.ts";
 import { freeze } from "../../src/workers/delivery-git.ts";
 import { validatePaseoPublication } from "../../src/workflow/paseo.ts";
 import { tmpdir } from "node:os";

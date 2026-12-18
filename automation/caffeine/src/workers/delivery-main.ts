@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -16,6 +16,7 @@ import {
 } from "./delivery.ts";
 import { assertFrozen, baselineTree, validateChecks } from "./delivery-git.ts";
 import { jobStatePath, localProfile, Refused, workerSettings } from "./runtime.ts";
+import { piRuntimes } from "./jobs.ts";
 import { openJobs } from "./store.ts";
 import { buildGuidance, planningGuidance } from "../workflow/blueprint.ts";
 import { checkTarget } from "../shared/runtime-selection.ts";
@@ -144,23 +145,20 @@ function start(
     initPaseo(run, local, checkpoints, pin);
     return;
   }
-  if (runtime !== "herdr" && runtime !== "orca") throw new Refused(usage);
+  const delivery = piRuntimes[runtime].delivery;
   const host = workerSettings();
   const id = randomUUID();
   let implementer = options["implementer-pane"];
   let checksFile = options.checks;
-  if (runtime === "orca") {
-    if (implementer === undefined && !reviewerPanes.length) {
-      implementer = "build-" + id;
-      reviewerPanes = ["review-" + id];
-    }
-    if (checksFile === undefined) {
-      if (typeof host.orcaChecksFile !== "string" || !isAbsolute(host.orcaChecksFile))
-        throw new Refused("Set backends.orca.checksFile to an absolute path in workers.yaml or pass --checks FILE.");
-      if (!outside(realpathSync(host.configPath)))
-        throw new Refused("Keep the worker configuration for trusted checks outside the checkout.");
-      checksFile = host.orcaChecksFile;
-    }
+  if (implementer === undefined && !reviewerPanes.length && delivery.defaultPanes) {
+    const defaults = delivery.defaultPanes(id);
+    implementer = defaults.implementer;
+    reviewerPanes = [defaults.reviewer];
+  }
+  if (checksFile === undefined && delivery.defaultChecksFile) {
+    checksFile = delivery.defaultChecksFile(host);
+    if (!outside(realpathSync(host.configPath)))
+      throw new Refused("Keep the worker configuration for trusted checks outside the checkout.");
   }
   if (!checksFile || !implementer) throw new Refused(usage);
   const profile = localProfile(runtime, host);
@@ -169,9 +167,7 @@ function start(
     reviewerPanes.length < 1 ||
     reviewerPanes.length > 3 ||
     new Set([panes.implementer, ...reviewerPanes]).size !== reviewerPanes.length + 1 ||
-    ![panes.implementer, ...reviewerPanes].every((x) =>
-      (runtime === "herdr" ? /^w[1-9]\d*:p[1-9]\d*$/ : /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/).test(x),
-    )
+    ![panes.implementer, ...reviewerPanes].every((x) => delivery.panePattern.test(x))
   )
     throw new Refused(
       "Use distinct worker panes or slots for the implementer and one to three reviewers.",

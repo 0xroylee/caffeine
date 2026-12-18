@@ -4,7 +4,7 @@ import { createSpoolChannelFactory, SpoolUsageError } from "./spool-channel.ts";
 import { Cause, Data, Effect, Exit } from "effect";
 import { productClient } from "./product-action.ts";
 import { openBridge } from "./bridge.ts";
-import { githubTracker } from "./github.ts";
+import { githubTracker } from "../plugins/github.ts";
 import { createGrill } from "./grill-model.ts";
 import { selectTicketTracker } from "../plugins/config.ts";
 

@@ -1,0 +1,33 @@
+# Upgrading an existing Coffee Bean checkout leaves its generated files in place.
+/coffee-bean/**/node_modules/
+/coffee-bean/.node-runtime
+/coffee-bean/.node-runtime.tmp
+/coffee-bean/bench/initial-delivery.mjs
+/coffee-bean/bench/cli.mjs
+/coffee-bean/chunks/bean-*.mjs
+/coffee-bean/lark/cli.mjs
+/coffee-bean/lark/slack.mjs
+/coffee-bean/lark/views.mjs
+/coffee-bean/lark/board.mjs
+/coffee-bean/lark/checkpoint.mjs
+/coffee-bean/lark/delivery-worker.mjs
+/coffee-bean/performance/cli.mjs
+/coffee-bean/score/cli.mjs
+/coffee-bean/skills/intake-task/scripts/routes.mjs
+/coffee-bean/skills/intake-task/scripts/repo-config.mjs
+/coffee-bean/skills/intake-task/scripts/open-reviewed-pr.mjs
+/coffee-bean/skills/intake-task/scripts/skill-scope.mjs
+/coffee-bean/skills/intake-task/scripts/dispatch-once.mjs
+/coffee-bean/skills/intake-task/scripts/coordinator-route.mjs
+/coffee-bean/skills/intake-task/scripts/initial-delivery.mjs
+/coffee-bean/workers/job.mjs
+/coffee-bean/workers/runtime.mjs
+/coffee-bean/workers/delivery.mjs
+/coffee-bean/workflow/*.mjs
+
+# Preserve the previous listener's local settings and state exclusions.
+/coffee-bean/lark/.env
+/coffee-bean/lark/.env.*
+!/coffee-bean/lark/.env.example
+/coffee-bean/lark/.state/
+/coffee-bean/lark/.local/

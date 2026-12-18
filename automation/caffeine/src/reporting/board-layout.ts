@@ -7,7 +7,7 @@ import stringWidth from "string-width";
 import { intakeSkillDir } from "../intake-task/resources.ts";
 import { defaultBlueprint, type Blueprint } from "./board-blueprint.ts";
 import { stage, type BoardView } from "./board-view.ts";
-import { recommend, summarize } from "../performance/report.ts";
+import { recommend, summarize } from "./report.ts";
 
 export const pages = [
   "Blueprint",

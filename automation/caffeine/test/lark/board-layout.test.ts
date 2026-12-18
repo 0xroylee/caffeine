@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { test } from "bun:test";
 import stringWidth from "string-width";
 import { Chalk } from "chalk";
-import { boardFrame, pages } from "../../src/board/board-layout.ts";
-import { emptyBoard, type Thread } from "../../src/board/board-view.ts";
+import { boardFrame, pages } from "../../src/reporting/board-layout.ts";
+import { emptyBoard, type Thread } from "../../src/reporting/board-view.ts";
 
 test("the Node bundle displays the skill policy installed beside it", () => {
   const root = mkdtempSync(join(tmpdir(), "board-policy-"));
@@ -19,6 +19,7 @@ test("the Node bundle displays the skill policy installed beside it", () => {
     writeFileSync(join(root, "package.json"), '{"name":"caffeine","type":"module"}');
     const entry = join(root, "lark/board.mjs");
     copyFileSync(join(import.meta.dirname, "../../lark/board.mjs"), entry);
+    cpSync(join(import.meta.dirname, "../../chunks"), join(root, "chunks"), { recursive: true });
     const snapshot = () =>
       execFileSync("node", [entry, "--snapshot"], {
         encoding: "utf8",

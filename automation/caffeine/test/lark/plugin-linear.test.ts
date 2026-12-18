@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openBridge } from "../../src/lark/bridge.ts";
 import type { Ticket, TicketTracker } from "../../src/plugins/contracts.ts";
-import type { Tracker } from "../../src/lark/github.ts";
+import type { Tracker } from "../../src/plugins/github.ts";
 
 test("Lark Linear mode uses the same confirmed brief and GitHub delivery queue", async () => {
   const root = mkdtempSync(join(tmpdir(), "lark-linear-"));
