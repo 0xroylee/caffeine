@@ -204,7 +204,7 @@ Check the [complete defaults and alternatives](automation/coffee-bean/skills/int
 
 <a id="what-has-been-tested"></a>
 
-**What has been tested?** Supervised runs delivered [issue #17 as PR #21](https://github.com/0xroylee/coffee-bean-factory/pull/21) and [a Lark request as PR #41](https://github.com/0xroylee/coffee-bean-factory/pull/41) with one host recovery. Fully unattended delivery remains unverified. [Runtime tests](docs/runtime-adapter-plan.md#v1-support-targets) cover specific versions on Apple silicon macOS. Herdr tests used a local model simulator. Other platforms and versions need separate verification.
+**What has been tested?** Supervised runs delivered [issue #17 as PR #21](https://github.com/0xroylee/coffee-bean-factory/pull/21) and [a Lark request as PR #41](https://github.com/0xroylee/coffee-bean-factory/pull/41) with one host recovery. Managed delivery has since run unattended on this repository: [#188 as PR #189](https://github.com/0xroylee/coffee-bean-factory/pull/189) went from a confirmed brief to an independently reviewed, merged PR about 5 minutes after delivery started, with no intervention after dispatch (2026-12-18), and [#182 as PR #183](https://github.com/0xroylee/coffee-bean-factory/pull/183) and [#181 as PR #185](https://github.com/0xroylee/coffee-bean-factory/pull/185) merged after independent review. PR #185 includes the first real Benchmark run. Intake still needs a confirmed brief, and the evidence comes from runs on this repository only. [Runtime tests](docs/runtime-adapter-plan.md#v1-support-targets) cover specific versions on Apple silicon macOS. Herdr tests used a local model simulator. Other platforms and versions need separate verification.
 
 <a id="everyday-commands"></a>
 
