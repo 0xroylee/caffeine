@@ -8,7 +8,7 @@ An operator on one host can start a job on Herdr or Paseo. They can see which sy
 
 Success means four things. Each confirmed write reaches the single worker identified by the job record. A lost response never leads to a second launch or a second prompt. Saved history stays readable when either backend is down. Existing Lark delivery jobs behave as they do today.
 
-Production Lark jobs remain under the existing Paseo delivery route. The local CLI can read those jobs and directs operators to their Lark thread for actions. [Delivery wiring](../automation/coffee-bean/src/lark/bridge.ts) · [Queue seam](../automation/coffee-bean/src/lark/delivery-queue.ts)
+Production Lark jobs remain under the existing Paseo delivery route. The local CLI can read those jobs and directs operators to their Lark thread for actions. [Delivery wiring](../automation/coffee-bean/src/lark/bridge.ts) · [Queue seam](../automation/coffee-bean/src/plugins/delivery-queue.ts)
 
 ## V1 support targets
 
@@ -223,7 +223,7 @@ Coffee Bean Factory can guarantee at most one submission attempt per effect. The
 | U3 Paseo local jobs and `lark:` listing | Paseo job B in A's checkout, sends to both | Exact routing. `lark:` writes refused. Existing dispatch, delivery-queue and paseo-delivery tests still pass |
 | U4 Board owner column | `bean board --herdr --snapshot` | Shows owner, actions and observation time. Zero native writes |
 
-Group Herdr start and continuation together. Group Paseo local jobs and Board integration together. Confirm PR boundaries against the size and dependencies of the implementation. [Herdr board test](../automation/coffee-bean/test/lark/board-herdr.test.ts) · [Dispatch tests](../automation/coffee-bean/test/dispatch-once.test.ts) · [Queue tests](../automation/coffee-bean/test/lark/delivery-queue.test.ts)
+Group Herdr start and continuation together. Group Paseo local jobs and Board integration together. Confirm PR boundaries against the size and dependencies of the implementation. [Herdr board test](../automation/coffee-bean/test/lark/board-herdr.test.ts) · [Dispatch tests](../automation/coffee-bean/test/dispatch-once.test.ts) · [Queue tests](../automation/coffee-bean/test/plugins/delivery-queue.test.ts)
 
 ## Feature map
 

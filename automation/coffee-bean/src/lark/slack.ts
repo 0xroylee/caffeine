@@ -12,7 +12,7 @@ import { durableTransport } from "../plugins/outbound.ts";
 import { selectTicketTracker, slackConfig, type SlackConfig } from "../plugins/config.ts";
 import type { TicketTracker } from "../plugins/contracts.ts";
 import type { Tracker } from "./github.ts";
-import type { DeliveryBackend } from "./delivery-queue.ts";
+import type { DeliveryBackend } from "../plugins/delivery-queue.ts";
 
 export function openSlack(
   input: SlackConfig,

@@ -26,7 +26,7 @@ In [issue #148](https://github.com/0xroylee/coffee-bean-factory/issues/148), the
 
 ## Why did a queued delivery start after the ready label was removed?
 
-In the initial #146 candidate, fail the first backend call before it returns a run ID, remove the ready label and resume. The queue retried without checking the ticket. The [queue](../automation/coffee-bean/src/lark/delivery-queue.ts) now asks the [plugin](../automation/coffee-bean/src/plugins/flow.ts) to recheck approval before launch. The [retry tests](../automation/coffee-bean/test/plugins/flow.test.ts) hold closed, edited and unlabelled tickets and verify that a recorded run can still recover. They also switch Lark to its default listener and revoke readiness between reads. The queue persists the verification requirement, and the final ticket read checks both contents and readiness.
+In the initial #146 candidate, fail the first backend call before it returns a run ID, remove the ready label and resume. The queue retried without checking the ticket. The [queue](../automation/coffee-bean/src/plugins/delivery-queue.ts) now asks the [plugin](../automation/coffee-bean/src/plugins/flow.ts) to recheck approval before launch. The [retry tests](../automation/coffee-bean/test/plugins/flow.test.ts) hold closed, edited and unlabelled tickets and verify that a recorded run can still recover. They also switch Lark to its default listener and revoke readiness between reads. The queue persists the verification requirement, and the final ticket read checks both contents and readiness.
 
 ## Why could a changed Linear ticket get stuck after linking GitHub?
 

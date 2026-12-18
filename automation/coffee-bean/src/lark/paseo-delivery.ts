@@ -21,7 +21,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import { runsRoot, runDirName } from "./run-paths.ts";
-import { REVIEW_UNVERIFIED, WORKER_UNVERIFIED } from "./delivery-queue.ts";
+import { REVIEW_UNVERIFIED, WORKER_UNVERIFIED } from "../plugins/delivery-queue.ts";
 export { runDirName } from "./run-paths.ts";
 import { join, resolve } from "node:path";
 import { checkAcceptance } from "../intake-task/open-reviewed-pr.ts";
