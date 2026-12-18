@@ -7,7 +7,7 @@ Caffeine coordinates implementation, checks and independent review on Paseo or H
 | Install Caffeine | [Install the skills for Codex and Claude Code](../../README.md#install-on-a-paseo-host) |
 | Use it | [Start in Codex or Claude Code](#from-codex-or-claude-code) or [use the optional Lark plugin](#from-lark) |
 | Run the optional Lark listener | [Start it in a terminal](../../runtime/lark/README.md#connect-your-group) or [run it at login on macOS](../../runtime/lark/README.md#run-at-login-on-macos) |
-| Develop Caffeine | [Run the tests and find the code to change](AGENTS.md) |
+| Develop Caffeine | [Build and test from source](../../CONTRIBUTING.md#build-from-source) or [change a CLI command](AGENTS.md) |
 
 ## Start a task
 

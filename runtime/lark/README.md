@@ -353,7 +353,7 @@ To stop it for this login, run `launchctl bootout "gui/$(id -u)/dev.caffeine.lar
 
 ## Develop and test locally
 
-Developer commands, checks and code pointers are in the [automation guide](../../apps/cli/AGENTS.md).
+See [Build from source](../../CONTRIBUTING.md#build-from-source) for setup and the [Lark plugin guide](../../plugins/lark/AGENTS.md) for intake, delivery and listener tests.
 
 ### Verify saved deliveries against Lark
 
