@@ -1,5 +1,17 @@
 # Bug FAQ
 
+## Why did a core-only install gain messaging after the rename?
+
+Build with `--core-only` at `1e8a54f` and run `bean update` against the first Caffeine revision. In a local replay the installer looked for the manifest only under the new package directory, selected the full build and added listeners.
+
+The [installer](../scripts/install-skills.sh) now reads the previous profile from `automation/coffee-bean/.node-runtime` when a Git checkout has no current manifest. It builds fresh Caffeine commands. The [update test](../tests/install-skills.test.mjs) checks the first migration and a later switch to full.
+
+## Why did Git show thousands of untracked files after the Caffeine rename?
+
+In a disposable clone, building Coffee Bean at `1e8a54f` and updating to Caffeine left the old dependencies and generated commands in `automation/coffee-bean`. The rename moved the ignore rules to `automation/caffeine`. Git began listing the old output and could also list private listener settings.
+
+The [compatibility rules](../automation/.gitignore) keep that output and local listener state out of Git without deleting files. Run `node --test --test-name-pattern="upgrading a pre-rename checkout" tests/install-skills.test.mjs` to verify the [upgrade fixture](../tests/install-skills.test.mjs). It also checks that custom source files and the example configuration remain visible.
+
 ## Why did the performance CLI bundle grow to 197 KB?
 
 After Plugin Contract v1 adoption, `caffeine performance report` imported the entire reporting plugin. Bun included the checkpoint reader and 49 Effect modules in `performance/cli.mjs` even though the report uses only samples. The [performance command](../automation/caffeine/src/reporting/performance-main.ts) now imports the same typed sample reader as the board. The [saved group views](../automation/caffeine/src/lark/views.ts) use the progress reader without the sample store.

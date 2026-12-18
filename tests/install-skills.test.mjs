@@ -423,3 +423,50 @@ test('minimal bootstrap verifies the selected release before installing without 
   assert.match(install().stderr, /already exists/);
   assert.equal(existsSync(join(f.dir, 'unexpected')), false);
 });
+
+test('upgrading a pre-rename checkout keeps old build outputs and listener state out of Git', t => {
+  const f = fixture(t);
+  const automation = join(f.clone, 'automation');
+  mkdirSync(automation);
+  copyFileSync(join(project, 'automation/.gitignore'), join(automation, '.gitignore'));
+  const left = ['node_modules/effect/index.js', '.node-runtime', 'lark/cli.mjs',
+    'lark/node_modules/chat/index.js', 'lark/.env', 'lark/.env.local', 'lark/.state/run',
+    'lark/.local/session', 'skills/intake-task/scripts/skill-scope.mjs', 'workers/job.mjs'];
+  for (const file of [...left, 'src/custom.ts', 'lark/.env.example']) {
+    const path = join(automation, 'coffee-bean', file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'fixture');
+  }
+  const visible = f.git(f.clone, 'ls-files', '--others', '--exclude-standard', '--',
+    'automation/coffee-bean').toString().trim().split('\n');
+  assert.deepEqual(visible, ['automation/coffee-bean/lark/.env.example', 'automation/coffee-bean/src/custom.ts']);
+});
+
+test('the first Caffeine update migrates a legacy core-only build once', t => {
+  const f = fixture(t);
+  const legacy = join(f.clone, 'automation/coffee-bean');
+  mkdirSync(legacy, { recursive: true });
+  const previous = f.git(f.clone, 'rev-parse', 'HEAD').toString() +
+    'workflow/board.mjs\nworkers/job.mjs\n';
+  writeFileSync(join(legacy, '.node-runtime'), previous);
+  f.write('automation/caffeine/scripts/build-runtime.sh', [
+    'set -eu',
+    'cd "$(dirname "$0")/.."',
+    'git rev-parse HEAD > .node-runtime',
+    'echo "profile=$1" >> .node-runtime',
+    'echo "built $1"',
+  ].join('\n'));
+  f.commit('Move the runtime to automation/caffeine');
+  const upgrade = f.run('--update', 'codex');
+  assert.equal(upgrade.status, 0, upgrade.stderr);
+  assert.match(upgrade.stdout, /built core-only/);
+  assert.equal(readFileSync(join(legacy, '.node-runtime'), 'utf8'), previous);
+
+  const revision = f.git(f.clone, 'rev-parse', 'HEAD').toString();
+  writeFileSync(join(f.clone, 'automation/caffeine/.node-runtime'), revision + 'profile=full\n');
+  f.write('skills/one/SKILL.md', 'new version');
+  f.commit('Update after switching to full');
+  const next = f.run('--update', 'codex');
+  assert.equal(next.status, 0, next.stderr);
+  assert.match(next.stdout, /built full/);
+});

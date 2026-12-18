@@ -13,14 +13,19 @@ backup_existing=${2:-}
 repo=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 pkg=$repo/automation/caffeine
 profile=full
-if [ -f "$pkg/.node-runtime" ]; then
-    case $(sed -n '2p' "$pkg/.node-runtime") in
+profile_manifest=$pkg/.node-runtime
+# A renamed checkout can inherit the profile, never the old runtime files.
+if [ -e "$repo/.git" ] && [ ! -f "$profile_manifest" ]; then
+    profile_manifest=$repo/automation/coffee-bean/.node-runtime
+fi
+if [ -f "$profile_manifest" ]; then
+    case $(sed -n '2p' "$profile_manifest") in
         profile=minimal) profile=minimal ;;
         profile=core-only) profile=core-only ;;
         profile=full) ;;
         profile=*) echo "Unknown Caffeine build profile. Rebuild the runtime." >&2; exit 1 ;;
         *) # Legacy source builds listed paths only.
-            if grep -qxF workflow/board.mjs "$pkg/.node-runtime" && ! grep -qxF lark/cli.mjs "$pkg/.node-runtime"; then
+            if grep -qxF workflow/board.mjs "$profile_manifest" && ! grep -qxF lark/cli.mjs "$profile_manifest"; then
                 profile=core-only
             fi ;;
     esac
