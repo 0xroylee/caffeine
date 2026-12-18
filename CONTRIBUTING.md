@@ -4,7 +4,7 @@ Agents working in this repo should start from [AGENTS.md](AGENTS.md). This page 
 
 ## Build from source
 
-Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. For changes to apps, packages, plugins or the runtime, follow the [development guide](apps/cli/AGENTS.md).
+Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. When a listener is running, develop in a separate checkout.
 
 The repository root owns the Bun workspace, lockfile, TypeScript, Oxlint and Biome. Each app, package and plugin declares its own dependencies. The optional listener has its own npm lockfile for prebuilt installations. The [benchmark runner example](examples/benchmarks/build-runner/README.md) can be copied separately. For a fresh development checkout, use Bun 1.4.4 and Node.js 24 or later. Run these commands from the repository root.
 
@@ -63,7 +63,16 @@ For a first-party integration, check its interfaces against [Plugin Contract v1]
 
 Full CI splits the Ubuntu tests across three parallel jobs. A fourth Ubuntu job runs lint, type checks, bundle checks, runtime parity and installation tests. Its PR summary compares [bundle bytes and direct dependencies](scripts/bundle-report.mjs) against the PR base using the same Bun version. macOS checks installation and filesystem behavior. **CI / required** checks the README result on the short path and requires all five matrix jobs plus core isolation on the full path. The parity job [tests a clean installation](scripts/release/smoke.sh) from the release archive on full CI runs, including every push to `main`.
 
-From the root, `bun run test` builds the full runtime, runs the runtime’s Bun tests, then runs the repository’s Node tests. The [root command test](tests/root-commands.test.mjs) runs the main scripts with stubbed tools and checks build flags, ordering and early exit on failure. `bun run check` runs lint, type checking, a full build, both test suites and bundle validation in that order. It stops at the first failure and uses the same full build for the remaining steps. For parity and other package-specific checks, see the [automation guide](apps/cli/AGENTS.md). To replay one shard from the repository root, run `bun test ./tests/runtime --shard=1/3 --parallel=2 --timings=.github/bun-test-timings.json` with the shard number from CI. The [timing hints](.github/bun-test-timings.json) estimate slower files in milliseconds. Bun still discovers new tests automatically.
+Run the commands in each workspace’s `AGENTS.md` from the repository root. Edit the TypeScript sources and run `bun run build` before testing generated Node commands. The Lark, GitHub and Paseo fixtures use temporary files and need no credentials.
+
+- For one file, run `bun run lint plugins/lark/src/bridge.ts` and `bun run format plugins/lark/src/bridge.ts`. Add `--write` to the format command to apply changes.
+- For checkpoint recovery, run `bun run test:recovery` before the first review. It selects the Paseo and Herdr tests marked `recovery case`. Reuse a full run on the same candidate if it already covered them.
+- For runtime tests alone, run `bun run test:runtime`. For shared workflow changes, also run `node --test tests/*.test.mjs`. If running the Node suite on its own, build first with `sh scripts/build-runtime.sh` because setup tests restrict `PATH`.
+- After a full build, run `bun run parity` to check Node bundles against saved outputs and compare selected commands with their Bun source. The Node child runs without Bun on its `PATH`. Run `bun run bench` for the [initial delivery benchmark](packages/core/src/bench/initial-delivery.ts).
+
+`bun run test` builds the full runtime, runs the runtime’s Bun tests, then runs the repository’s Node tests. The [root command test](tests/root-commands.test.mjs) checks build flags, ordering and early exit with stubbed tools. `bun run check` runs lint, type checking, a full build, both test suites and bundle validation in that order. It stops at the first failure and reuses the build throughout.
+
+To replay one shard, run `bun test ./tests/runtime --shard=1/3 --parallel=2 --timings=.github/bun-test-timings.json` with the shard number from CI. The [timing hints](.github/bun-test-timings.json) estimate slower files in milliseconds. Bun still discovers new tests automatically.
 
 ## Check the Node archive
 

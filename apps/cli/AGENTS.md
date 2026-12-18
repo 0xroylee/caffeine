@@ -1,21 +1,15 @@
-# Develop Caffeine automation
+# CLI commands
 
-Work in a separate checkout when a listener is running. Run from the repository root.
+## Ownership
 
-```sh
-bun install --frozen-lockfile
-bun run lint
-bun run typecheck
-bun run build
-bun run test:runtime
-bun run check:bundles
-bun run parity
-bun run bench
-```
+Trace a command from the [launcher](../../scripts/caffeine) to its TypeScript entry in the [build script](../../scripts/build.ts). Parse arguments and format output here. Keep workflow decisions in core and delivery, and PR creation in publication.
 
-- Lint one file with `bun run lint plugins/lark/src/bridge.ts`. Check its formatting with `bun run format plugins/lark/src/bridge.ts`, and add `--write` to apply it.
-- For changes to checkpoint recovery, run `bun run test:recovery` before the first review. It selects the Paseo and Herdr tests marked `recovery case`. Reuse a full run on the same candidate if it already covered them.
-- Tests simulate Lark, GitHub and Paseo with temporary files. They need no credentials.
-- Start with [intake](../../plugins/lark/src/intake.ts) for conversation changes, the [delivery queue](../../packages/messaging/src/delivery-queue.ts) for retries or PR notifications, and the [Paseo worker](../../packages/messaging/src/paseo-delivery.ts) for starting or resuming a run.
-- Edit the TypeScript and run `bun run build` to generate the Node entry points. Parity runs those bundles with Node and removes Bun from the child PATH.
-- For shared workflow changes, run `node --test tests/*.test.mjs` from the repo root. Its setup tests restrict PATH, so build the runtime first with `sh scripts/build-runtime.sh`. Otherwise they fail with "Building Caffeine from source requires Bun or Node.js with npm".
+## Local rules
+
+- Preserve stdout, stderr and exit status for both successful and invalid invocations. Check the [CLI reference](../../docs/cli-reference.md) when changing flags or JSON output.
+- Some commands ship inside the intake skill. The build compiles the [route command](src/routes-main.ts) to `skills/intake-task/scripts/routes.mjs`. Rebuild before testing the installed path.
+
+## Verification
+
+- For route flags, run `bun run build` then `bun test ./tests/runtime/route-cli.test.ts`.
+- For command compatibility, run `bun run parity`. For changes to which commands ship, run `bun test ./tests/runtime/build-profiles.test.ts`.
