@@ -98,6 +98,16 @@ for (const runtime of [process.execPath, "node"]) {
     },
   );
 
+  test("README edits load update-readme only for writers who request it", () => {
+    for (const role of ["builder", "fixer"]) {
+      const [guide] = selected(role, "--need", "update-readme", "--from", repoSkills);
+      assert.equal(guide.name, "update-readme");
+      assert.match(guide.instructions, /^name: update-readme$/m);
+      assert.ok(!selected(role).includes(guide.name));
+    }
+    assert.notEqual(run("reviewer", "--need", "update-readme").status, 0);
+  });
+
   test(
     "external on-demand skills resolve in host root order; missing skills emit no partial packet",
     { timeout: 30000 },
