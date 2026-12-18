@@ -69,7 +69,7 @@ test("Workers reads only uniquely bound Herdr Pi panes on request", () => {
       const res = spawnSync(
         runtime,
         [
-          join(import.meta.dirname, entry),
+          entry,
           "--scope",
           scope,
           "--thread",
@@ -94,7 +94,7 @@ test("Workers reads only uniquely bound Herdr Pi panes on request", () => {
       return res.stdout;
     };
     const run = (view: string, ...flags: string[]) =>
-      snapshot(process.execPath, "../../../plugins/lark/src/board-main.ts", view, ...flags);
+      snapshot(process.execPath, import.meta.resolveSync("@caffeine/lark/board-main"), view, ...flags);
     const plain = run("workers");
     assert.doesNotMatch(plain, /Herdr|example\/session/);
     run("activity", "--herdr");
@@ -108,7 +108,7 @@ test("Workers reads only uniquely bound Herdr Pi panes on request", () => {
     assert.equal(readFileSync(calls, "utf8"), "call\n");
     const node = Bun.which("node");
     assert.ok(node);
-    assert.equal(snapshot(node, "../../../runtime/lark/board.mjs", "workers", "--herdr"), enriched);
+    assert.equal(snapshot(node, join(import.meta.dirname, "../../../runtime/lark/board.mjs"), "workers", "--herdr"), enriched);
     const duplicate = join(scope, "agents", "second-copy");
     mkdirSync(duplicate);
     const alternate = { ...record.persistence, nativeHandle: "/other" };

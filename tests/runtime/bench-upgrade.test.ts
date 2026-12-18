@@ -11,8 +11,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWorkflow } from "../../packages/core/src/workflow/engine.ts";
-import { defaultBlueprint } from "../../packages/core/src/workflow/blueprint.ts";
+import { createWorkflow } from "@caffeine/core/workflow/engine";
+import { defaultBlueprint } from "@caffeine/core/workflow/blueprint";
 
 test("policy-gated trial promotion, pinned control, retry recovery, rollback and stale evidence", async () => {
   const root = mkdtempSync(join(tmpdir(), "caffeine-upgrade-"));
@@ -80,8 +80,8 @@ test("policy-gated trial promotion, pinned control, retry recovery, rollback and
     );
     writeFileSync(baseline, JSON.stringify(defaultBlueprint));
     writeFileSync(prompt, "Validate the result. \uFFFD");
-    const cli = join(import.meta.dir, "../../apps/cli/src/bench-main.ts"),
-      preview = join(import.meta.dir, "../../apps/cli/src/blueprint-main.ts");
+    const cli = import.meta.resolveSync("@caffeine/cli/bench-main"),
+      preview = import.meta.resolveSync("@caffeine/cli/blueprint-main");
     const call = (...args: string[]) =>
       spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", env });
     const invoke = (...args: string[]) => {
@@ -92,7 +92,7 @@ test("policy-gated trial promotion, pinned control, retry recovery, rollback and
     const probe = join(root, "probe.ts");
     writeFileSync(
       probe,
-      `import { resolveBaseline, resolveLocalDelivery } from ${JSON.stringify(new URL("../../packages/core/src/intake-task/repo-config.ts", import.meta.url).href)}; const {repo,base}=resolveBaseline(process.argv[2]); console.log(JSON.stringify(resolveLocalDelivery(repo,base,{requiredChecks:["unit"]}).settings));`,
+      `import { resolveBaseline, resolveLocalDelivery } from ${JSON.stringify(import.meta.resolve("@caffeine/core/intake-task/repo-config"))}; const {repo,base}=resolveBaseline(process.argv[2]); console.log(JSON.stringify(resolveLocalDelivery(repo,base,{requiredChecks:["unit"]}).settings));`,
     );
     const pin = () => {
       const r = spawnSync(process.execPath, [probe, repo], { encoding: "utf8", env });
@@ -413,7 +413,7 @@ test("policy-gated trial promotion, pinned control, retry recovery, rollback and
 }, 30000);
 
 test("committed custom graphs accept only policy-approved committed workers and reject a stale origin", async () => {
-  const { resolveBlueprint } = await import("../../packages/core/src/workflow/blueprint.ts");
+  const { resolveBlueprint } = await import("@caffeine/core/workflow/blueprint");
   const root = mkdtempSync(join(tmpdir(), "caffeine-upgrade-workers-"));
   try {
     const repo = join(root, "repo"),
@@ -512,8 +512,8 @@ test("committed custom graphs accept only policy-approved committed workers and 
       approvedWorkers: {} as Record<string, string[]>,
     };
     writeFileSync(policy, JSON.stringify(spec), { mode: 0o600 });
-    const cli = join(import.meta.dir, "../../apps/cli/src/bench-main.ts"),
-      preview = join(import.meta.dir, "../../apps/cli/src/blueprint-main.ts");
+    const cli = import.meta.resolveSync("@caffeine/cli/bench-main"),
+      preview = import.meta.resolveSync("@caffeine/cli/blueprint-main");
     const args = [
       "run",
       "--repo",

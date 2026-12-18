@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { verifyRoute } from "../../packages/core/src/routes/verify/index.ts";
-import type { Route } from "../../packages/core/src/routes/resolve.ts";
+import { verifyRoute } from "@caffeine/core/routes/verify/index";
+import type { Route } from "@caffeine/core/routes/resolve";
 const cli = resolve(import.meta.dir, "../../skills/intake-task/scripts/routes.mjs");
 function fixture(provider: string) {
   const home = mkdtempSync(join(tmpdir(), "route-verify-"));

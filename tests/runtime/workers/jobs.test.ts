@@ -9,8 +9,8 @@ import {
   readJobs,
   operationPrompt,
   operationSubmitted,
-} from "../../../packages/core/src/jobs/store.ts";
-import type { Binding, Runtime } from "../../../packages/core/src/jobs/runtime.ts";
+} from "@caffeine/core/jobs/store";
+import type { Binding, Runtime } from "@caffeine/core/jobs/runtime";
 
 const paseo: Runtime = { backend: "paseo", enabled: true, host: null, provider: "pi" };
 

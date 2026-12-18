@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { issueTitle } from "../../../packages/messaging/src/github.ts";
+import { issueTitle } from "@caffeine/messaging/github";
 
 test("the live handbook request gets a concise title without losing file extensions or identifiers", () => {
   const subject = "Add a short Lark-to-reviewed-PR example to the delivery handbook";

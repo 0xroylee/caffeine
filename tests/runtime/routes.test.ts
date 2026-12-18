@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { coordinatorModel } from "../../packages/core/src/intake-task/coordinator-route.ts";
-import { resolveRoutes, validateDefaults } from "../../packages/core/src/routes/resolve.ts";
+import { coordinatorModel } from "@caffeine/core/intake-task/coordinator-route";
+import { resolveRoutes, validateDefaults } from "@caffeine/core/routes/resolve";
 import defaults from "../../skills/intake-task/references/routes.default.json";
 
 describe("role routes", () => {
@@ -101,6 +101,6 @@ test("the route settings shape of a config and a task has one owner (#96)", () =
     files.filter((f) => pattern.test(readFileSync(join(root, f), "utf8"))).sort();
   expect(declares(/\bmodels\?: Record</)).toEqual(["packages/core/src/routes/resolve.ts"]);
   expect(declares(/\broutes\?: RouteLayer\b/)).toEqual(["packages/core/src/routes/resolve.ts"]);
-  const config = readFileSync(join(root, "packages/core/src/intake-task/repo-config.ts"), "utf8");
+  const config = readFileSync(import.meta.resolveSync("@caffeine/core/intake-task/repo-config"), "utf8");
   expect(config).toMatch(/export type Task = RouteSettings & /);
 });

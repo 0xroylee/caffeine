@@ -4,8 +4,8 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { billingFor, resolveRoutes, workerRoles } from "../../packages/core/src/routes/resolve.ts";
-import type { Route } from "../../packages/core/src/routes/resolve.ts";
+import { billingFor, resolveRoutes, workerRoles } from "@caffeine/core/routes/resolve";
+import type { Route } from "@caffeine/core/routes/resolve";
 const cli = resolve(import.meta.dir, "../../skills/intake-task/scripts/routes.mjs");
 const primary: Route = { provider: "opencode", model: "opencode-go/primary", effort: "high" };
 const backup: Route = { provider: "claude", model: "backup", effort: "high" };

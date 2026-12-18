@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createPluginFlow } from "../../../packages/messaging/src/flow.ts";
-import type { PluginMessage, Ticket, TicketTracker } from "../../../packages/messaging/src/contracts.ts";
-import type { Tracker } from "../../../packages/messaging/src/github.ts";
+import { createPluginFlow } from "@caffeine/messaging/flow";
+import type { PluginMessage, Ticket, TicketTracker } from "@caffeine/messaging/contracts";
+import type { Tracker } from "@caffeine/messaging/github";
 
 function fixture(ready = false) {
   const stateDir = mkdtempSync(join(tmpdir(), "plugin-claims-"));
@@ -533,7 +533,7 @@ test("combined approval survives an ambiguous ticket write and rejects a changed
 });
 
 test("combined approval starts an existing GitHub issue through the shared Lark flow once", async () => {
-  const { githubTicketTracker } = await import("../../../packages/messaging/src/github.ts");
+  const { githubTicketTracker } = await import("@caffeine/messaging/github");
   const dir = mkdtempSync(join(tmpdir(), "plugin-combined-github-")),
     db = new DatabaseSync(":memory:");
   let time = 1000,
@@ -980,7 +980,7 @@ test("a pre-existing link is checked before dispatch without a duplicate link", 
 });
 
 test("existing GitHub ticket is reviewed and shared delivery claims prevent a second chat launch", async () => {
-  const { githubTicketTracker } = await import("../../../packages/messaging/src/github.ts");
+  const { githubTicketTracker } = await import("@caffeine/messaging/github");
   const stateDir = mkdtempSync(join(tmpdir(), "plugin-shared-")),
     firstDb = new DatabaseSync(":memory:"),
     secondDb = new DatabaseSync(":memory:");
@@ -1972,7 +1972,7 @@ test("a changed Linear ticket can be confirmed again in its owning thread withou
 
 for (const mode of ["closed or unlabelled", "revoked on last read", "legacy listener"] as const)
   test(`a preapproved GitHub retry checks authorization: ${mode}`, async () => {
-    const { githubTicketTracker } = await import("../../../packages/messaging/src/github.ts");
+    const { githubTicketTracker } = await import("@caffeine/messaging/github");
     const f = fixture(true);
     let calls = 0,
       removeAfterRead = false;
@@ -2018,7 +2018,7 @@ for (const mode of ["closed or unlabelled", "revoked on last read", "legacy list
       await flow.reconcile();
       expect(calls).toBe(1);
       if (mode === "legacy listener") {
-        const { createDeliveryQueue } = await import("../../../packages/messaging/src/delivery-queue.ts");
+        const { createDeliveryQueue } = await import("@caffeine/messaging/delivery-queue");
         const legacy = createDeliveryQueue({
           db: f.db,
           stateDir: f.stateDir,

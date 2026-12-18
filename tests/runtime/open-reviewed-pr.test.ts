@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test, {after} from 'node:test';
 import {Effect} from 'effect';
-import {checkAcceptance, HeadMismatch, InsufficientEvidence, openReviewedPr, openReviewedPrEffect} from '../../packages/publication/src/open-reviewed-pr.ts';
+import {checkAcceptance, HeadMismatch, InsufficientEvidence, openReviewedPr, openReviewedPrEffect} from '@caffeine/publication/open-reviewed-pr';
 
 const testStateRoot = mkdtempSync(join(tmpdir(), 'caffeine-pr-tests-'));
 after(() => rmSync(testStateRoot, {recursive: true, force: true}));

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { initialDelivery } from "../../packages/core/src/intake-task/initial-delivery.ts";
+import { initialDelivery } from "@caffeine/core/intake-task/initial-delivery";
 
 test("legacy async delivery adapter accepts synchronous injected dependencies", async () => {
   const dir = mkdtempSync(join(tmpdir(), "caffeine-delivery-adapter-"));

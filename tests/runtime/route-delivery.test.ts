@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPaseoDelivery } from "../../packages/messaging/src/paseo-delivery.ts";
+import { createPaseoDelivery } from "@caffeine/messaging/paseo-delivery";
 
 for (const initialEffort of ["high", "medium"])
  for (const pinShape of ["phase2", "phase4"])

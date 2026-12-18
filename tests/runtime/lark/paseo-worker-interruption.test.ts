@@ -3,8 +3,7 @@ import { Effect } from "effect";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { runSpawn } from "../../../packages/core/src/shared/process.ts";
+import { runSpawn } from "@caffeine/core/shared/process";
 
 test("interrupting the parent scope terminates the delivery worker", async () => {
   const dir = mkdtempSync(join(tmpdir(), "caffeine-worker-interrupt-"));
@@ -15,7 +14,7 @@ test("interrupting the parent scope terminates the delivery worker", async () =>
   writeFileSync(join(bin, "gh"),
     `#!/bin/sh\necho $PPID > "${workerFile}"\necho $$ > "${commandFile}"\nexec /bin/sleep 30\n`,
     { mode: 0o700 });
-  const source = fileURLToPath(new URL("../../../packages/messaging/src/delivery-worker-main.ts", import.meta.url));
+  const source = import.meta.resolveSync("@caffeine/messaging/delivery-worker-main");
   const input = JSON.stringify({
     repo: "owner/repo",
     stateDir: join(dir, "state"),

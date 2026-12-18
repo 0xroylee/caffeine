@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { canonicalYamlFile, yaml } from "../../packages/core/src/intake-task/factory-settings.ts";
+import { canonicalYamlFile, yaml } from "@caffeine/core/intake-task/factory-settings";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures/yaml-test-suite/da267a5/src");
 const files = readdirSync(dir).filter(name => name.endsWith(".yaml")).sort();

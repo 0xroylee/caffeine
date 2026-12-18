@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { selectTicketTracker } from "../../../packages/messaging/src/config.ts";
-import type { Tracker } from "../../../packages/messaging/src/github.ts";
+import { selectTicketTracker } from "@caffeine/messaging/config";
+import type { Tracker } from "@caffeine/messaging/github";
 
 test("shared selection uses the supplied GitHub tracker and validates its repository", async () => {
   const calls: string[] = [];

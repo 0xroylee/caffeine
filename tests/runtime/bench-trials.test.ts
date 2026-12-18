@@ -11,8 +11,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultBlueprint, resolveBlueprint } from "../../packages/core/src/workflow/blueprint.ts";
-import { compareTrials, previewTrials, runTrials } from "../../packages/core/src/bench/trials.ts";
+import { defaultBlueprint, resolveBlueprint } from "@caffeine/core/workflow/blueprint";
+import { compareTrials, previewTrials, runTrials } from "@caffeine/core/bench/trials";
 
 test("matched local trials reject stale, missing and regressed evidence; retry after failure is safe", () => {
   const root = mkdtempSync(join(tmpdir(), "caffeine-trial-test-"));
@@ -99,7 +99,7 @@ test("matched local trials reject stale, missing and regressed evidence; retry a
     expect(proof.candidate.digest).toBe(candidate.digest);
     expect(compareTrials(pinned, repo, runner).candidate.freshTokens).toBe(80);
     writeFileSync(candidateFile, JSON.stringify(candidate));
-    const cli = join(import.meta.dir, "../../apps/cli/src/bench-main.ts");
+    const cli = import.meta.resolveSync("@caffeine/cli/bench-main");
     const run = spawnSync(
       process.execPath,
       [

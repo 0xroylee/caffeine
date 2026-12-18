@@ -50,10 +50,9 @@ async function observe(kind: Failure, baselineRoot?: string) {
       : "exec /bin/sleep 11";
     writeFileSync(join(bin, "git"), `#!/bin/sh\n${script}\n`, { mode: 0o700 });
   }
-  const base = baselineRoot ? join(baselineRoot, "automation/caffeine/lark") :
-    join(import.meta.dir, "../../../plugins/lark/src");
-  const moduleName = (name: string) => pathToFileURL(join(base, name +
-    (baselineRoot ? ".mjs" : ".ts"))).href;
+  const moduleName = (name: string) => baselineRoot
+    ? pathToFileURL(join(baselineRoot, "automation/caffeine/lark", name + ".mjs")).href
+    : import.meta.resolve("@caffeine/lark/" + name);
   const code = `
     import { DatabaseSync } from 'node:sqlite';
     import { existsSync } from 'node:fs';

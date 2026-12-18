@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "nod
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { resolveRoutes } from "../../packages/core/src/routes/resolve.ts";
+import { resolveRoutes } from "@caffeine/core/routes/resolve";
 const cli = resolve(import.meta.dir, "../../skills/intake-task/scripts/routes.mjs");
 test("fallback replacement and billing validation", () => {
   const route = { provider: "claude", model: "a" };

@@ -1,14 +1,14 @@
 // Compile-only checks using the actual GitHub and reporting declarations.
-import type * as larkViews from "../../plugins/lark/src/views.ts";
-import type { githubPublicationManifest } from "../../packages/publication/src/open-reviewed-pr.ts";
-import { githubManifest, type createGithubPlugin } from "../../packages/messaging/src/github.ts";
-import type { ScopedBoardViews } from "../../packages/reporting/src/board-view.ts";
-import type { reportingPlugin } from "../../packages/reporting/src/plugin.ts";
+import type * as larkViews from "@caffeine/lark/views";
+import type { githubPublicationManifest } from "@caffeine/publication/open-reviewed-pr";
+import { githubManifest, type createGithubPlugin } from "@caffeine/messaging/github";
+import type { ScopedBoardViews } from "@caffeine/reporting/board-view";
+import type { reportingPlugin } from "@caffeine/reporting/plugin";
 import type {
   AuthorizedPublicationTarget,
   Plugin,
   PluginManifest,
-} from "../../packages/plugin-contract/src/index.ts";
+} from "@caffeine/plugin-contract";
 
 export function invalidDeclarations(
   github: ReturnType<typeof createGithubPlugin>,

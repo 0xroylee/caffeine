@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { paseoRuntime } from "../../../packages/runtimes/src/paseo-runtime.ts";
-import type { SavedJob } from "../../../packages/core/src/jobs/store.ts";
+import { paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
+import type { SavedJob } from "@caffeine/core/jobs/store";
 
 test("Paseo receipts survive long tool-heavy turns and preserve turn boundaries", async () => {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-paseo-receipt-")));

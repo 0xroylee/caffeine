@@ -1,9 +1,9 @@
 import { test, expect } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { checkAcceptance } from "../../../packages/core/src/intake-task/checkpoint-review.ts";
-import { freeze } from "../../../packages/delivery/src/delivery-git.ts";
-import { validatePaseoPublication } from "../../../packages/delivery/src/paseo.ts";
+import { checkAcceptance } from "@caffeine/core/intake-task/checkpoint-review";
+import { freeze } from "@caffeine/delivery/delivery-git";
+import { validatePaseoPublication } from "@caffeine/delivery/paseo";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 

@@ -1,8 +1,8 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LarkChannel, createLarkChannel } from "@larksuite/channel";
-import { openBridge } from "../../../../plugins/lark/src/bridge.ts";
-import { createSpoolChannelFactory } from "../../../../plugins/lark/src/spool-channel.ts";
+import { openBridge } from "@caffeine/lark/bridge";
+import { createSpoolChannelFactory } from "@caffeine/lark/spool-channel";
 
 const [dir, mode, id] = process.argv.slice(2) as [string, string, string];
 const spoolDir = join(dir, "spool");

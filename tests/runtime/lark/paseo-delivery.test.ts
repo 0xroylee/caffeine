@@ -9,10 +9,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveRoutes } from "../../../packages/core/src/routes/resolve.ts";
-import { appendEvents } from "../../../packages/core/src/routes/pick.ts";
-import { createPaseoDelivery, matchesReviewerReport } from "../../../packages/messaging/src/paseo-delivery.ts";
-import { validatePaseoPublication } from "../../../packages/delivery/src/paseo.ts";
+import { resolveRoutes } from "@caffeine/core/routes/resolve";
+import { appendEvents } from "@caffeine/core/routes/pick";
+import { createPaseoDelivery, matchesReviewerReport } from "@caffeine/messaging/paseo-delivery";
+import { validatePaseoPublication } from "@caffeine/delivery/paseo";
 
 test("reviewer report comparison accepts only the exact scoped frame", () => {
   const attempt = "REVIEW2-fixture";

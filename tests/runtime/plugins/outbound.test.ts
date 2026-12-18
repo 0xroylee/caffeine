@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { durableTransport } from "../../../packages/messaging/src/outbound.ts";
+import { durableTransport } from "@caffeine/messaging/outbound";
 
 test("an uncertain Slack post is pending across restart and cannot be sent twice", async () => {
   const dir = mkdtempSync(join(tmpdir(), "plugin-send-")),
@@ -177,7 +177,7 @@ for (const updated of ["implementation-pr-v1", "implementation-blocked-head"]) {
 
 for (const superseded of [false, true]) {
   test(`due blocker retry follows the ${superseded ? "new" : "current"} queue reason`, async () => {
-    const { createPluginFlow } = await import("../../../packages/messaging/src/flow.ts");
+    const { createPluginFlow } = await import("@caffeine/messaging/flow");
     const db = new DatabaseSync(":memory:");
     const stateDir = mkdtempSync(join(tmpdir(), "blocker-retry-"));
     let now = 1000;
@@ -272,7 +272,7 @@ test("a superseded rejected PR is dropped and a newly verified PR can be sent", 
 });
 
 test("a rate-limited summary is retried and its receipt enables only a later confirmation", async () => {
-  const { createPluginFlow } = await import("../../../packages/messaging/src/flow.ts");
+  const { createPluginFlow } = await import("@caffeine/messaging/flow");
   const db = new DatabaseSync(":memory:");
   let now = 1000,
     stamp = 2000,

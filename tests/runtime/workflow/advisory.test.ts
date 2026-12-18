@@ -3,9 +3,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { advise } from "../../../packages/core/src/workflow/advisory.ts";
-import { previewTrigger, triggeredRun } from "../../../packages/core/src/workflow/trigger.ts";
-import { selectDelivery } from "../../../packages/core/src/workflow/presets.ts";
+import { advise } from "@caffeine/core/workflow/advisory";
+import { previewTrigger, triggeredRun } from "@caffeine/core/workflow/trigger";
+import { selectDelivery } from "@caffeine/core/workflow/presets";
 
 test("a scheduled run is scoped to the UTC minute and stable across retries", () => {
   const options = { repo: ".", run: "runs", schedule: "5 10 * * 1" };

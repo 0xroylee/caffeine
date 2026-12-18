@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { activatePilot, pilotAttempts } from "../../../plugins/lark/src/intake-pilot.ts";
+import { activatePilot, pilotAttempts } from "@caffeine/lark/intake-pilot";
 
 function fixture() {
   const db = new DatabaseSync(":memory:");
@@ -77,7 +77,7 @@ console.log(JSON.stringify({type:"message_end",message:{role:"assistant",stopRea
 `,
       { mode: 0o700 },
     );
-    const modulePath = (s: string) => new URL("../../../plugins/lark/src/" + s + ".ts", import.meta.url).href;
+    const modulePath = (s: string) => import.meta.resolve("@caffeine/lark/" + s);
     const code = `import {DatabaseSync} from "node:sqlite";
       import {createGrill} from ${JSON.stringify(modulePath("grill-model"))};
       import {createGrillFlow} from ${JSON.stringify(modulePath("grill-flow"))};
