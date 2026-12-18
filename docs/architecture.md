@@ -26,7 +26,7 @@ flowchart TB
 
 Project knowledge such as `AGENTS.md` and the feature map sits beside the stack. See [Beside the layers](#beside-the-layers).
 
-Caffeine’s core owns layer 4. It uses the runtime and harness CLIs to start work and collect evidence. The [chat and ticket plugins](plugins.md) connect Slack, Lark, GitHub and Linear at layer 5. Its [intake interview](../apps/lark/src/grill-model.ts) runs in a Pi subprocess.
+Caffeine’s core owns layer 4. It uses the runtime and harness CLIs to start work and collect evidence. The [chat and ticket plugins](plugins.md) connect Slack, Lark, GitHub and Linear at layer 5. Its [intake interview](../plugins/lark/src/grill-model.ts) runs in a Pi subprocess.
 
 ## Layer 1: models
 
@@ -46,12 +46,12 @@ When a harness improves, Caffeine gets the improvement without a code change. Ch
 
 ## Shared execution
 
-The [root Bun workspace](../package.json) contains three apps and seven private packages. Run builds, tests, Oxlint, Biome and TypeScript from the repository root. The [dependency checks](../tests/runtime/import-boundaries.test.ts) enforce these boundaries.
+The [root Bun workspace](../package.json) contains the CLI app, seven shared packages and two optional transport plugins. Run builds, tests, Oxlint, Biome and TypeScript from the repository root. The [dependency checks](../tests/runtime/import-boundaries.test.ts) enforce these boundaries.
 
 | Workspace | Responsibility |
 | --- | --- |
 | `apps/cli` | Command entry points for jobs, delivery, routes, scoring and benchmarks |
-| `apps/lark`, `apps/slack` | Listener setup, transport SDKs and conversations |
+| `plugins/lark`, `plugins/slack` | Optional listeners, transport SDKs and conversations |
 | `packages/core` | Blueprint, Benchmark, Upgrade, routes, scoring, checkpoints and saved job and performance data |
 | `packages/plugin-contract` | First-party capability types and integration contracts |
 | `packages/runtimes` | Herdr, Orca, Paseo and the Pi harness |
@@ -59,6 +59,8 @@ The [root Bun workspace](../package.json) contains three apps and seven private 
 | `packages/publication` | Reviewed pull request publication |
 | `packages/messaging` | Ticket adapters, shared queue and dispatch |
 | `packages/reporting` | Terminal board, performance reports and trial imports |
+
+Messaging and reporting stay in `packages/` so callers can share their interfaces. The minimal build omits both packages and all transport plugins. The core-only build adds reporting. The full build also includes messaging, Lark and Slack.
 
 The [build](../scripts/build.ts) selects fixed entry points and writes Node commands under `runtime/`. Standalone intake scripts travel with their skill. The root manifest records the profile and every runtime file. The [profile checks](../tests/runtime/core-only.test.ts) build without omitted workspaces and verify the remaining commands.
 
@@ -128,7 +130,7 @@ Each of these started as a sentence in a skill and moved into code when the sent
 
 Start in Claude Code or Codex with `/intake-task` or `$intake-task`. Describe the change or supply a GitHub issue URL. The result can stay in the checkout or go to an authorized PR.
 
-The [messaging plugin](plugins.md) connects Slack and Lark to the same [ticket adapters](../packages/messaging/src/config.ts), [delivery queue](../packages/messaging/src/delivery-queue.ts) and [Paseo worker](../packages/messaging/src/paseo-delivery.ts). The listeners handle their own SDKs and conversations. Lark owns cards, attachments and group records. The board and job commands load [read-only group views](../apps/lark/src/views.ts) on demand.
+The [messaging plugin](plugins.md) connects Slack and Lark to the same [ticket adapters](../packages/messaging/src/config.ts), [delivery queue](../packages/messaging/src/delivery-queue.ts) and [Paseo worker](../packages/messaging/src/paseo-delivery.ts). The listeners handle their own SDKs and conversations. Lark owns cards, attachments and group records. The board and job commands load [read-only group views](../plugins/lark/src/views.ts) on demand.
 
 The reporting plugin renders the [terminal board](../packages/reporting/src/board-main.ts) and [imports and compares trial samples](../packages/reporting/src/performance-main.ts). Core saves checkpoints and collects delivery samples independently. The [minimal build](../CONTRIBUTING.md#build-from-source) omits both plugins. All runtimes, review gates, Benchmark and Upgrade remain available. Use `caffeine checkpoint show --run DIR` for saved progress on any build.
 

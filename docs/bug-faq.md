@@ -14,7 +14,7 @@ The [compatibility rules](../.gitignore) keep that output and local listener sta
 
 ## Why did the performance CLI bundle grow to 197 KB?
 
-After Plugin Contract v1 adoption, `caffeine performance report` imported the entire reporting plugin. Bun included the checkpoint reader and 49 Effect modules in `performance/cli.mjs` even though the report uses only samples. The [performance command](../packages/reporting/src/performance-main.ts) now imports the same typed sample reader as the board. The [saved group views](../apps/lark/src/views.ts) use the progress reader without the sample store.
+After Plugin Contract v1 adoption, `caffeine performance report` imported the entire reporting plugin. Bun included the checkpoint reader and 49 Effect modules in `performance/cli.mjs` even though the report uses only samples. The [performance command](../packages/reporting/src/performance-main.ts) now imports the same typed sample reader as the board. The [saved group views](../plugins/lark/src/views.ts) use the progress reader without the sample store.
 
 Before code splitting, the fix reduced the bundle from 197,457 to 16,620 bytes with Bun 1.4.4. The entry file now imports shared chunks. From the repository root, run `bun run build` and `bun run check:bundles` to check the [24 KiB limit including shared imports](../scripts/build.ts). Run `bun test tests/runtime/core-only.test.ts` to [check the build inputs](../tests/runtime/core-only.test.ts).
 
@@ -36,7 +36,7 @@ Previously, a sent blocker notice stopped all checks. The [queue test](../tests/
 
 ## Why did Lark ask which repository to use and offer Paseo or Herdr?
 
-In the [handbook pilot](https://github.com/0xroylee/caffeine/issues/152), the listener already knew where to file. The [interview](../apps/lark/src/grill-model.ts) used the destination to select feature-map evidence but omitted it from the prompt when no row matched. It now passes the configured repository whenever it matches the GitHub thread, including on a format retry. The [listener test](../tests/runtime/lark/workflow.test.ts) checks that this context reaches the interview before confirmation and stays out of Board requests. [Replay both cases](../examples/benchmarks/lark-intake/README.md#configured-repository) to check that a clear request gets a brief and a conflicting destination still prompts a question.
+In the [handbook pilot](https://github.com/0xroylee/caffeine/issues/152), the listener already knew where to file. The [interview](../plugins/lark/src/grill-model.ts) used the destination to select feature-map evidence but omitted it from the prompt when no row matched. It now passes the configured repository whenever it matches the GitHub thread, including on a format retry. The [listener test](../tests/runtime/lark/workflow.test.ts) checks that this context reaches the interview before confirmation and stays out of Board requests. [Replay both cases](../examples/benchmarks/lark-intake/README.md#configured-repository) to check that a clear request gets a brief and a conflicting destination still prompts a question.
 
 ## Why did Caffeine cut a GitHub issue title off mid-sentence?
 
@@ -52,7 +52,7 @@ Change the ticket body while its link comment is being posted. The original conf
 
 ## Why did Lark ask for a GitHub URL in Linear mode?
 
-Mention the bot with `釐清` and a Linear URL. The legacy GitHub handler used to consume the command before shared intake. The [bridge](../apps/lark/src/bridge.ts) now passes the reference to the configured tracker. The [Lark test](../tests/runtime/lark/plugin-linear.test.ts) covers both a URL and an identifier and verifies that opening the brief starts no extra work.
+Mention the bot with `釐清` and a Linear URL. The legacy GitHub handler used to consume the command before shared intake. The [bridge](../plugins/lark/src/bridge.ts) now passes the reference to the configured tracker. The [Lark test](../tests/runtime/lark/plugin-linear.test.ts) covers both a URL and an identifier and verifies that opening the brief starts no extra work.
 
 ## Why did publishing a preview fail with HTTP 415?
 
@@ -104,7 +104,7 @@ In the [reviewer comparison](../examples/benchmarks/planning/README.md#compare-p
 
 ## Why does the local run show checkpoints while the selected thread shows none?
 
-On a case-sensitive filesystem, configure delivery for `user/product` and save the GitHub issue URL with `User/Product`. The board used the URL spelling as a directory name and missed both the handoff and worker evidence. The [board lookup](../apps/lark/src/board-view.ts) now matches repository names case-insensitively and uses the spelling on disk. It refuses ambiguous directories. The [checkpoint tests](../tests/runtime/lark/checkpoints.test.ts) check the exact path and selected run. The [Workers test](../tests/runtime/lark/board.test.ts) exercises the same lookup for review evidence.
+On a case-sensitive filesystem, configure delivery for `user/product` and save the GitHub issue URL with `User/Product`. The board used the URL spelling as a directory name and missed both the handoff and worker evidence. The [board lookup](../plugins/lark/src/board-view.ts) now matches repository names case-insensitively and uses the spelling on disk. It refuses ambiguous directories. The [checkpoint tests](../tests/runtime/lark/checkpoints.test.ts) check the exact path and selected run. The [Workers test](../tests/runtime/lark/board.test.ts) exercises the same lookup for review evidence.
 
 ## Why does a Paseo job still say `submitting` after the worker replied?
 

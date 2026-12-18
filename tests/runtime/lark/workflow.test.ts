@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "bun:test";
-import { openBridge } from "../../../apps/lark/src/bridge.ts";
-import { createGrill } from "../../../apps/lark/src/grill-model.ts";
-import { reportPeriod } from "../../../apps/lark/src/progress.ts";
+import { openBridge } from "../../../plugins/lark/src/bridge.ts";
+import { createGrill } from "../../../plugins/lark/src/grill-model.ts";
+import { reportPeriod } from "../../../plugins/lark/src/progress.ts";
 
 const repo = "fixture/product";
 const appId = "cli_workflow";

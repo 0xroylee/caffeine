@@ -18,7 +18,7 @@ const commands = {
 test("the workspace root owns shared tooling and no production dependencies", () => {
   const pkg = JSON.parse(readFileSync(manifest, "utf8"));
   assert.equal(pkg.private, true);
-  assert.deepEqual(pkg.workspaces, ["apps/*", "packages/*"]);
+  assert.deepEqual(pkg.workspaces, ["apps/*", "packages/*", "plugins/*"]);
   for (const tool of ["oxlint", "typescript", "@biomejs/biome"]) assert.ok(pkg.devDependencies[tool]);
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.optionalDependencies, undefined);

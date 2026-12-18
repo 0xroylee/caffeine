@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { DatabaseSync } from "node:sqlite";
-import { createIntake } from "../../../apps/lark/src/intake.ts";
-import { createIssueFlow } from "../../../apps/lark/src/github.ts";
-import type { LarkMessage } from "../../../apps/lark/src/grill-flow.ts";
+import { createIntake } from "../../../plugins/lark/src/intake.ts";
+import { createIssueFlow } from "../../../plugins/lark/src/github.ts";
+import type { LarkMessage } from "../../../plugins/lark/src/grill-flow.ts";
 
 function message(id: string, text: string, time: number, user = "owner", parent?: string): LarkMessage {
   return { id, text, author: { userId: user }, raw: { createTime: time,

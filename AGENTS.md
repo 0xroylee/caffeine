@@ -25,7 +25,7 @@ Open a doc below only when the task needs it.
 | [runtime-adapter-plan](docs/runtime-adapter-plan.md) | Design and acceptance plan for Herdr and Paseo workers |
 | [CONTRIBUTING](CONTRIBUTING.md) | Source builds, releases and skill benchmark prompts |
 
-For changes to apps, packages or the runtime, follow the [development guide](apps/cli/AGENTS.md).
+For changes to apps, packages, plugins or the runtime, follow the [development guide](apps/cli/AGENTS.md).
 
 For new delivery work, use the [default delivery path](README.md#default-delivery-path). Bring the same confirmed issue brief into Paseo kickoff.
 

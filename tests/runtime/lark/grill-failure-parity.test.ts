@@ -51,7 +51,7 @@ async function observe(kind: Failure, baselineRoot?: string) {
     writeFileSync(join(bin, "git"), `#!/bin/sh\n${script}\n`, { mode: 0o700 });
   }
   const base = baselineRoot ? join(baselineRoot, "automation/caffeine/lark") :
-    join(import.meta.dir, "../../../apps/lark/src");
+    join(import.meta.dir, "../../../plugins/lark/src");
   const moduleName = (name: string) => pathToFileURL(join(base, name +
     (baselineRoot ? ".mjs" : ".ts"))).href;
   const code = `

@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { Effect, Fiber } from "effect";
-import { larkRequest } from "../../../apps/lark/src/http.ts";
+import { larkRequest } from "../../../plugins/lark/src/http.ts";
 
 test("Lark requests preserve request data and reject redirects", async () => {
   let captured: Request | undefined;

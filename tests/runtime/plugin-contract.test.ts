@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { DatabaseSync } from "node:sqlite";
 import { githubPublicationManifest } from "../../packages/publication/src/open-reviewed-pr.ts";
-import { createLarkPlugin } from "../../apps/lark/src/bridge.ts";
+import { createLarkPlugin } from "../../plugins/lark/src/bridge.ts";
 import { createGithubPlugin } from "../../packages/messaging/src/github.ts";
 import { createLinearPlugin } from "../../packages/messaging/src/linear.ts";
-import { createSlackPlugin } from "../../apps/slack/src/slack.ts";
+import { createSlackPlugin } from "../../plugins/slack/src/slack.ts";
 import { readProgress } from "../../packages/reporting/src/board-view.ts";
 import { reportingPlugin } from "../../packages/reporting/src/plugin.ts";
 import { readReportSamples } from "../../packages/reporting/src/report.ts";

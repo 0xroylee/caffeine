@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { resolveRoutes } from "../../packages/core/src/routes/resolve.ts";
 import { loadHostSnapshot } from "../../packages/core/src/routes/host.ts";
-import { createGrill } from "../../apps/lark/src/grill-model.ts";
+import { createGrill } from "../../plugins/lark/src/grill-model.ts";
 
 const scripts = resolve(import.meta.dir, "../../skills/intake-task/scripts");
 test("coordinator rejects unsupported mode and effort in every layer", () => {

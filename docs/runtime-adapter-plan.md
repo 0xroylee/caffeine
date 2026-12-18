@@ -8,7 +8,7 @@ An operator on one host can start a job on Herdr or Paseo. They can see which sy
 
 Success means four things. Each confirmed write reaches the single worker identified by the job record. A lost response never leads to a second launch or a second prompt. Saved history stays readable when either backend is down. Existing Lark delivery jobs behave as they do today.
 
-Production Lark jobs remain under the existing Paseo delivery route. The local CLI can read those jobs and directs operators to their Lark thread for actions. [Delivery wiring](../apps/lark/src/bridge.ts) · [Queue seam](../packages/messaging/src/delivery-queue.ts)
+Production Lark jobs remain under the existing Paseo delivery route. The local CLI can read those jobs and directs operators to their Lark thread for actions. [Delivery wiring](../plugins/lark/src/bridge.ts) · [Queue seam](../packages/messaging/src/delivery-queue.ts)
 
 ## Local Pi adapters
 
@@ -147,7 +147,7 @@ Retrying the same start key returns the original job even if the default has cha
 
 ## History and older Paseo compatibility
 
-Lark rows in `implementation_jobs` are listed as `lark:<owner>/<repo>#<issue>`, owned by Paseo, with the identity `run_id`. They are read in place with no migration and no rewrite. Older agent records with no `persistence` or `workspaceId` keep the current board rules, and a missing field cannot establish ownership. Legacy handoffs with no `deliveryVersion` keep their existing refusal. Claims made before run-length routing keep their replay rule. Attribution across systems keeps the board's rule. A Paseo Pi session shows as "also open in Herdr" only when exactly one pane matches both the checkout and the session path and exactly one saved record claims that path. Work is never routed by checkout, title prefix or first match. [Saved-record rules](../apps/lark/src/board-view.ts)
+Lark rows in `implementation_jobs` are listed as `lark:<owner>/<repo>#<issue>`, owned by Paseo, with the identity `run_id`. They are read in place with no migration and no rewrite. Older agent records with no `persistence` or `workspaceId` keep the current board rules, and a missing field cannot establish ownership. Legacy handoffs with no `deliveryVersion` keep their existing refusal. Claims made before run-length routing keep their replay rule. Attribution across systems keeps the board's rule. A Paseo Pi session shows as "also open in Herdr" only when exactly one pane matches both the checkout and the session path and exactly one saved record claims that path. Work is never routed by checkout, title prefix or first match. [Saved-record rules](../plugins/lark/src/board-view.ts)
 
 ## When one backend fails
 

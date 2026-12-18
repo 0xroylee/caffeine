@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openBridge } from "../../../apps/lark/src/bridge.ts";
+import { openBridge } from "../../../plugins/lark/src/bridge.ts";
 import type { Ticket, TicketTracker } from "../../../packages/messaging/src/contracts.ts";
 import type { Tracker } from "../../../packages/messaging/src/github.ts";
 

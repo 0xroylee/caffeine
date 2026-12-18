@@ -32,6 +32,7 @@ test("switching profiles in place removes stale commands and preserves saved che
     for (const path of [
       "apps",
       "packages",
+      "plugins",
       "package.json",
       "scripts/build.ts",
       "runtime/workers/herdr-submit.ts",

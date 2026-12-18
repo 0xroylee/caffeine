@@ -13,7 +13,7 @@ export interface LarkViews {
 
 // Resolve only the bundled plugin beside this CLI, never a path from the caller.
 export async function larkViews(): Promise<LarkViews> {
-  const path = import.meta.url.endsWith(".ts") ? "../../../../apps/lark/src/views.ts" : "../lark/views.mjs";
+  const path = import.meta.url.endsWith(".ts") ? "../../../../plugins/lark/src/views.ts" : "../lark/views.mjs";
   const entry = new URL(path, import.meta.url);
   const manifest = new URL("../../.node-runtime", import.meta.url);
   if (

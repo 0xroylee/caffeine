@@ -28,9 +28,9 @@ test("delivery, reports and saved job reads stay independent of unused modules",
     ],
     [
       "apps/cli/src/job-main.ts",
-      /(?:^|\/)(?:apps\/(?:slack|lark)|packages\/(?:messaging|reporting))\//,
+      /(?:^|\/)(?:plugins\/[^/]+|packages\/(?:messaging|reporting))\//,
     ],
-    ["apps/lark/src/views.ts", /(?:^|\/)src\/performance\/store\.ts$/],
+    ["plugins/lark/src/views.ts", /(?:^|\/)src\/performance\/store\.ts$/],
     [
       "packages/core/src/jobs/store.ts",
       /(?:^|\/)packages\/runtimes\/src\/(?:.+-runtime|pi-harness)\.ts$/,
@@ -62,7 +62,7 @@ for (const profile of ["minimal", "core-only"]) {
     const root = join(import.meta.dirname, "../..");
     const dir = mkdtempSync(join(tmpdir(), "caffeine-core-"));
     try {
-      const excluded = ["apps/lark", "apps/slack", "packages/messaging"];
+      const excluded = ["packages/messaging"];
       if (minimal) excluded.push("packages/reporting");
       for (const path of [
         "apps",
@@ -81,6 +81,7 @@ for (const profile of ["minimal", "core-only"]) {
         });
       }
       // Link only the copied workspaces. A link to the real checkout would hide missing sources.
+      assert.equal(existsSync(join(dir, "plugins")), false);
       const deps = new Set<string>();
       mkdirSync(join(dir, "node_modules/@caffeine"), { recursive: true });
       for (const folder of ["apps", "packages"]) {
@@ -161,7 +162,7 @@ for (const profile of ["minimal", "core-only"]) {
 
       if (minimal) {
         // Adding Slack and the shared worker must not pull in Lark or reporting.
-        for (const path of ["apps/slack", "packages/messaging"]) {
+        for (const path of ["plugins/slack", "packages/messaging"]) {
           cpSync(join(root, path), join(dir, path), { recursive: true });
         }
         symlinkSync(
@@ -171,7 +172,7 @@ for (const profile of ["minimal", "core-only"]) {
         );
         const slack = await Bun.build({
           entrypoints: [
-            join(dir, "apps/slack/src/slack-main.ts"),
+            join(dir, "plugins/slack/src/slack-main.ts"),
             join(dir, "packages/messaging/src/delivery-worker-main.ts"),
           ],
           target: "node",

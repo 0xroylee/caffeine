@@ -94,7 +94,7 @@ test("Workers reads only uniquely bound Herdr Pi panes on request", () => {
       return res.stdout;
     };
     const run = (view: string, ...flags: string[]) =>
-      snapshot(process.execPath, "../../../apps/lark/src/board-main.ts", view, ...flags);
+      snapshot(process.execPath, "../../../plugins/lark/src/board-main.ts", view, ...flags);
     const plain = run("workers");
     assert.doesNotMatch(plain, /Herdr|example\/session/);
     run("activity", "--herdr");

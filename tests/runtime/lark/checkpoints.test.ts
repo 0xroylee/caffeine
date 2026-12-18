@@ -9,7 +9,7 @@ import { test } from "bun:test";
 import stringWidth from "string-width";
 import { latestProgress, saveProgress } from "../../../packages/core/src/checkpoints.ts";
 import { boardFrame } from "../../../packages/reporting/src/board-layout.ts";
-import { emptyBoard, issuePath, loadProgress } from "../../../apps/lark/src/board-view.ts";
+import { emptyBoard, issuePath, loadProgress } from "../../../plugins/lark/src/board-view.ts";
 
 const caffeine = join(import.meta.dirname, "../../../scripts/caffeine");
 const issue = "https://github.com/User/Product/issues/7";

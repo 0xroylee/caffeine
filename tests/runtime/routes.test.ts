@@ -96,7 +96,7 @@ test("the route settings shape of a config and a task has one owner (#96)", () =
   const { readFileSync } = require("node:fs") as typeof import("node:fs");
   const { join } = require("node:path") as typeof import("node:path");
   const root = join(import.meta.dir, "../..");
-  const files = [...new Bun.Glob("{apps,packages}/*/src/**/*.ts").scanSync({ cwd: root })];
+  const files = [...new Bun.Glob("{apps,packages,plugins}/*/src/**/*.ts").scanSync({ cwd: root })];
   const declares = (pattern: RegExp) =>
     files.filter((f) => pattern.test(readFileSync(join(root, f), "utf8"))).sort();
   expect(declares(/\bmodels\?: Record</)).toEqual(["packages/core/src/routes/resolve.ts"]);

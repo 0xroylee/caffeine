@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { board } from "@vercel/board";
 import { local } from "@vercel/board/backend-local";
 import { test } from "bun:test";
-import { readBoard, stage } from "../../../apps/lark/src/board-view.ts";
+import { readBoard, stage } from "../../../plugins/lark/src/board-view.ts";
 
 test("terminal joins only the selected Board thread, delivery and issue workspace", async () => {
   const scope = mkdtempSync(join(tmpdir(), "caffeine-terminal-"));
@@ -144,7 +144,7 @@ test("terminal joins only the selected Board thread, delivery and issue workspac
 
     writeFileSync(release, JSON.stringify({ ...ids, prUrl: pr }));
     for (const [bin, entry] of [
-      ["bun", "../../../apps/lark/src/board-main.ts"],
+      ["bun", "../../../plugins/lark/src/board-main.ts"],
       ["bun", "../../../runtime/lark/board.mjs"],
       ["node", "../../../runtime/lark/board.mjs"],
     ] as const) {
