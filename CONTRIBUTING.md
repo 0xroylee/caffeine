@@ -13,6 +13,8 @@ bun install --frozen-lockfile
 bun run check
 ```
 
+Use workspace exports for imports across packages, including in runtime tests. For example, import `openBridge` from `@caffeine/lark/bridge`. Within a workspace, use relative imports such as `./bridge.ts`. For a subprocess that needs a source file, resolve the workspace export before spawning it. Keep actual filesystem paths for build inputs, release bundles and checks that run before installation.
+
 When updating an older checkout, `caffeine update` reads the previous profile and rebuilds at the root. If the old publisher is still installed, the installer links missing skill references under `automation/caffeine/skills/` to their new locations. This keeps saved handoffs readable without changing their receipts. Update any listener service that points to the previous directory. The [listener guide](runtime/lark/README.md#install-the-listener) covers the new paths. Keep using the same environment file and state directory.
 
 Run `bun run build` for the full build, `bun run build:minimal` for the minimal build, or `bun run build --core-only` for the core-only build. Run `bun run lint` or `bun run typecheck` for individual checks.

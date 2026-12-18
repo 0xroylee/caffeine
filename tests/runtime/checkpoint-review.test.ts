@@ -4,7 +4,7 @@ import {
   checkAcceptance,
   checkEvidence,
   type ReviewPlan,
-} from "../../packages/core/src/intake-task/checkpoint-review.ts";
+} from "@caffeine/core/intake-task/checkpoint-review";
 
 const tree = "b".repeat(40);
 const baseline_commit = "a".repeat(40);

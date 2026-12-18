@@ -13,13 +13,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
-import { startJob, statusJob, resumeJob, sendJob } from "../../../packages/delivery/src/jobs.ts";
-import { createOrcaRuntime, orcaRuntime } from "../../../packages/runtimes/src/orca-runtime.ts";
-import { openJobs, type SavedJob } from "../../../packages/core/src/jobs/store.ts";
-import type { OrcaInventory } from "../../../packages/runtimes/src/orca-identity.ts";
-import { turn } from "../../../packages/delivery/src/delivery-worker.ts";
-import { Refused, workerSettings } from "../../../packages/core/src/jobs/runtime.ts";
-import { piHarness } from "../../../packages/runtimes/src/pi-harness.ts";
+import { startJob, statusJob, resumeJob, sendJob } from "@caffeine/delivery/jobs";
+import { createOrcaRuntime, orcaRuntime } from "@caffeine/runtimes/orca-runtime";
+import { openJobs, type SavedJob } from "@caffeine/core/jobs/store";
+import type { OrcaInventory } from "@caffeine/runtimes/orca-identity";
+import { turn } from "@caffeine/delivery/delivery-worker";
+import { Refused, workerSettings } from "@caffeine/core/jobs/runtime";
+import { piHarness } from "@caffeine/runtimes/pi-harness";
 import submitExtension from "../../../runtime/workers/herdr-submit.ts";
 
 test("Orca verifies the pinned Pi thinking level and reports drift before submitting", async () => {

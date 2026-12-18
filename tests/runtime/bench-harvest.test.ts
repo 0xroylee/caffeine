@@ -2,11 +2,11 @@ import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { ensureReadOnlyGh } from "../../packages/core/src/score/github.ts";
-import { canonicalYamlFile, yaml } from "../../packages/core/src/intake-task/factory-settings.ts";
-import { harvest } from "../../packages/core/src/bench/harvest.ts";
-import type { HarvestGithub, Issue } from "../../packages/core/src/score/github.ts";
-import { readEvalFiles } from "../../packages/core/src/bench/eval-files.ts";
+import { ensureReadOnlyGh } from "@caffeine/core/score/github";
+import { canonicalYamlFile, yaml } from "@caffeine/core/intake-task/factory-settings";
+import { harvest } from "@caffeine/core/bench/harvest";
+import type { HarvestGithub, Issue } from "@caffeine/core/score/github";
+import { readEvalFiles } from "@caffeine/core/bench/eval-files";
 const paths: string[] = [];
 afterEach(() => { for (const p of paths.splice(0)) rmSync(p, { recursive: true, force: true }); });
 function fixture() {
@@ -14,7 +14,7 @@ function fixture() {
   const repo = join(root, "repo"), bin = join(root, "bin"); mkdirSync(repo); mkdirSync(bin); mkdirSync(join(repo, ".caffeine")); writeFileSync(join(repo, ".caffeine/factory.yaml"), "name: Test\n");
   const fake = join(bin, "gh");
   writeFileSync(fake, `#!/bin/sh\ncase "$*" in\n  "repo view --json nameWithOwner -q .nameWithOwner") echo demo/repo ;;\n  "pr view "*" --json closingIssuesReferences,mergeCommit,state,title") echo '{"state":"MERGED","title":"Fix four things","mergeCommit":{"oid":"${"b".repeat(40)}"},"closingIssuesReferences":[{"number":42,"repository":{"nameWithOwner":"demo/repo"}}]}' ;;\n  "api repos/demo/repo/commits/"*) echo '{"parents":[{"sha":"${"a".repeat(40)}"}]}' ;;\n  "api repos/demo/repo/issues/42") printf '%s\\n' '{"title":"Task","body":"Goal: fix it\\n\\n## Acceptance\\n- It works"}' ;;\n  "api repos/demo/repo/issues/42/comments?per_page=100&page=1") echo '[]' ;;\n  *) echo "WRITE OR UNKNOWN: $*" >&2; exit 1 ;;\nesac\n`); chmodSync(fake, 0o755);
-  const run = (...args: string[]) => spawnSync(process.execPath, [resolve(import.meta.dir, "../../apps/cli/src/bench-main.ts"), ...args, "--repo", repo], { encoding: "utf8", env: { ...process.env, PATH: bin } });
+  const run = (...args: string[]) => spawnSync(process.execPath, [import.meta.resolveSync("@caffeine/cli/bench-main"), ...args, "--repo", repo], { encoding: "utf8", env: { ...process.env, PATH: bin } });
   const runNodeWith = (env: NodeJS.ProcessEnv, ...args: string[]) => spawnSync(Bun.which("node")!, [resolve(import.meta.dir, "../../runtime/bench/cli.mjs"), ...args, "--repo", repo], { encoding: "utf8", env: { ...process.env, PATH: bin, ...env } });
   const runNode = (...args: string[]) => runNodeWith({}, ...args);
   return { root, repo, run, runNode, runNodeWith, fake, bin };

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { linearTracker } from "../../../packages/messaging/src/linear.ts";
+import { linearTracker } from "@caffeine/messaging/linear";
 
 test("Linear tracker paginates, creates, reads and reconciles a GitHub comment", async () => {
   const marker = "<!-- marker -->",

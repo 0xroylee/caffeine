@@ -1,16 +1,16 @@
 import { expect, test } from "bun:test";
 import { DatabaseSync } from "node:sqlite";
-import { githubPublicationManifest } from "../../packages/publication/src/open-reviewed-pr.ts";
-import { createLarkPlugin } from "../../plugins/lark/src/bridge.ts";
-import { createGithubPlugin } from "../../packages/messaging/src/github.ts";
-import { createLinearPlugin } from "../../packages/messaging/src/linear.ts";
-import { createSlackPlugin } from "../../plugins/slack/src/slack.ts";
-import { readProgress } from "../../packages/reporting/src/board-view.ts";
-import { reportingPlugin } from "../../packages/reporting/src/plugin.ts";
-import { readReportSamples } from "../../packages/reporting/src/report.ts";
-import { herdrPlugin, herdrRuntime } from "../../packages/runtimes/src/herdr-runtime.ts";
-import { orcaPlugin, orcaRuntime } from "../../packages/runtimes/src/orca-runtime.ts";
-import { paseoPlugin, paseoRuntime } from "../../packages/runtimes/src/paseo-runtime.ts";
+import { githubPublicationManifest } from "@caffeine/publication/open-reviewed-pr";
+import { createLarkPlugin } from "@caffeine/lark/bridge";
+import { createGithubPlugin } from "@caffeine/messaging/github";
+import { createLinearPlugin } from "@caffeine/messaging/linear";
+import { createSlackPlugin } from "@caffeine/slack/slack";
+import { readProgress } from "@caffeine/reporting/board-view";
+import { reportingPlugin } from "@caffeine/reporting/plugin";
+import { readReportSamples } from "@caffeine/reporting/report";
+import { herdrPlugin, herdrRuntime } from "@caffeine/runtimes/herdr-runtime";
+import { orcaPlugin, orcaRuntime } from "@caffeine/runtimes/orca-runtime";
+import { paseoPlugin, paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
 
 test("first-party plugin declarations match their production bindings", async () => {
   const db = new DatabaseSync(":memory:");

@@ -4,7 +4,7 @@ import { existsSync, realpathSync, mkdtempSync, mkdirSync, readFileSync, readdir
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createPaseoDelivery as candidate } from "../../../packages/messaging/src/paseo-delivery.ts";
+import { createPaseoDelivery as candidate } from "@caffeine/messaging/paseo-delivery";
 
 const baselineRoot = process.argv[2];
 if (!baselineRoot) throw new Error("Supply the baseline export directory");

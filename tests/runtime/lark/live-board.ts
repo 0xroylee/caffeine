@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createLarkChannel } from "@larksuite/channel";
-import { groupDirectory } from "../../../plugins/lark/src/state-paths.ts";
+import { groupDirectory } from "@caffeine/lark/state-paths";
 
 type Job = { root: string; issue_url: string; pr_url: string; run_id: string };
 const pkg = join(import.meta.dirname, "../../..");

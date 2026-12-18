@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { resolveBlueprint } from "../../../packages/core/src/workflow/blueprint.ts";
+import { resolveBlueprint } from "@caffeine/core/workflow/blueprint";
 import {
   createWorkflow,
   current,
@@ -15,7 +15,7 @@ import {
   step,
   validateWorkflow,
   type Workflow,
-} from "../../../packages/core/src/workflow/engine.ts";
+} from "@caffeine/core/workflow/engine";
 
 const raw = parse(
   readFileSync(join(import.meta.dirname, "../workers/qa-factory.yaml"), "utf8"),

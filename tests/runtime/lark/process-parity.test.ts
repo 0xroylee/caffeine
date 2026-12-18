@@ -12,7 +12,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 const cases = {
   silent: "exit 7",
@@ -59,8 +58,9 @@ async function runFixture(site: Site, kind: keyof typeof cases, runtime: string)
     }
   }
   fake(site === "tracker" ? "gh" : site, cases[kind]);
-  const modulePath = site === "tracker" ? "github.ts" : "paseo-delivery.ts";
-  const moduleUrl = pathToFileURL(join(import.meta.dir, "../../../packages/messaging/src", modulePath)).href;
+  const moduleUrl = import.meta.resolve(
+    site === "tracker" ? "@caffeine/messaging/github" : "@caffeine/messaging/paseo-delivery",
+  );
   const invoke = site !== "tracker"
     ? `await m.createPaseoDelivery({repo:'owner/repo',stateDir:process.argv[1]}).advance({
         root:'r',issueUrl:'https://github.com/owner/repo/issues/9',request:'r',accepted:'a'})`

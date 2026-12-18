@@ -7,8 +7,8 @@ import { stripVTControlCharacters } from "node:util";
 import { test } from "bun:test";
 import stringWidth from "string-width";
 import { Chalk } from "chalk";
-import { boardFrame, pages } from "../../../packages/reporting/src/board-layout.ts";
-import { emptyBoard, type Thread } from "../../../packages/reporting/src/board-view.ts";
+import { boardFrame, pages } from "@caffeine/reporting/board-layout";
+import { emptyBoard, type Thread } from "@caffeine/reporting/board-view";
 
 test("the Node bundle displays the skill policy installed beside it", () => {
   const root = mkdtempSync(join(tmpdir(), "board-policy-"));
@@ -56,12 +56,12 @@ stages:
 `;
   try {
     const targets = [
-      [process.execPath, "../../../plugins/lark/src/board-main.ts"],
-      ["node", "../../../runtime/lark/board.mjs"],
+      [process.execPath, import.meta.resolveSync("@caffeine/lark/board-main")],
+      ["node", join(import.meta.dirname, "../../../runtime/lark/board.mjs")],
     ] as const;
     for (const [runtime, entry] of targets) {
       const snapshot = (args: string[], env: NodeJS.ProcessEnv = {}) =>
-        spawnSync(runtime, [join(import.meta.dirname, entry), "--snapshot", ...args], {
+        spawnSync(runtime, [entry, "--snapshot", ...args], {
           encoding: "utf8",
           env: { PATH: process.env.PATH, HOME: root, XDG_STATE_HOME: root, ...env },
         });

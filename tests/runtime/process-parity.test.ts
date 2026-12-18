@@ -46,7 +46,7 @@ test("dispatch preserves Node diagnostics for unterminated stderr and signals", 
       try {
         const entry = host === "node"
           ? join(root, "skills/intake-task/scripts/dispatch-once.mjs")
-          : join(root, "apps/cli/src/dispatch-once-main.ts");
+          : import.meta.resolveSync("@caffeine/cli/dispatch-once-main");
         const args = [entry, "--repo", "fixture/product", "--issue", "17", "--revision", "v1",
           "--route", "implementation-to-pr", "--workspace", "fixture-workspace", "--model",
           "fixture-coordinator", "--effort", "high", "--wait-ms", "0", "--state",

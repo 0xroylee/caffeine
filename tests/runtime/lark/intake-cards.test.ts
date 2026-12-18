@@ -1,14 +1,14 @@
 import { generateKeyPairSync, verify } from "node:crypto";
-import { productClient, type ProductClient, type Draft } from "../../../plugins/lark/src/product-action.ts";
+import { productClient, type ProductClient, type Draft } from "@caffeine/lark/product-action";
 import { test, expect, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { openBridge } from "../../../plugins/lark/src/bridge.ts";
-import { createGrill, validateDecision } from "../../../plugins/lark/src/grill-model.ts";
-import { groupDirectory } from "../../../plugins/lark/src/state-paths.ts";
-import type { Grill } from "../../../plugins/lark/src/grill-flow.ts";
+import { openBridge } from "@caffeine/lark/bridge";
+import { createGrill, validateDecision } from "@caffeine/lark/grill-model";
+import { groupDirectory } from "@caffeine/lark/state-paths";
+import type { Grill } from "@caffeine/lark/grill-flow";
 
 const intent = {
   question: "想新增什麼？",

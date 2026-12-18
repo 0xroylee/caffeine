@@ -4,8 +4,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { checkRoutes } from "../../packages/core/src/routes/catalog.ts";
-import { resolveRoutes } from "../../packages/core/src/routes/resolve.ts";
+import { checkRoutes } from "@caffeine/core/routes/catalog";
+import { resolveRoutes } from "@caffeine/core/routes/resolve";
 
 test("fresh dispatch rejects invalid coordinator effort before claim or launch", () => {
   const dir = mkdtempSync(join(tmpdir(), "explicit-p2a-"));

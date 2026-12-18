@@ -4,9 +4,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, realpa
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { LarkChannel, createLarkChannel } from "@larksuite/channel";
-import { openBridge } from "../../../plugins/lark/src/bridge.ts";
-import { createSpoolChannelFactory } from "../../../plugins/lark/src/spool-channel.ts";
-import { groupDirectory } from "../../../plugins/lark/src/state-paths.ts";
+import { openBridge } from "@caffeine/lark/bridge";
+import { createSpoolChannelFactory } from "@caffeine/lark/spool-channel";
+import { groupDirectory } from "@caffeine/lark/state-paths";
 
 const scratch = realpathSync(import.meta.dir);
 const fixture = (id: string) => ({ header: { event_id: `ev_${id}` }, event: {

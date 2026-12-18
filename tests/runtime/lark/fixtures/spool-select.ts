@@ -17,10 +17,10 @@ sdk.LarkChannel.prototype.connect = async function () {
   channel.safety.setBotIdentity(channel.botIdentity);
   channel.registerDispatcherHandlers();
 };
-const actual = await import("../../../../plugins/lark/src/bridge.ts");
+const actual = await import("@caffeine/lark/bridge");
 const realOpenBridge = actual.openBridge;
 let bridge: ReturnType<typeof actual.openBridge> | undefined;
-mock.module("../../../../plugins/lark/src/bridge.ts", () => ({ ...actual, openBridge: (opts: Parameters<typeof actual.openBridge>[0]) => {
+mock.module("@caffeine/lark/bridge", () => ({ ...actual, openBridge: (opts: Parameters<typeof actual.openBridge>[0]) => {
   bridge = realOpenBridge({ ...opts, request: async (req) => req.url.includes("tenant_access_token")
     ? Response.json({ code: 0, tenant_access_token: "fixture" })
     : Response.json({ code: 0, data: { message_id: "om_ack_fixture" } }) });
@@ -50,5 +50,5 @@ const timer = setInterval(() => {
     process.kill(process.pid, "SIGTERM");
   } else if (Date.now() > deadline) { clearInterval(timer); process.exit(4); }
 }, 25);
-try { await import("../../../../plugins/lark/src/cli-main.ts"); }
+try { await import("@caffeine/lark/cli-main"); }
 finally { clearInterval(timer); console.log = log; }

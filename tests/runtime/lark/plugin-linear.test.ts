@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openBridge } from "../../../plugins/lark/src/bridge.ts";
-import type { Ticket, TicketTracker } from "../../../packages/messaging/src/contracts.ts";
-import type { Tracker } from "../../../packages/messaging/src/github.ts";
+import { openBridge } from "@caffeine/lark/bridge";
+import type { Ticket, TicketTracker } from "@caffeine/messaging/contracts";
+import type { Tracker } from "@caffeine/messaging/github";
 
 test("Lark Linear mode uses the same confirmed brief and GitHub delivery queue", async () => {
   const root = mkdtempSync(join(tmpdir(), "lark-linear-"));

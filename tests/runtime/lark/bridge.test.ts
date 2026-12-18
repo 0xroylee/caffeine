@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { test } from "bun:test";
-import { openBridge } from "../../../plugins/lark/src/bridge.ts";
+import { openBridge } from "@caffeine/lark/bridge";
 
 async function* bridgeCases() {
   const tmp = mkdtempSync(join(tmpdir(), "lark-board-fixture-"));

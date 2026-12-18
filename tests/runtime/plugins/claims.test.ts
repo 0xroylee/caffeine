@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDeliveryClaims } from "../../../packages/messaging/src/claims.ts";
+import { openDeliveryClaims } from "@caffeine/messaging/claims";
 
 test("claims isolate different tickets and persist ownership for duplicate retries", () => {
   const dir = mkdtempSync(join(tmpdir(), "ticket-claims-"));

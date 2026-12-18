@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createGrill, validateDecision } from '../../../plugins/lark/src/grill-model.ts';
+import { createGrill, validateDecision } from '@caffeine/lark/grill-model';
 
 test('host controls the interview prompt, model, and question limit', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'caffeine-grill-'));
@@ -106,7 +106,7 @@ console.log(JSON.stringify({brief:'Result for this task.'}));
       { mode: 0o700 },
     );
     const invocation = `import { createGrill } from ${
-      JSON.stringify(new URL('../../../plugins/lark/src/grill-model.ts', import.meta.url).href)
+      JSON.stringify(import.meta.resolve("@caffeine/lark/grill-model"))
     };
       console.log(JSON.stringify(await createGrill(process.argv[1])({request:'@private-group-message',history:[],answer:null,images:[process.env.FIXTURE_IMAGE]}))); `;
     const output = execFileSync(process.execPath, ['--input-type=module', '-e', invocation, settings], {

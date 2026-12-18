@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { validateAdjudication, validateDispute } from "../../../packages/delivery/src/adjudication.ts";
-import type { ReviewPlan } from "../../../packages/core/src/intake-task/checkpoint-review.ts";
-import type { Decision } from "../../../packages/delivery/src/paseo.ts";
+import { validateAdjudication, validateDispute } from "@caffeine/delivery/adjudication";
+import type { ReviewPlan } from "@caffeine/core/intake-task/checkpoint-review";
+import type { Decision } from "@caffeine/delivery/paseo";
 
 const tree = "a".repeat(40);
 const plan: ReviewPlan = {

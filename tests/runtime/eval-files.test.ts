@@ -6,9 +6,9 @@ import { dirname, join } from "node:path";
 import { Effect } from "effect";
 import Ajv2020 from "ajv/dist/2020.js";
 import { parse } from "yaml";
-import { readFactorySettings, resolveFactoryRoutes } from "../../packages/core/src/intake-task/factory-settings.ts";
-import { readEvalFiles } from "../../packages/core/src/bench/eval-files.ts";
-import { factoryName } from "../../packages/core/src/bench/factory-name.ts";
+import { readFactorySettings, resolveFactoryRoutes } from "@caffeine/core/intake-task/factory-settings";
+import { readEvalFiles } from "@caffeine/core/bench/eval-files";
+import { factoryName } from "@caffeine/core/bench/factory-name";
 const root = join(import.meta.dirname, "../..");
 const scorer = readFileSync(join(root, "scorers/task-compliance/scorer.md"), "utf8");
 const suite = "name: Replay\nscopeMode: task\nconfigurations: [{name: build, workers: [{worker: build, harness: {type: codex, model: m}}]}]\ntasks: [fix]\n";
@@ -44,7 +44,7 @@ test("check collects independent problems in one file", () => { const f = fixtur
 test("check refuses a symlink", () => { const f = fixture(); try { symlinkSync("missing", join(f.dir, ".caffeine/scorers/link")); expect(readEvalFiles(f.dir).problems.join("\n")).toContain("scorers/link"); } finally { f.close(); } });
 test("init keeps edited starters and rejects symlink before any write", () => {
   const f = fixture(); try {
-    const cli = (...args: string[]) => spawnSync(process.execPath, [join(root, "apps/cli/src/bench-main.ts"), ...args, "--repo", f.dir], { encoding: "utf8" });
+    const cli = (...args: string[]) => spawnSync(process.execPath, [import.meta.resolveSync("@caffeine/cli/bench-main"), ...args, "--repo", f.dir], { encoding: "utf8" });
     expect(cli("init").status).toBe(0); const target = join(f.dir, ".caffeine/scorers/task-compliance/scorer.md"); writeFileSync(target, "edited"); expect(cli("init").status).toBe(0); expect(readFileSync(target, "utf8")).toBe("edited");
     rmSync(join(f.dir, ".caffeine/scorers/review-quality"), { recursive: true }); symlinkSync("missing", join(f.dir, ".caffeine/scorers/review-quality")); expect(cli("init").status).toBe(1); expect(readFileSync(target, "utf8")).toBe("edited");
   } finally { f.close(); }
@@ -54,7 +54,7 @@ test("Bun and Node init and check produce the same results", () => {
   try {
     const repos = [join(dir, "bun", "fixture"), join(dir, "node", "fixture")]; repos.forEach(p => mkdirSync(p, { recursive: true }));
     for (const command of ["check", "init", "init", "check"]) {
-      const result = repos.map((repo, i) => spawnSync(i ? "node" : process.execPath, [join(root, i ? "runtime/bench/cli.mjs" : "apps/cli/src/bench-main.ts"), command, "--repo", repo], { encoding: "utf8" }));
+      const result = repos.map((repo, i) => spawnSync(i ? "node" : process.execPath, [i ? join(root, "runtime/bench/cli.mjs") : import.meta.resolveSync("@caffeine/cli/bench-main"), command, "--repo", repo], { encoding: "utf8" }));
       expect([result[0]!.status, result[0]!.stdout, result[0]!.stderr]).toEqual([result[1]!.status, result[1]!.stdout, result[1]!.stderr]);
       expect(result[0]!.status).toBe(0);
     }
@@ -91,7 +91,7 @@ test("check accepts object form refs", () => { const f = fixture(); try { f.put(
 test("check reports missing, unlisted and non-yaml tasks", () => { const f = fixture(); try { f.put("benchmarks/delivery/tasks/extra.yaml", task); f.put("benchmarks/delivery/tasks/note.txt", "note"); rmSync(join(f.dir, ".caffeine", paths[2]!)); const p = readEvalFiles(f.dir).problems.join("\n"); for (const name of ["fix.yaml", "extra.yaml", "note.txt"]) expect(p).toContain(name); } finally { f.close(); } });
 test("check reports duplicate scorer and suite names", () => { const f = fixture(); try { f.put("scorers/other/scorer.md", scorer); f.put("benchmarks/other/suite.yaml", suite.replace("tasks: [fix]", "tasks: []")); const p = readEvalFiles(f.dir).problems.join("\n"); expect(p).toContain("scorers/other/scorer.md"); expect(p).toContain("benchmarks/other/suite.yaml"); } finally { f.close(); } });
 
-const cli = (repo: string, action: string) => spawnSync(process.execPath, [join(root, "apps/cli/src/bench-main.ts"), action, "--repo", repo], { encoding: "utf8" });
+const cli = (repo: string, action: string) => spawnSync(process.execPath, [import.meta.resolveSync("@caffeine/cli/bench-main"), action, "--repo", repo], { encoding: "utf8" });
 const initPaths = ["factory.yaml", "workers/coordinator-long/worker.md", "scorers/task-compliance/scorer.md", "scorers/review-quality/scorer.md"];
 function settingsFromFiles(repo: string) {
   const entries: string[] = [], blobs = new Map<string, string>(); let n = 0;

@@ -3,9 +3,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { boardFrame, snapshot } from "../../../packages/reporting/src/board-layout.ts";
-import { emptyBoard } from "../../../packages/reporting/src/board-view.ts";
-import type { Sample } from "../../../packages/core/src/performance/store.ts";
+import { boardFrame, snapshot } from "@caffeine/reporting/board-layout";
+import { emptyBoard } from "@caffeine/reporting/board-view";
+import type { Sample } from "@caffeine/core/performance/store";
 
 const sample = (overrides: Partial<Sample> = {}): Sample => ({
   version: 1,
@@ -41,7 +41,7 @@ test("performance page presents metrics, missing values, and uncertainty at narr
 test("performance snapshot filters records and reports empty results", () => {
   const root = mkdtempSync(join(tmpdir(), "caffeine-performance-board-"));
   try {
-    const module = join(import.meta.dirname, "../../../packages/core/src/performance/store.ts");
+    const module = import.meta.resolveSync("@caffeine/core/performance/store");
     const records = [
       sample(),
       sample({
@@ -75,7 +75,7 @@ test("performance snapshot filters records and reports empty results", () => {
       spawnSync(
         process.execPath,
         [
-          join(import.meta.dirname, "../../../plugins/lark/src/board-main.ts"),
+          import.meta.resolveSync("@caffeine/lark/board-main"),
           "--snapshot",
           "--view",
           "performance",
@@ -151,7 +151,7 @@ test("status and date filters do not hide failed trial runs from recommendations
       LARK_APP_ID: "",
       CAFFEINE_LARK_CHAT_ID: "",
     };
-    const module = join(import.meta.dirname, "../../../packages/core/src/performance/store.ts");
+    const module = import.meta.resolveSync("@caffeine/core/performance/store");
     const seed = (samples: Sample[]) =>
       spawnSync(
         process.execPath,
@@ -165,7 +165,7 @@ test("status and date filters do not hide failed trial runs from recommendations
       spawnSync(
         process.execPath,
         [
-          join(import.meta.dirname, "../../../plugins/lark/src/board-main.ts"),
+          import.meta.resolveSync("@caffeine/lark/board-main"),
           "--snapshot",
           "--view",
           "performance",

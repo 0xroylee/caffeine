@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
 import { parse, parseDocument } from "yaml";
 import { Effect } from "effect";
-import { resolveRoutes } from "../../packages/core/src/routes/resolve.ts";
-import { canonicalYamlFile, parseYamlDocument, sourceTokens, readFactorySettings, resolveFactoryRoutes } from "../../packages/core/src/intake-task/factory-settings.ts";
+import { resolveRoutes } from "@caffeine/core/routes/resolve";
+import { canonicalYamlFile, parseYamlDocument, sourceTokens, readFactorySettings, resolveFactoryRoutes } from "@caffeine/core/intake-task/factory-settings";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const schemaDir = join(here, "fixtures/open-factory-spec/a2e08ab/schemas");

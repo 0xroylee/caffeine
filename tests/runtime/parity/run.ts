@@ -450,8 +450,8 @@ export function execute(
         console.log(JSON.stringify(values));
       }).catch(error => { console.error(error); process.exitCode = 1; });`;
     if (bunSource) {
-      const name = scenario.entry.split("/").at(-1)!.replace(".mjs", "-main.ts");
-      entryPath = join(packageRoot, "apps/cli/src", name);
+      const name = scenario.entry.split("/").at(-1)!.replace(".mjs", "-main");
+      entryPath = fileURLToPath(import.meta.resolve("@caffeine/cli/" + name));
     }
     const invocation = scenario.id === "dispatch-concurrent"
       ? ["-e", concurrent, join(root, scenario.entry), ...args]

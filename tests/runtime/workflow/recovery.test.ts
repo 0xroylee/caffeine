@@ -10,11 +10,11 @@ import {
   showPaseo,
   type Settings,
   type Decision,
-} from "../../../packages/delivery/src/paseo.ts";
-import { switchRoute } from "../../../packages/delivery/src/recovery.ts";
-import { resolveRoutes, billingFor } from "../../../packages/core/src/routes/resolve.ts";
-import { appendEvents, pick } from "../../../packages/core/src/routes/pick.ts";
-import type { Paseo } from "../../../packages/core/src/routes/catalog.ts";
+} from "@caffeine/delivery/paseo";
+import { switchRoute } from "@caffeine/delivery/recovery";
+import { resolveRoutes, billingFor } from "@caffeine/core/routes/resolve";
+import { appendEvents, pick } from "@caffeine/core/routes/pick";
+import type { Paseo } from "@caffeine/core/routes/catalog";
 
 const roots: string[] = [];
 afterEach(() => {

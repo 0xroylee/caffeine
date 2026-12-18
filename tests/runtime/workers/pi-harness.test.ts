@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { piHarness } from "../../../packages/runtimes/src/pi-harness.ts";
-import { herdrRuntime, piReceipt as legacyReceipt } from "../../../packages/runtimes/src/herdr-runtime.ts";
-import { herdrConfigRoot } from "../../../packages/core/src/jobs/runtime.ts";
-import type { SavedJob, Operation } from "../../../packages/core/src/jobs/store.ts";
+import { piHarness } from "@caffeine/runtimes/pi-harness";
+import { herdrRuntime, piReceipt as legacyReceipt } from "@caffeine/runtimes/herdr-runtime";
+import { herdrConfigRoot } from "@caffeine/core/jobs/runtime";
+import type { SavedJob, Operation } from "@caffeine/core/jobs/store";
 
 test("Pi receipt and delivery evidence refuse duplicates, interrupted turns and stale sessions", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-harness-"));

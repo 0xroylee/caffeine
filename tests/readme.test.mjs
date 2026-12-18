@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+// The docs-only CI job runs this file before any workspace dependencies are installed.
 import { createWorkflow, step } from '../packages/core/src/workflow/engine.ts';
 
 const root = new URL('../', import.meta.url);

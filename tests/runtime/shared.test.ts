@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Effect } from "effect";
-import { openDatabase } from "../../packages/core/src/shared/sqlite.ts";
-import { exec, run } from "../../packages/core/src/shared/process.ts";
-import { claim, claimPublicationSync, exclusiveCreate, once } from "../../packages/core/src/shared/files.ts";
-import { packageRoot } from "../../packages/core/src/shared/paths.ts";
-import { runMain } from "../../packages/core/src/shared/cli.ts";
+import { openDatabase } from "@caffeine/core/shared/sqlite";
+import { exec, run } from "@caffeine/core/shared/process";
+import { claim, claimPublicationSync, exclusiveCreate, once } from "@caffeine/core/shared/files";
+import { packageRoot } from "@caffeine/core/shared/paths";
+import { runMain } from "@caffeine/core/shared/cli";
 
 describe("shared resources", () => {
   test("database closes on scope exit and failed open fails", async () => {

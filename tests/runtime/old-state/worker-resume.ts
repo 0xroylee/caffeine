@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { openBridge } from "../../../plugins/lark/src/bridge.ts";
-import { createPaseoDelivery } from "../../../packages/messaging/src/paseo-delivery.ts";
+import { openBridge } from "@caffeine/lark/bridge";
+import { createPaseoDelivery } from "@caffeine/messaging/paseo-delivery";
 
 const fixture = fileURLToPath(new URL("./fixture", import.meta.url));
 const appId = "old-state-app", appSecret = "old-state-secret", chatId = "old-state-chat";

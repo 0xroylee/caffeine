@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { escalate, pick, readEvents, selection, appendEvents } from "../../../packages/core/src/routes/pick.ts";
-import { billingFor, resolveRoutes } from "../../../packages/core/src/routes/resolve.ts";
-import type { Route } from "../../../packages/core/src/routes/resolve.ts";
-import type { Paseo } from "../../../packages/core/src/routes/catalog.ts";
+import { escalate, pick, readEvents, selection, appendEvents } from "@caffeine/core/routes/pick";
+import { billingFor, resolveRoutes } from "@caffeine/core/routes/resolve";
+import type { Route } from "@caffeine/core/routes/resolve";
+import type { Paseo } from "@caffeine/core/routes/catalog";
 
 const route = (provider: string, model: string): Route => ({ provider, model, effort: "high" });
 const paseo: Paseo = (args) =>

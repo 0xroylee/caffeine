@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveLocalConfig, resolveLocalDelivery } from "../../../packages/core/src/intake-task/repo-config.ts";
+import { resolveLocalConfig, resolveLocalDelivery } from "@caffeine/core/intake-task/repo-config";
 import {
   advance,
   correct,
@@ -21,14 +21,14 @@ import {
   recoverReview,
   recordProgress,
   type Delivery,
-} from "../../../packages/delivery/src/delivery.ts";
-import { baselineTree, freeze, runCheck, validateChecks } from "../../../packages/delivery/src/delivery-git.ts";
+} from "@caffeine/delivery/delivery";
+import { baselineTree, freeze, runCheck, validateChecks } from "@caffeine/delivery/delivery-git";
 import { allowedPath } from "../../../runtime/workers/herdr-submit.ts";
-import { createWorkflow, step, recovery, saveWorkflow } from "../../../packages/core/src/workflow/engine.ts";
-import { resolveBlueprint } from "../../../packages/core/src/workflow/blueprint.ts";
-import { latestProgress, saveProgress } from "../../../packages/core/src/checkpoints.ts";
-import { emptyBoard, loadLocalProgress } from "../../../packages/reporting/src/board-view.ts";
-import { snapshot } from "../../../packages/reporting/src/board-layout.ts";
+import { createWorkflow, step, recovery, saveWorkflow } from "@caffeine/core/workflow/engine";
+import { resolveBlueprint } from "@caffeine/core/workflow/blueprint";
+import { latestProgress, saveProgress } from "@caffeine/core/checkpoints";
+import { emptyBoard, loadLocalProgress } from "@caffeine/reporting/board-view";
+import { snapshot } from "@caffeine/reporting/board-layout";
 
 const clean: string[] = [];
 afterEach(() => {
@@ -165,7 +165,7 @@ test("Orca preflight skips advisory startup across an interrupted required retry
   const calls: string[] = [];
   let active = 0,
     first = true;
-  const worker: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+  const worker: typeof import("@caffeine/delivery/delivery-worker").turn = async (
     plan,
     role,
     _owner,
@@ -232,7 +232,7 @@ test("Orca retains both required reviewers while skipping a separate advisory sl
   s.reviewerPanes = ["required1", "required2", "advisory"];
   s.panes = { implementer: "implementer", reviewer: "required1" };
   const slots: string[] = [];
-  const ready: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+  const ready: typeof import("@caffeine/delivery/delivery-worker").turn = async (
     plan,
     role,
     _owner,
@@ -459,7 +459,7 @@ test("engine advances through two checkpoints on separately frozen trees", async
   s.implementer = { job: "build", session: "one" };
   s.reviewer = { job: "review", session: "two" };
   s.phase = "build";
-  const worker: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+  const worker: typeof import("@caffeine/delivery/delivery-worker").turn = async (
     _,
     role,
     owner,
@@ -490,7 +490,7 @@ test("advisory preflight and reports never delay required decisions", async () =
   const { s } = setup();
   s.reviewerPanes = ["w2:p1", "w3:p1"];
   const preflight = async (
-    plan: import("../../../packages/delivery/src/delivery-worker.ts").WorkerPlan,
+    plan: import("@caffeine/delivery/delivery-worker").WorkerPlan,
     role: string,
     _owner: unknown,
     key: string,
@@ -566,7 +566,7 @@ test("Orca resumes a saved plan without starting or awaiting its pending advisor
   };
   const seen: string[] = [];
   let interrupted = true;
-  const worker: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+  const worker: typeof import("@caffeine/delivery/delivery-worker").turn = async (
     _plan,
     _role,
     owner,
@@ -647,7 +647,7 @@ test("QA failures consume attempt budget without consuming review rounds", async
   s.reviewer = { job: "review", session: "two" };
   s.phase = "build";
   s.checks.greet = ["node", "-e", "process.exit(1)"];
-  const worker: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+  const worker: typeof import("@caffeine/delivery/delivery-worker").turn = async (
     _,
     role,
     owner,
@@ -829,7 +829,7 @@ test("Herdr shares the acceptance boundary with each role and preserves a capped
   expect(empty.result?.verdict).toBe("INSUFFICIENT_EVIDENCE");
   const comparison = "Prefer a snapshot over a copy because scratch writes touch the original.";
   const roles = new Set<string>();
-  const worker: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+  const worker: typeof import("@caffeine/delivery/delivery-worker").turn = async (
     _,
     role,
     owner,
@@ -885,7 +885,7 @@ test("large Herdr assignments keep all criteria within the job limit across resu
   s.implementer = { job: "build", session: "one" };
   s.reviewer = { job: "review", session: "two" };
   let first = "";
-  const worker: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+  const worker: typeof import("@caffeine/delivery/delivery-worker").turn = async (
     _,
     role,
     owner,
@@ -950,7 +950,7 @@ test("Herdr carries the cause across a no-op fix without paying for another revi
   s.implementer = { job: "build", session: "one" };
   s.reviewer = { job: "review", session: "two" };
   let reviews = 0;
-  const worker: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+  const worker: typeof import("@caffeine/delivery/delivery-worker").turn = async (
     _,
     role,
     owner,
@@ -989,7 +989,7 @@ test("Herdr carries the cause across a no-op fix without paying for another revi
     const legacy = structuredClone(s);
     delete legacy.correctionContext;
     let called = 0;
-    const resume: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+    const resume: typeof import("@caffeine/delivery/delivery-worker").turn = async (
       _,
       role,
       owner,
@@ -1142,7 +1142,7 @@ test("pre-blueprint corrections reject the same tree even after resume, but allo
       s.checks.greet = ["node", "-e", "process.exit(0)"];
       const resumed = structuredClone(s);
       if (legacy) delete resumed.correctionContext;
-      const noChange: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+      const noChange: typeof import("@caffeine/delivery/delivery-worker").turn = async (
         _,
         role,
         owner,
@@ -1189,7 +1189,7 @@ test("mixed failure history restores required findings and check IDs independent
     s.attempts = 1;
     s.implementer = { job: "build", session: "one" };
     s.reviewer = { job: "review", session: "two" };
-    const worker: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+    const worker: typeof import("@caffeine/delivery/delivery-worker").turn = async (
       _,
       role,
       owner,
@@ -1244,7 +1244,7 @@ test("interrupted duplicate review cannot become a confirmed finding on legacy r
     (
       text: string,
       missingRead: boolean,
-    ): typeof import("../../../packages/delivery/src/delivery-worker.ts").turn =>
+    ): typeof import("@caffeine/delivery/delivery-worker").turn =>
     async (_, _role, owner, _key, prompt) => ({
       actor: owner!,
       missingRead,
@@ -1317,7 +1317,7 @@ test("recovery case · recovering a required reviewer preserves pending advisory
       };
     const pending: [string, string][] = [];
     const required: [string, string][] = [];
-    const worker: typeof import("../../../packages/delivery/src/delivery-worker.ts").turn = async (
+    const worker: typeof import("@caffeine/delivery/delivery-worker").turn = async (
       _,
       _role,
       owner,

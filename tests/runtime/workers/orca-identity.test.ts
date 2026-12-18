@@ -3,7 +3,7 @@ import {
   resolveOrcaIdentity,
   type OrcaInventory,
   type PiIdentity,
-} from "../../../packages/runtimes/src/orca-identity.ts";
+} from "@caffeine/runtimes/orca-identity";
 
 const checkout = "/fixture/checkout";
 const terminal = (leafId: string) => ({

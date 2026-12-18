@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLarkChannel } from "@larksuite/channel";
-import { openBridge } from "../../../plugins/lark/src/bridge.ts";
+import { openBridge } from "@caffeine/lark/bridge";
 
 test("real SDK ingress accepts thread resources but requires text mentions", async () => {
   const dir = mkdtempSync(join(tmpdir(), "lark-ingress-"));

@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { resolveRoutes } from "../../packages/core/src/routes/resolve.ts";
+import { resolveRoutes } from "@caffeine/core/routes/resolve";
 
 const scripts = resolve(import.meta.dir, "../../skills/intake-task/scripts");
 const message = /coordinator does not support a fast setting/;

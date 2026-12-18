@@ -115,6 +115,7 @@ function inspect(file: string, source: string, packageDir = root) {
           .replace(/\.[cm]?[jt]sx?$/, "")
       : workspace(name!) + "/src/" + (path.join("/") || "index");
     const [dir = "", targetArea] = target.split("/");
+    if (!local && targetArea === area) errors.push(node.text);
     if (
       roots.has(dir) &&
       targetArea &&
@@ -259,6 +260,31 @@ test("workspace manifests declare the permitted dependency graph", () => {
 
 test("production source honors optional import boundaries and declares bindings in their public files", () => {
   expect(inspectPackage(root)).toEqual({ violations: [], bindings: bindingFiles });
+});
+
+test("workspace imports use package names across boundaries and relative paths inside", () => {
+  const file = "plugins/lark/src/fixture.ts";
+  expect(
+    inspect(file, 'import "./bridge.ts"; import "@caffeine/core/shared/sqlite";').errors,
+  ).toEqual([]);
+  expect(inspect(file, 'import "@caffeine/lark/bridge";').errors).toEqual([
+    "@caffeine/lark/bridge",
+  ]);
+  const deep = "../../../packages/core/src/shared/sqlite.ts";
+  expect(inspect(file, `import "${deep}";`).errors).toEqual([deep]);
+});
+
+test("runtime tests import workspace modules through package exports", () => {
+  const violations: string[] = [];
+  for (const file of new Bun.Glob("tests/runtime/**/*.ts").scanSync({ cwd: root })) {
+    const source = readFileSync(join(root, file), "utf8");
+    for (const { fileName } of ts.preProcessFile(source, true, true).importedFiles) {
+      if (!fileName.startsWith(".")) continue;
+      const target = relative(root, resolve(root, dirname(file), fileName));
+      if (roots.has(target.split(sep)[0]!)) violations.push(file + " → " + fileName);
+    }
+  }
+  expect(violations).toEqual([]);
 });
 
 test("checks paths that re-enter a renamed package and scans shipped worker scripts", () => {

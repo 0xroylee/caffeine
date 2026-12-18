@@ -1,15 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveRoutes } from "../../../packages/core/src/routes/resolve.ts";
-import { appendEvents } from "../../../packages/core/src/routes/pick.ts";
-import { type ReviewPlan } from "../../../packages/core/src/intake-task/checkpoint-review.ts";
-import { type CorrectionContext, rememberReview } from "../../../packages/core/src/workflow/correction.ts";
-import { reviewFocus } from "../../../packages/core/src/workflow/review-focus.ts";
-import { resolveBlueprint } from "../../../packages/core/src/workflow/blueprint.ts";
+import { resolveRoutes } from "@caffeine/core/routes/resolve";
+import { appendEvents } from "@caffeine/core/routes/pick";
+import { type ReviewPlan } from "@caffeine/core/intake-task/checkpoint-review";
+import { type CorrectionContext, rememberReview } from "@caffeine/core/workflow/correction";
+import { reviewFocus } from "@caffeine/core/workflow/review-focus";
+import { resolveBlueprint } from "@caffeine/core/workflow/blueprint";
 import {
   advancePaseo,
   initPaseo,
@@ -17,7 +16,7 @@ import {
   showPaseo,
   validatePaseoPublication,
   type Decision,
-} from "../../../packages/delivery/src/paseo.ts";
+} from "@caffeine/delivery/paseo";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -249,7 +248,7 @@ test("new builds and fixes get prevention guidance without changing saved assign
 
 test("coordinator CLI persists a real stage decision and resumes", () => {
   const f = fixture();
-  const entry = fileURLToPath(new URL("../../../apps/cli/src/paseo-main.ts", import.meta.url));
+  const entry = import.meta.resolveSync("@caffeine/cli/paseo-main");
   const checkpoints = join(f.dir, "checkpoints.json"),
     decision = join(f.dir, "decision.json");
   writeFileSync(checkpoints, JSON.stringify(["CP1"]));
@@ -278,9 +277,7 @@ test("coordinator CLI persists a real stage decision and resumes", () => {
 test("publication CLI blocks a managed pin when its workflow state is absent", () => {
   const f = fixture();
   f.marker();
-  const entry = fileURLToPath(
-    new URL("../../../apps/cli/src/open-reviewed-pr-main.ts", import.meta.url),
-  );
+  const entry = import.meta.resolveSync("@caffeine/cli/open-reviewed-pr-main");
   const evidence = review("CP1", 1, tree);
   const plan = join(f.dir, "plan.json"),
     report = join(f.dir, "review.txt"),
@@ -346,7 +343,7 @@ test("crashed SQLite transaction releases serialization and retains completed de
 
 test("init CLI pins its run and rejects conflicting markers and incompatible runtimes", () => {
   const f = fixture(),
-    entry = fileURLToPath(new URL("../../../apps/cli/src/paseo-main.ts", import.meta.url));
+    entry = import.meta.resolveSync("@caffeine/cli/paseo-main");
   const checkpoints = join(f.dir, "cp.json");
   writeFileSync(checkpoints, '["CP1"]');
   const invoke = (run: string) =>

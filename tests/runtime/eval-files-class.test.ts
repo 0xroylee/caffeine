@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, w
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse, stringify } from "yaml";
-import { readEvalFiles } from "../../packages/core/src/bench/eval-files.ts";
+import { readEvalFiles } from "@caffeine/core/bench/eval-files";
 
 const root = join(import.meta.dirname, "../..");
 const originalScorer = readFileSync(join(root, "scorers/task-compliance/scorer.md"), "utf8");
@@ -19,11 +19,11 @@ function fixture() {
   set(0, scorer); set(1, suite); set(2, task);
   return { dir, put, set, close: () => rmSync(dir, { recursive: true, force: true }) };
 }
-const cli = (dir: string) => spawnSync(process.execPath, [join(root, "apps/cli/src/bench-main.ts"), "check", "--repo", dir], { encoding: "utf8" });
+const cli = (dir: string) => spawnSync(process.execPath, [import.meta.resolveSync("@caffeine/cli/bench-main"), "check", "--repo", dir], { encoding: "utf8" });
 let bundleDir: string, nodeFile: string;
 beforeAll(async () => {
   bundleDir = mkdtempSync(join(tmpdir(), "caffeine-node-bundle-")); nodeFile = join(bundleDir, "cli.mjs");
-  const bundle = await Bun.build({ entrypoints: [join(root, "apps/cli/src/bench-main.ts")], target: "node", format: "esm" });
+  const bundle = await Bun.build({ entrypoints: [import.meta.resolveSync("@caffeine/cli/bench-main")], target: "node", format: "esm" });
   if (!bundle.success) throw new Error("Node bundle failed");
   await Bun.write(nodeFile, await bundle.outputs[0]!.text());
 });
@@ -199,7 +199,7 @@ test("summary names and other parsed strings render as single safe lines", () =>
 });
 
 test("CLI formats paths and names before the shared output boundary", () => {
-  const source = readFileSync(join(root, "apps/cli/src/bench-main.ts"), "utf8");
+  const source = readFileSync(import.meta.resolveSync("@caffeine/cli/bench-main"), "utf8");
   expect(source).toContain("describeValue(problem.path, 2048)");
   expect(source.match(/describeValue\(item\.name\)/g)).toHaveLength(2);
   expect(source.match(/console\.(?:log|error)\(/g)).toHaveLength(2);

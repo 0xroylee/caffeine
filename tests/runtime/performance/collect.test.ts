@@ -3,13 +3,13 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { recordDelivery } from "../../../packages/core/src/performance/collect.ts";
+import { recordDelivery } from "@caffeine/core/performance/collect";
 import {
   readSamples,
   saveSample,
   validateSample,
   type Sample,
-} from "../../../packages/core/src/performance/store.ts";
+} from "@caffeine/core/performance/store";
 const home = process.env.XDG_STATE_HOME,
   opt = process.env.CAFFEINE_PERFORMANCE;
 const dirs: string[] = [];
@@ -81,8 +81,8 @@ test("delivery identity is hashed, categories differ, replay and opt out are saf
 
 test("Paseo records a confirmed failed check with measured build identity and usage", async () => {
   fixture();
-  const { resolveBlueprint } = await import("../../../packages/core/src/workflow/blueprint.ts");
-  const { initPaseo, advancePaseo, showPaseo } = await import("../../../packages/delivery/src/paseo.ts");
+  const { resolveBlueprint } = await import("@caffeine/core/workflow/blueprint");
+  const { initPaseo, advancePaseo, showPaseo } = await import("@caffeine/delivery/paseo");
   const edge = (pass: string, fail: string, missing?: string) => [
     { stage: pass, when: "pass" },
     { stage: fail, when: "fail" },

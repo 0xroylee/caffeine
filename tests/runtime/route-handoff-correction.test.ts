@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPaseoDelivery } from "../../packages/messaging/src/paseo-delivery.ts";
-import { resolveRoutes } from "../../packages/core/src/routes/resolve.ts";
+import { createPaseoDelivery } from "@caffeine/messaging/paseo-delivery";
+import { resolveRoutes } from "@caffeine/core/routes/resolve";
 
 test("handoff passes the existing route pin", async () => exerciseHandoff(true));
 test("handoff identifies legacy settings without a route pin", async () => exerciseHandoff(false));

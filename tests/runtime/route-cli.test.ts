@@ -12,8 +12,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { billingFor, resolveRoutes } from "../../packages/core/src/routes/resolve.ts";
-import { checkRoutes } from "../../packages/core/src/routes/catalog.ts";
+import { billingFor, resolveRoutes } from "@caffeine/core/routes/resolve";
+import { checkRoutes } from "@caffeine/core/routes/catalog";
 const cli = resolve(import.meta.dir, "../../skills/intake-task/scripts/routes.mjs");
 test("CLI layers, pins, and validates routes", () => {
   const dir = mkdtempSync(join(tmpdir(), "routes-test-"));

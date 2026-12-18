@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
-import { AttachmentReadError, classify, extract, sniffImage } from "../../../plugins/lark/src/attachment-text.ts";
+import { AttachmentReadError, classify, extract, sniffImage } from "@caffeine/lark/attachment-text";
 
 const dir = mkdtempSync(join(tmpdir(), "caffeine-attachment-text-"));
 const file = (name: string, data: string | Uint8Array) => {

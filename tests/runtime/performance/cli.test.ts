@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { selectAdaptive, validateRouting } from "../../../packages/core/src/routes/adaptive.ts";
+import { selectAdaptive, validateRouting } from "@caffeine/core/routes/adaptive";
 const caffeine = join(import.meta.dirname, "../../../scripts/caffeine");
 const config = validateRouting({
   strategy: "adaptive",

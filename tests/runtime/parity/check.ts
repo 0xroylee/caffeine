@@ -1,6 +1,7 @@
 import { main } from "./run.ts";
 main(["--check"]);
 
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +16,7 @@ try {
   const path = (process.env.PATH ?? "").split(delimiter).filter(p => p && !existsSync(join(p, "bun"))).join(delimiter);
   for (const action of ["check", "init", "init", "check"]) {
     const node = spawnSync(process.execPath, [join(root, "runtime/bench/cli.mjs"), action, "--repo", nodeRepo], { encoding: "utf8", env: { ...process.env, PATH: path } });
-    const source = spawnSync(bun, [join(root, "apps/cli/src/bench-main.ts"), action, "--repo", bunRepo], { encoding: "utf8", env: { ...process.env, PATH: path } });
+    const source = spawnSync(bun, [fileURLToPath(import.meta.resolve("@caffeine/cli/bench-main")), action, "--repo", bunRepo], { encoding: "utf8", env: { ...process.env, PATH: path } });
     if (node.status !== source.status || node.stdout !== source.stdout || node.stderr !== source.stderr) {
       console.error(`FAIL bench ${action}`, { node: [node.status, node.stdout, node.stderr], bun: [source.status, source.stdout, source.stderr] }); process.exitCode = 1;
     } else console.log(`PASS bench ${action}`);
@@ -39,7 +40,7 @@ try {
       mkdirSync(fixture, { recursive: true });
       const env = { ...process.env, PATH: `${fakeBin}${delimiter}${path}`, XDG_STATE_HOME: state, FAKE_SCORE_LOG: log, FAKE_SCORE_MODE: mode };
       const command = runtime === "node" ? process.execPath : bun;
-      const entry = runtime === "node" ? join(root, "runtime/score/cli.mjs") : join(root, "apps/cli/src/score-main.ts");
+      const entry = runtime === "node" ? join(root, "runtime/score/cli.mjs") : fileURLToPath(import.meta.resolve("@caffeine/cli/score-main"));
       results.push(spawnSync(command, [entry, ...args, "--repo", fixture], { encoding: "utf8", env }));
       if (existsSync(log) && readFileSync(log, "utf8").includes("WRITE")) throw new Error("score made a GitHub write");
     }
@@ -60,7 +61,7 @@ try {
   for (const runtime of ["node", "bun"] as const) {
     const repo = join(harvestDir, runtime); mkdirSync(join(repo, ".caffeine"), { recursive: true });
     writeFileSync(join(repo, ".caffeine/factory.yaml"), "name: Fixture\n");
-    const entry = runtime === "node" ? join(root, "runtime/bench/cli.mjs") : join(root, "apps/cli/src/bench-main.ts");
+    const entry = runtime === "node" ? join(root, "runtime/bench/cli.mjs") : fileURLToPath(import.meta.resolve("@caffeine/cli/bench-main"));
     const result = spawnSync(runtime === "node" ? process.execPath : bun, [entry, "harvest", "--pr", "12", "--repo", repo], { encoding: "utf8", env: { ...process.env, PATH: bin } });
     results.push([result.status, result.stdout, result.stderr]);
     if (result.status === 0) tasks.push(readFileSync(join(repo, ".caffeine/benchmarks/past-deliveries/tasks/pr-12-fix-things.yaml"), "utf8"));

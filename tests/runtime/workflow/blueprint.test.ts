@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { readFileSync } from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
-import { resolveConfigEffect, resolveLocalConfig } from "../../../packages/core/src/intake-task/repo-config.ts";
+import { resolveConfigEffect, resolveLocalConfig } from "@caffeine/core/intake-task/repo-config";
 import {
   defaultBlueprint,
   resolveBlueprint,
   validateBlueprint,
-} from "../../../packages/core/src/workflow/blueprint.ts";
+} from "@caffeine/core/workflow/blueprint";
 
 const workers = ["coordinator-long", "build", "review"];
 const edge = (pass: string, fail?: string, missing?: string) => [
