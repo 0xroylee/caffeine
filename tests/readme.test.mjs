@@ -90,11 +90,20 @@ test('README command names agree with caffeine help and the recovery script', ()
   assert.ok(JSON.parse(read('automation/caffeine/package.json')).scripts['test:recovery']);
 });
 
+test('README shows the core before setup and both illustrated loops in light and dark themes', () => {
+  const visible = readme.replace(/<details>[\s\S]*?<\/details>/g, '');
+  for (const [name, start, end] of [
+    ['core-workflow', '<h1', '## Quick start'],
+    ['delivery-loop', '### Delivery loop', '### Benchmark and Upgrade loop'],
+    ['benchmark-upgrade-loop', '### Benchmark and Upgrade loop', '## Supported runtimes'],
+  ]) {
+    const section = visible.slice(visible.indexOf(start), visible.indexOf(end));
+    assert.ok(section.includes(`srcset="brand/social/${name}-dark.svg"`), name);
+    assert.ok(section.includes(`src="brand/social/${name}.svg" alt="`), name);
+  }
+});
+
 test('README delivery diagram follows the default blueprint and checkpoint loop', () => {
-  const [, diagram] = readme.match(/## How it works\n[\s\S]*?```mermaid\n([\s\S]*?)```/) ?? [];
-  assert.ok(diagram, 'Missing delivery diagram');
-  const edges = diagram.replace(/\["[^"]*"\]/g, '').split('\n')
-    .map(line => line.trim()).filter(line => line.includes('-->'));
   const flow = createWorkflow({ checkpoints: ['one', 'two'], runtime: 'paseo', target: 'pr', requiredChecks: [] });
   const expected = [];
   for (const [stage, { next }] of Object.entries(flow.blueprint.stages)) {
@@ -102,8 +111,7 @@ test('README delivery diagram follows the default blueprint and checkpoint loop'
       if (destination === 'end') continue;
       const label = stage === 'review' && outcome === 'pass' ? 'Final pass'
         : outcome === 'missing' ? 'Missing evidence' : outcome === 'fail' ? 'Fail' : 'Pass';
-      const arrow = Object.keys(next).length === 1 ? '-->' : `-->|${label}|`;
-      expected.push(`${stage} ${arrow} ${destination}`);
+      expected.push([stage, destination, label]);
     }
   }
   let current = flow;
@@ -111,6 +119,11 @@ test('README delivery diagram follows the default blueprint and checkpoint loop'
     assert.equal(current.stage, stage);
     current = step(current, 'pass', stage === 'plan' ? undefined : 'a'.repeat(40));
   }
-  expected.push(`review -->|Next checkpoint| ${current.stage}`);
-  assert.deepEqual(edges.sort(), expected.sort(), 'Update the default delivery diagram in README.md');
+  expected.push(['review', current.stage, 'Next checkpoint']);
+  for (const suffix of ['', '-dark']) {
+    const diagram = read(`brand/social/delivery-loop${suffix}.svg`);
+    const arrows = diagram.matchAll(/<g data-from="(\w+)" data-to="(\w+)" aria-label="([^"]+)"><path /g);
+    const edges = Array.from(arrows, match => match.slice(1));
+    assert.deepEqual(edges.sort(), expected.sort(), 'Update the delivery arrows in brand/scripts/build.mjs');
+  }
 });

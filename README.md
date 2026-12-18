@@ -18,7 +18,23 @@
 <a id="why-coffee-bean-factory"></a>
 <a id="why-caffeine"></a>
 
-Describe a change in Codex or Claude Code. Caffeine turns it into a plan you can approve. Once you start delivery, a coding agent makes the change, runs your tests, and sends the result to an independent reviewer. Keep the change locally or open a pull request.
+Describe a change in Codex or Claude Code. Caffeine turns it into a brief you can approve, then delivers a reviewed change locally or as a GitHub pull request.
+
+<a id="workflows"></a>
+<a id="components"></a>
+<a id="components-and-terms"></a>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/social/core-workflow-dark.svg">
+    <img src="brand/social/core-workflow.svg" alt="Blueprint defines how to work. Benchmark compares results. Upgrade applies improvements to the next Blueprint." width="520">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="#delivery-loop">Delivery loop</a> ·
+  <a href="#benchmark-and-upgrade-loop">Benchmark and Upgrade loop</a>
+</p>
 
 <a id="on-demand-invocation"></a>
 <a id="install-on-a-paseo-host"></a>
@@ -86,49 +102,48 @@ Before work starts, Caffeine summarizes the change and tests in a brief. Confirm
 
 For a [Lark group](automation/caffeine/lark/README.md#install-the-listener), reply `confirm and start` when offered. Follow progress in the same thread.
 
-<a id="default-delivery-path"></a>
-
 ## How it works
 
-Caffeine splits the work into checkpoints. Each checkpoint must pass your project's checks and independent review. If a reviewer finds a blocker, Caffeine fixes it and checks the new version again.
+<a id="default-delivery-path"></a>
 
-In [issue #182](https://github.com/0xroylee/caffeine/issues/182), we wanted to shorten a command without breaking existing scripts. Reviewers found that a warning could stop the old command from running. After the fix, a reviewer checked both names with the same inputs. [PR #183](https://github.com/0xroylee/caffeine/pull/183) passed review and merged.
+### Delivery loop
 
-[Delivery workflow](docs/executable-blueprints.md) · [Review decisions](automation/caffeine/skills/deliver-task/references/review.md#decide-and-act)
+A [Blueprint](docs/executable-blueprints.md) defines how Caffeine delivers your change. Each checkpoint goes through the project's checks and independent review. If either finds a blocker, the agent fixes it and runs the checks again.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/social/delivery-loop-dark.svg">
+    <img src="brand/social/delivery-loop.svg" alt="Plan, build, check and review each checkpoint. Fix failures and rerun checks. Missing evidence returns to review. Deliver after the final pass." width="520">
+  </picture>
+</p>
+
+After the final review passes, Caffeine returns the local change or opens a pull request with your permission.
 
 <details>
-<summary>See the default delivery loop</summary>
-
-```mermaid
-flowchart TD
-    plan["Plan checkpoints and acceptance tests"] --> build["Build the checkpoint"]
-    build --> checks["Freeze the version and run required checks"]
-    checks -->|Fail| fix["Fix the problem"]
-    fix --> checks
-    checks -->|Pass| review["Review the same version independently"]
-    review -->|Missing evidence| review
-    review -->|Fail| fix
-    review -->|Next checkpoint| build
-    review -->|Final pass| deliver["Return local changes or open an authorized PR"]
-```
+<summary>See a real delivery and how to read a run</summary>
 
 <a id="how-to-read-a-run"></a>
 
 A run records the brief, each checkpoint, and the evidence tied to the Git tree reviewers inspected. The coordinator uses saved receipts to check progress and resume work after an interruption. [Read a run](docs/delivery-handbook.md#from-request-to-pr) · [Recovery](docs/delivery-handbook.md#check-progress)
 
+In [issue #182](https://github.com/0xroylee/caffeine/issues/182), we wanted to shorten a command without breaking existing scripts. Reviewers found that a warning could stop the old command from running. After the fix, a reviewer checked both names with the same inputs. [PR #183](https://github.com/0xroylee/caffeine/pull/183) passed review and merged.
+
+[Delivery workflow](docs/executable-blueprints.md) · [Review decisions](automation/caffeine/skills/deliver-task/references/review.md#decide-and-act)
+
 </details>
 
-<a id="components"></a>
+### Benchmark and Upgrade loop
 
-<a id="components-and-terms"></a>
+This optional loop improves the Blueprint itself. For example, you can try a new review prompt. [Benchmark](docs/benchmark-upgrade.md#propose-and-run) runs both versions on the same tasks to compare quality, token use and elapsed time.
 
-## Workflows
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/social/benchmark-upgrade-loop-dark.svg">
+    <img src="brand/social/benchmark-upgrade-loop.svg" alt="Propose a change and compare both versions on the same tasks. Keep the current Blueprint unless the change meets policy and is approved." width="520">
+  </picture>
+</p>
 
-| Component | What you can do |
-| --- | --- |
-| [Blueprint](docs/executable-blueprints.md) | Run a delivery, review, or triage workflow. |
-| [Benchmark](docs/benchmark-upgrade.md#propose-and-run) | Compare versions on the same tasks for quality, tokens, and elapsed time. |
-| [Upgrade](docs/benchmark-upgrade.md#host-policy) | Adopt or roll back a change using benchmark evidence and your project's policy. |
+[Upgrade](docs/benchmark-upgrade.md#compare-and-adopt) can adopt the new version for future runs if it meets [your project's policy](docs/benchmark-upgrade.md#host-policy) and you approve it or enable automatic adoption. Runs in progress keep their original Blueprint. You can [roll back](docs/benchmark-upgrade.md#status-rollback-and-retries) later.
 
 <a id="works-with"></a>
 <a id="where-the-agents-run"></a>
@@ -186,6 +201,7 @@ Check the [complete defaults and alternatives](automation/caffeine/skills/intake
 ## Documentation
 
 - [Architecture and components](docs/architecture.md) · [Delivery handbook](docs/delivery-handbook.md) · [Release notes](docs/updates.md)
+- [Blueprints for delivery, review and triage](docs/executable-blueprints.md) · [Benchmark and Upgrade](docs/benchmark-upgrade.md)
 - [Lark progress and reports](automation/caffeine/lark/README.md#check-progress-and-reports) · [Terminal board](#common-commands) · [Local jobs](docs/runtime-adapter-plan.md#run-local-jobs)
 - [Review decisions](automation/caffeine/skills/deliver-task/references/review.md#decide-and-act) · [Screenshots and recordings](automation/caffeine/skills/deliver-task/references/review.md#visible-ui-captures) · [Budgets](automation/caffeine/skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
 - [Project settings](automation/caffeine/skills/intake-task/references/repo-config.md) · [Feature map](docs/feature-map.md) · [Brand kit](brand/README.md)
