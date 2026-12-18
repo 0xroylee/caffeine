@@ -17,7 +17,26 @@ permissions:
   actions: read
 
 jobs:
+  macos-installation:
+    runs-on: macos-latest
+    steps:
+      - name: Require a new preview on main
+        run: test "$GITHUB_REF" = refs/heads/main && test "$GITHUB_RUN_ATTEMPT" = 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: sh scripts/build-runtime.sh full
+      - run: bun test ./tests/runtime/lark/spool-channel-select.test.ts
+      - run: node --test tests/*.test.mjs
+
   preview:
+    needs: macos-installation
     runs-on: ubuntu-latest
     steps:
       - name: Require a new preview on main
@@ -32,6 +51,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
+      - name: Test installation and updates for every Linux build
+        run: |
+          for profile in minimal core-only full; do
+            sh scripts/build-runtime.sh "$profile"
+            node --test tests/install-skills.test.mjs
+          done
       - run: node scripts/release/preview.mjs
         env:
           GH_TOKEN: ${{ github.token }}

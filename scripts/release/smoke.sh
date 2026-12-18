@@ -10,12 +10,19 @@ if [ "${1:-}" = --minimal ]; then
     expanded_limit=1920
     shift
 fi
+size_only=false
+if [ "${1:-}" = --size-only ]; then
+    size_only=true
+    shift
+fi
 # Measure the distributed bytes and the entire expanded tar stream, including headers.
 compressed=$(wc -c < "$1" | tr -d ' ')
 if [ "$compressed" -gt $((compressed_limit * 1024)) ]; then
     echo "Compressed release archive is $compressed bytes, over $compressed_limit KiB." >&2
     exit 1
 fi
+# In size-only mode there is no subsequent tar extraction to catch a bad stream.
+gzip -t "$1"
 expanded=$(gzip -dc "$1" | wc -c | tr -d ' ')
 if [ "$expanded" -gt $((expanded_limit * 1024)) ]; then
     echo "Expanded release archive is $expanded bytes, over $expanded_limit KiB." >&2
@@ -26,6 +33,7 @@ echo "$summary"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "$summary" >> "$GITHUB_STEP_SUMMARY"
 fi
+if [ "$size_only" = true ]; then exit 0; fi
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT

@@ -59,9 +59,18 @@ Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24
 
 For a first-party integration, check its interfaces against [Plugin Contract v1](docs/plugin-contract.md). Run `bun run typecheck` from the root to check the declarations, then exercise the affected adapter through its existing tests. Run `bun test ./tests/runtime/import-boundaries.test.ts` from the repository root to check binding ownership and optional imports. Required CI runs this test with development dependencies.
 
-[CI](.github/workflows/ci.yml) runs only the README checks for pull requests limited to `examples/`, Markdown under `docs/`, `README.md` and `CONTRIBUTING.md`. Tests under `examples/` are manual. Changes to skills, scorers, code or workflows still get full CI, even alongside examples. A new commit cancels the previous CI run for that PR.
+[CI](.github/workflows/ci.yml) compares the complete PR merge result with its base. The [selector](scripts/ci-checks.mjs) combines the checks below and explains the selection in the run summary. A new commit cancels the previous run for that PR.
 
-Full CI splits the Ubuntu tests across three parallel jobs. A fourth Ubuntu job runs lint, type checks, bundle checks, runtime parity and installation tests. Its PR summary compares [bundle bytes and direct dependencies](scripts/bundle-report.mjs) against the PR base using the same Bun version. macOS checks installation and filesystem behavior. **CI / required** checks the README result on the short path and requires all five matrix jobs plus core isolation on the full path. The parity job [tests a clean installation](scripts/release/smoke.sh) from the release archive on full CI runs, including every push to `main`.
+| Changed files | PR checks |
+| --- | --- |
+| Markdown in `docs/`, `examples/`, root and workspace guides (`README.md`, `AGENTS.md`, `CLAUDE.md`), `CONTRIBUTING.md` and the brand, Lark runtime and npm READMEs | README checks only. Example tests remain manual. |
+| Added or modified `*.test.ts` files under `tests/runtime/` | README, lint, types, import boundaries, build and the changed tests on Ubuntu |
+| TypeScript in `plugins/slack/src/` or `packages/reporting/src/` | The preceding checks plus bundle validation and comparison, build profiles, plugin contracts and core isolation. Slack adds listener and outbound tests. Reporting adds performance, board, checkpoint, delivery and workflow tests. |
+| Anything else, including shared code, fixtures, skills, dependencies, workflows, deleted or renamed tests and unreadable diffs | Full CI |
+
+Focused tests run together in one Ubuntu job. **CI / required** checks that every selected job passed and only unselected jobs were skipped. To exercise the selector and gate locally after installing dependencies, run `node --test tests/ci-checks.test.mjs`.
+
+Every push to `main` runs full CI. Three Ubuntu jobs split the runtime tests. A fourth runs lint, type checks, bundle checks, runtime parity, repository tests and archive size checks. The PR summary compares [bundle bytes and direct dependencies](scripts/bundle-report.mjs) against the base using the same Bun version. All four jobs and core isolation must pass. Only [release preview](#preview-a-release) runs the installer tests and macOS checks in Actions.
 
 Run the commands in each workspace’s `AGENTS.md` from the repository root. Edit the TypeScript sources and run `bun run build` before testing generated Node commands. The Lark, GitHub and Paseo fixtures use temporary files and need no credentials.
 
@@ -78,7 +87,7 @@ To replay one shard, run `bun test ./tests/runtime --shard=1/3 --parallel=2 --ti
 
 The [packager](scripts/package-runtime.sh) takes installation files, skills, profiles, guides and runtime resources from the release commit. Each profile builds in a temporary directory so packaging preserves the local build. The archive includes every file in its runtime manifest. The delivery benchmark still reads its dispatch fixture at runtime. The archive keeps that fixture and the README artwork. [Documentation links](scripts/release/archive-docs.mjs) to omitted files point to the same commit on GitHub.
 
-From a clean checkout, run the same checks as CI and release preview.
+From a clean checkout, run the archive checks used in release preview. Full CI passes `--size-only` before each archive path to stop after checking compressed and expanded sizes.
 
 ```sh
 out="$(mktemp -d)"
@@ -94,7 +103,9 @@ The [smoke test](scripts/release/smoke.sh) reports both sizes in the Actions sum
 
 Caffeine versions the command, runtime, skills and profiles together. Wait for **CI / required** on the latest push to `main`. Run [Preview release](.github/workflows/release-preview.yml) from `main` in Actions. Choose patch for fixes or minor for new capabilities. Before 1.0, use minor for breaking changes. Choose major to declare 1.0 or for later breaking changes. Include migration instructions for breaking changes. The first version is always `v0.1.0`.
 
-The preview compares published versions with Git tags, lists merged changes and tests both archives with fresh installations. Review the summary and download `caffeine-preview` within seven days. It contains both archives, their SHA-256 checksums, notes and a shared manifest. A preview creates no tag or public release. Start a new preview if main changes or the artifact expires.
+Preview tests installation and filesystem behavior on macOS, then runs [installation and update tests](tests/install-skills.test.mjs) on Ubuntu for minimal, core-only and full builds. It compares published versions with Git tags, lists merged changes and tests both archives with fresh installations. All checks must pass before the preview artifact is uploaded.
+
+Review the summary and download `caffeine-preview` within seven days. It contains both archives, their SHA-256 checksums, notes and a shared manifest. A preview creates no tag or public release. Start a new preview if main changes or the artifact expires.
 
 ## Publish a release
 

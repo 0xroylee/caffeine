@@ -74,3 +74,21 @@ test('release smoke check limits downloads and expanded tar bytes independently'
     assert.match(result.stderr, reason);
   }
 });
+
+test('CI checks archive sizes without trying to install the archive', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'caffeine-size-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const archive = join(dir, 'size-only.gz');
+  const smoke = join(import.meta.dirname, '../scripts/release/smoke.sh');
+  for (const [profile, flags] of [['full', []], ['minimal', ['--minimal']]]) {
+    // A valid gzip stream without a tar or installer can only pass the size check.
+    writeFileSync(archive, gzipSync('size check'));
+    const result = spawnSync('sh', [smoke, ...flags, '--size-only', archive], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes('(' + profile + ')'));
+    writeFileSync(archive, 'broken gzip');
+    assert.equal(spawnSync('sh', [smoke, ...flags, '--size-only', archive]).status, 1);
+    writeFileSync(archive, gzipSync(Buffer.alloc(2560 * 1024 + 1)));
+    assert.equal(spawnSync('sh', [smoke, ...flags, '--size-only', archive]).status, 1);
+  }
+});

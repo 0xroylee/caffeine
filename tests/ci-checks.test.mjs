@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
+import { selectChecks } from "../scripts/ci-checks.mjs";
+
+const workflow = (name) =>
+  parse(readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8"));
+const { jobs } = workflow("ci");
+const changed = (...paths) => selectChecks(paths.map((path) => "M\0" + path + "\0").join(""));
+
+test("the contributor guides in PR #203 and existing docs paths only need README checks", () => {
+  const guides = [
+    "packages/core",
+    "packages/delivery",
+    "packages/messaging",
+    "packages/plugin-contract",
+    "packages/publication",
+    "packages/reporting",
+    "packages/runtimes",
+    "plugins/lark",
+    "plugins/slack",
+  ].flatMap((dir) => [dir + "/AGENTS.md", dir + "/CLAUDE.md"]);
+  const pr = changed(
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "apps/cli/AGENTS.md",
+    "apps/cli/README.md",
+    ...guides,
+    "runtime/lark/README.md",
+  );
+  assert.equal(pr.mode, "docs");
+  assert.deepEqual(pr.jobs, []);
+  assert.equal(
+    changed("README.md", "CLAUDE.md", "examples/a.js", "docs/sub/guide.md").mode,
+    "docs",
+  );
+});
+
+test("new and modified runtime tests run together on one Ubuntu runner", () => {
+  const result = selectChecks(
+    "A\0tests/runtime/new.test.ts\0M\0tests/runtime/workflow/cli.test.ts\0",
+  );
+  assert.equal(result.mode, "tests");
+  assert.deepEqual(result.jobs, [{ suite: "focused" }]);
+  assert.deepEqual(result.tests, [
+    "./tests/runtime/new.test.ts",
+    "./tests/runtime/workflow/cli.test.ts",
+  ]);
+});
+
+test("Slack and reporting include their consumers and combine with changed tests", () => {
+  const slack = "plugins/slack/src/slack.ts";
+  const reporting = "packages/reporting/src/board-layout.ts";
+  const listener = changed(slack);
+  assert.equal(listener.mode, "source");
+  assert.ok(listener.tests.includes("./tests/runtime/plugins/outbound.test.ts"));
+  assert.ok(!listener.tests.includes("./tests/runtime/workflow/cli.test.ts"));
+  const board = changed(reporting);
+  assert.equal(board.mode, "source");
+  assert.ok(!board.tests.includes("./tests/runtime/plugins/slack.test.ts"));
+  const mixed = changed(
+    "README.md",
+    slack,
+    reporting,
+    "tests/runtime/plugins/slack.test.ts",
+    "tests/runtime/shared.test.ts",
+  );
+  assert.equal(mixed.mode, "source");
+  assert.equal(mixed.jobs.length, 1);
+  assert.equal(new Set(mixed.tests).size, mixed.tests.length);
+  for (const path of [
+    "plugins/slack",
+    "plugin-contract",
+    "lark/board-graph",
+    "lark/board-layout",
+    "workers/delivery",
+    "workflow/cli",
+    "workflow/engine",
+    "shared",
+  ]) {
+    assert.ok(mixed.tests.includes("./tests/runtime/" + path + ".test.ts"), path);
+  }
+});
+
+test("any shared, unknown or unsafe path requires full CI even in a mixed PR", () => {
+  for (const path of [
+    "packages/core/src/index.ts",
+    "plugins/lark/src/bridge.ts",
+    "apps/cli/src/job-main.ts",
+    "plugins/slack/package.json",
+    "bun.lock",
+    ".github/workflows/ci.yml",
+    "scripts/build.ts",
+    "skills/intake-task/SKILL.md",
+    "tests/runtime/fixtures/example.test.ts",
+    "tests/runtime/lark/fixtures/helper.ts",
+    "tests/runtime/odd\nname.test.ts",
+    "unknown",
+  ]) {
+    assert.equal(changed("docs/guide.md", "plugins/slack/src/slack.ts", path).mode, "full", path);
+  }
+  for (const diff of [
+    "",
+    "M\0README.md",
+    "D\0tests/runtime/old.test.ts\0",
+    "D\0tests/runtime/old.test.ts\0A\0tests/runtime/new.test.ts\0",
+    "D\0packages/core/src/main.ts\0A\0docs/main.md\0",
+    "T\0README.md\0",
+  ]) {
+    assert.equal(selectChecks(diff).mode, "full", diff);
+  }
+});
+
+test("main and unavailable PR history both select the complete matrix", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "ci-checks-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("../scripts/ci-checks.mjs", import.meta.url));
+  for (const event of ["push", "pull_request"]) {
+    const output = join(cwd, event);
+    const summary = output + ".md";
+    execFileSync(process.execPath, [script], {
+      cwd,
+      stdio: "pipe",
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_EVENT_NAME: event,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: summary,
+      },
+    });
+    const lines = readFileSync(output, "utf8").split("\n");
+    assert.ok(lines.includes("mode=full"));
+    const matrix = JSON.parse(lines.find((line) => line.startsWith("jobs=")).slice(5));
+    assert.deepEqual(
+      matrix.map((row) => row.shard ?? row.suite),
+      ["1/3", "2/3", "3/3", "parity"],
+    );
+    assert.equal(jobs.test["runs-on"], "ubuntu-latest");
+    assert.match(readFileSync(summary, "utf8"), event === "push" ? /main/ : /diff/);
+  }
+});
+
+test("only a manual release preview requires macOS and Linux installation checks", () => {
+  const isolation = workflow("core-isolation").jobs["core-only"];
+  for (const job of [jobs.test, isolation]) {
+    for (const { run = "" } of job.steps) {
+      assert.doesNotMatch(run, /tests\/install-skills\.test\.mjs|node --test tests\/\*\.test\.mjs/);
+      for (const line of run
+        .split("\n")
+        .filter((line) => line.includes("scripts/release/smoke.sh"))) {
+        assert.match(line, /--size-only/);
+      }
+    }
+  }
+  const tools = jobs.test.steps.find(({ name }) => name === "Test repository tools");
+  const [, pattern] = tools.run.match(/^node --test '([^']+)'$/);
+  assert.deepEqual(
+    globSync(pattern).sort(),
+    globSync("tests/*.test.mjs")
+      .filter((path) => path !== "tests/install-skills.test.mjs")
+      .sort(),
+  );
+
+  const release = workflow("release-preview");
+  assert.deepEqual(Object.keys(release.on), ["workflow_dispatch"]);
+  const { preview } = release.jobs;
+  const mac = release.jobs[preview.needs];
+  assert.equal(mac["runs-on"], "macos-latest");
+  assert.ok(mac.steps.some(({ run }) => run === "node --test tests/*.test.mjs"));
+  assert.ok(mac.steps.some(({ run }) => run?.includes("spool-channel-select.test.ts")));
+  const installer = preview.steps.findIndex(({ run }) =>
+    run?.includes("tests/install-skills.test.mjs"),
+  );
+  const build = preview.steps.findIndex(({ run }) => run === "node scripts/release/preview.mjs");
+  const upload = preview.steps.findIndex(({ uses }) =>
+    uses?.startsWith("actions/upload-artifact@"),
+  );
+  assert.ok(installer >= 0 && installer < build && build < upload);
+  assert.match(preview.steps[installer].run, /minimal core-only full/);
+});
+
+test("the required job accepts only the selected combination of successful and skipped jobs", () => {
+  const gate = jobs.required.steps.at(-1).run;
+  assert.equal(jobs.required.if, "always()");
+  for (const [MODE, TEST, ISOLATION] of [
+    ["docs", "skipped", "skipped"],
+    ["tests", "success", "skipped"],
+    ["source", "success", "success"],
+    ["full", "success", "success"],
+  ]) {
+    const check = (override) =>
+      spawnSync("bash", ["-ec", gate], {
+        env: { MODE, TEST, ISOLATION, CHANGES: "success", ...override },
+      }).status;
+    assert.equal(check({}), 0, MODE);
+    for (const field of ["CHANGES", "TEST", "ISOLATION"]) {
+      assert.notEqual(check({ [field]: "failure" }), 0);
+      assert.notEqual(check({ [field]: "cancelled" }), 0);
+    }
+    assert.notEqual(check({ TEST: TEST === "success" ? "skipped" : "success" }), 0);
+    assert.notEqual(check({ ISOLATION: ISOLATION === "success" ? "skipped" : "success" }), 0);
+    assert.notEqual(check({ MODE: "" }), 0);
+  }
+});
+
+test("the focused step propagates a failing selected test without running unrelated tests", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "ci-focused-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const step = jobs.test.steps.find((step) => step.env?.TESTS);
+  writeFileSync(
+    join(cwd, "pass.test.ts"),
+    'import {test} from "bun:test"; test("pass", () => {});',
+  );
+  writeFileSync(
+    join(cwd, "fail.test.ts"),
+    'import {test} from "bun:test"; test("fail", () => {throw Error("intentional failure")});',
+  );
+  const run = (TESTS) =>
+    spawnSync("bash", ["-ec", step.run], {
+      cwd,
+      env: { PATH: process.env.PATH, TESTS },
+      encoding: "utf8",
+    });
+  assert.equal(run("./pass.test.ts").status, 0);
+  const failed = run("./pass.test.ts ./fail.test.ts");
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /intentional failure/);
+  assert.notEqual(run("").status, 0);
+});

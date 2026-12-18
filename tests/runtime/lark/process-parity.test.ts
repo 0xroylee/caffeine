@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +23,7 @@ const cases = {
   missing: null,
   signal: "kill -TERM $$",
   externalKill: "echo $$ > \"$HOME/kill-pid\"; exec /bin/sleep 30",
-  timeout: "exec /bin/sleep 65",
+  timeout: "exec /bin/sleep 5",
 };
 
 type Site = "gh" | "git" | "paseo" | "tracker";
@@ -65,19 +66,35 @@ async function runFixture(site: Site, kind: keyof typeof cases, runtime: string)
     ? `await m.createPaseoDelivery({repo:'owner/repo',stateDir:process.argv[1]}).advance({
         root:'r',issueUrl:'https://github.com/owner/repo/issues/9',request:'r',accepted:'a'})`
     : "await m.githubTracker('owner/repo').find('fixture')";
+  const preload = join(import.meta.dirname, "../fixtures/short-timeout.mjs");
+  const workerTimeout = kind === "timeout" && site !== "tracker";
+  if (workerTimeout) {
+    // Delivery starts a separate worker with a restricted environment. Load
+    // the timeout fixture in that worker, leaving its entry and stdin intact.
+    symlinkSync(runtime, join(bin, "host"));
+    symlinkSync(preload, join(bin, "short-timeout.mjs"));
+    fake("worker", `export TEST_TIMEOUT_COMMAND=${site} TEST_TIMEOUT_MS=60000
+      exec "$HOME/bin/host" --import "$HOME/bin/short-timeout.mjs" "$@"`);
+  }
   const code = `import * as m from ${JSON.stringify(moduleUrl)};
+    ${workerTimeout ? 'process.execPath = process.argv[1] + "/bin/worker";' : ""}
     try { ${invoke}; console.log('unexpected success'); }
     catch (error) { console.log(error.message); }`;
   try {
     return await new Promise<string>((resolve, reject) => {
-      const child = spawn(runtime, ["--input-type=module", "-e", code, dir], {
-        env: {
-          ...process.env,
-          HOME: dir,
-          // A runner may have gh, git or paseo on the system PATH.
-          PATH: kind === "missing" ? bin : `${bin}:/usr/bin:/bin`,
-        },
-      });
+      const args = ["--input-type=module", "-e", code, dir];
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        HOME: dir,
+        // A runner may have gh, git or paseo on the system PATH.
+        PATH: kind === "missing" ? bin : `${bin}:/usr/bin:/bin`,
+      };
+      if (kind === "timeout" && site === "tracker") {
+        args.unshift("--import", preload);
+        env.TEST_TIMEOUT_COMMAND = "gh";
+        env.TEST_TIMEOUT_MS = "60000";
+      }
+      const child = spawn(runtime, args, { env });
       let stdout = "";
       let stderr = "";
       const timer = kind === "externalKill" ? setInterval(() => {
