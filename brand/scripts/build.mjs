@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crew, head, conveyor, palette } from './factory.mjs';
+import { crew, workflowCrew, head, conveyor, palette } from './factory.mjs';
 import { lettering } from './lettering.mjs';
 import { buildLegacy } from './legacy.mjs';
 
@@ -122,6 +122,115 @@ for (const [suffix, ink] of [['', espresso], ['-dark', paper]]) {
     place(head, 520, 205, 510, 400) + `<g transform="translate(0 435)">${stack}</g>`));
 }
 
+// A thin paper edge separates the brown ink from the night background.
+const paperEdge = `<defs><filter id="edge" color-interpolation-filters="sRGB">
+    <feMorphology in="SourceAlpha" operator="dilate" radius="2" result="outline"/>
+    <feFlood flood-color="${paper}"/><feComposite in2="outline" operator="in"/>
+    <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter></defs>`;
+
+// All three README illustrations share the same paper, lettering and crew.
+function diagrams(dark) {
+  const ink = dark ? paper : espresso;
+  const { teal, yellow, blue, kraft } = palette;
+  function write(name, title, height, content) {
+    const background = `<rect width="640" height="${height}" rx="32" fill="${dark ? night : paper}"/>`;
+    out(`social/${name}${dark ? '-dark' : ''}.svg`, svg(title, 640, height,
+      background + (dark ? paperEdge : '') + content.join('\n')));
+  }
+  function character(art, x, y, w, h) {
+    return `<g${dark ? ' filter="url(#edge)"' : ''}>${place(art, x, y, w, h)}</g>`;
+  }
+  function label(word, size, x, baseline) {
+    const scale = size / word.upm;
+    return `<path fill="${ink}" transform="translate(${x - word.bounds[0] * scale} ${baseline}) scale(${scale})" d="${word.d}"/>`;
+  }
+  function heading(text, x, y, accent, size = 44) {
+    const word = words.heading[text];
+    const width = word.advance * size / word.upm;
+    const line = y + Math.round(size * 0.38);
+    return `<path d="M${x - 1} ${line} q${width / 2} -4 ${width} -1" stroke="${accent}" stroke-width="${size / 6}" stroke-linecap="round" fill="none"/>` +
+      label(word, size, x, y);
+  }
+  function caption(text, cx, y, size = 30) {
+    const word = words.text[text];
+    return label(word, size, cx - word.advance * size / word.upm / 2, y);
+  }
+  function arrow(d, color = ink) {
+    return `<path fill="none" stroke="${color}" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round" d="${d}"/>`;
+  }
+
+  const rows = [
+    [workflowCrew.sketch, 'Blueprint', 'Define how to work', yellow],
+    [workflowCrew.benchmark, 'Benchmark', 'Measure what works', blue],
+    [workflowCrew.upgrade, 'Upgrade', 'Adopt what improves', teal],
+  ];
+  const title = rows.map(([, name, caption]) => `${name}. ${caption}.`).join(' ');
+  write('core-workflow', title + ' Back to Blueprint.', 640, [
+    ...rows.map(([art, name, description, accent], index) => {
+      const y = 115 + index * 205;
+      return character(art, 102, y, 168, 156) + heading(name, 204, y - 8, accent, 56) +
+        label(words.text[description], 31, 204, y + 52);
+    }),
+    arrow('M345 197Q342 215 347 241M329 228L347 241L361 224'),
+    arrow('M347 402Q351 423 345 446M329 430L345 446L363 432'),
+    arrow('M474 513C588 516 602 526 602 469Q607 315 602 155C603 99 567 104 485 104M502 88L485 104L504 119'),
+  ]);
+
+  // Group each delivery arrow with its visible caption so the README test
+  // can compare the illustrated routes with the executable Blueprint.
+  function edge(from, to, d, text = '', x, y, color) {
+    const lines = text.split(' ');
+    const captionArt = !text ? '' : lines.length === 2 && text !== 'Final pass'
+      ? caption(lines[0], x, y) + caption(lines[1], x, y + 33)
+      : caption(text, x, y);
+    return `<g data-from="${from}" data-to="${to}" aria-label="${text || 'Pass'}">${arrow(d, color)}${captionArt}</g>`;
+  }
+  function stage(art, text, y, accent) {
+    return character(art, 191, y, 95, 105) + heading(text, 260, y + 8, accent);
+  }
+  const repair = dark ? palette.peach : palette.chestnut;
+  write('delivery-loop', 'Plan, build, check and review. Fix failures and rerun checks. Complete every checkpoint before delivery.', 840, [
+    stage(crew.sketch, 'Plan', 71, yellow),
+    stage(crew.bolt, 'Build', 210, teal),
+    stage(crew.bean, 'Checks', 364, kraft),
+    stage(crew.scout, 'Review', 538, blue),
+    stage(crew.pop, 'Deliver', 766, tomato),
+    heading('Fix', 506, 459, tomato),
+    edge('plan', 'build', 'M304 115Q300 142 305 164M292 151L305 164L318 149'),
+    edge('build', 'checks', 'M304 258Q308 284 302 312M289 298L302 312L318 297'),
+    edge('checks', 'review', 'M303 417Q300 452 306 482M291 469L306 482L319 466', 'Pass', 373, 460),
+    edge('checks', 'fix', 'M438 364Q536 358 536 417M523 404L536 417L549 402', 'Fail', 492, 346, repair),
+    edge('review', 'fix', 'M438 538Q538 542 537 490M523 503L537 490L551 505', 'Fail', 492, 571, repair),
+    edge('fix', 'checks', 'M581 450Q610 453 609 419L607 318Q609 286 575 287L417 287Q377 285 378 322M365 307L378 322L392 308'),
+    edge('review', 'build', 'M127 538Q88 539 88 512L89 499M89 396L88 248Q87 209 133 210M117 197L133 210L116 224', 'Next checkpoint', 102, 437),
+    edge('review', 'review', 'M163 595C-24 566 -3 732 152 693Q227 677 216 599M203 615L216 599L231 614', 'Missing evidence', 118, 636),
+    edge('review', 'deliver', 'M304 592Q309 645 303 702M289 686L303 702L318 686', 'Final pass', 410, 650),
+  ]);
+
+  write('benchmark-upgrade-loop', 'Propose a change and compare it on the same tasks. Adopt it if it meets policy and is approved. Otherwise keep the current Blueprint.', 640, [
+    character(crew.sketch, 104, 85, 120, 122),
+    heading('Propose', 202, 75, yellow, 48),
+    label(words.text['Try a new prompt'], 31, 202, 132),
+    arrow('M304 156Q300 173 306 191M293 180L306 191L319 177'),
+    character(workflowCrew.benchmark, 104, 264, 120, 122),
+    heading('Compare', 202, 254, blue, 48),
+    label(words.text['Run the same tasks'], 31, 202, 311),
+    arrow('M304 336Q309 355 303 372M290 359L303 372L316 360'),
+    character(crew.bean, 104, 426, 106, 110),
+    heading('Meets policy?', 202, 430, kraft, 46),
+    arrow('M306 464Q308 489 278 489L199 490Q173 490 173 523M160 511L173 523L186 510'),
+    arrow('M307 464Q306 489 340 489L424 488Q449 488 450 523M437 511L450 523L463 510'),
+    caption('No', 229, 520), caption('Yes', 387, 520),
+    heading('Keep current', 43, 566, blue, 39),
+    heading('Can adopt', 350, 566, teal, 39),
+    arrow('M162 597Q163 616 195 615L558 614Q599 616 598 577L597 122Q598 79 555 80L456 81M471 68L456 81L472 94'),
+    arrow('M446 597Q444 614 478 614'),
+  ]);
+}
+diagrams(false);
+diagrams(true);
+
 function banner(card, dark = false) {
   const [w, h] = card ? [1200, 630] : [1280, 440];
   const ink = dark ? paper : espresso;
@@ -139,12 +248,7 @@ function banner(card, dark = false) {
     place(conveyor, 511, 281, 234, 95),
   ].join('');
   const scale = card ? 1.052 : 0.82;
-  // A thin paper edge separates the brown ink from the night background.
-  const edge = dark ? `<defs><filter id="edge" color-interpolation-filters="sRGB">
-    <feMorphology in="SourceAlpha" operator="dilate" radius="2" result="outline"/>
-    <feFlood flood-color="${paper}"/><feComposite in2="outline" operator="in"/>
-    <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
-  </filter></defs>` : '';
+  const edge = dark ? paperEdge : '';
   const scene = `${edge}<g ${dark ? 'filter="url(#edge)"' : ''} transform="translate(${w/2} ${card ? 235 : 153}) scale(${scale}) translate(-500 0)">${group}</g>`;
   return svg(`${name}. ${tagline}`, w, h, title + subtitle + scene, dark ? night : paper);
 }
