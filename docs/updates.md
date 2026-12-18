@@ -1,5 +1,15 @@
 # Coffee Bean Factory updates
 
+## One Benchmark command: `bean bench`
+
+[PR #183](https://github.com/0xroylee/coffee-bean-factory/pull/183) landed on `main` on December 18, 2026. It was available from source that day, with no tagged release yet. To update a Git installation that tracks `main`, run `bean update`.
+
+### What changes for you
+
+`bean bench preview|run|compare` is now the documented name for Benchmark. `bean benchmark …` still works. It gives the same output and prints one line on stderr: `bean benchmark is now bean bench. This alias will be removed in a later release.` Switch your scripts to `bean bench` before the alias goes. Nothing else about Benchmark changes.
+
+[Benchmark guide](benchmark-upgrade.md)
+
 ## Adaptive checkpoint reviews
 
 [PR #121](https://github.com/0xroylee/coffee-bean/pull/121) landed on `main` on December 14, 2026. It was available from source that day, with no tagged release yet. To update a Git installation that tracks `main`, run `bean update`.
