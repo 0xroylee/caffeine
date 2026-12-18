@@ -1,9 +1,22 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { resolveConfig } from "../../src/intake-task/repo-config.ts";
 import { resolveRoutes } from "../../src/routes/resolve.ts";
 import { appendEvents } from "../../src/routes/pick.ts";
 import { type ReviewPlan } from "../../src/intake-task/checkpoint-review.ts";
@@ -26,6 +39,181 @@ afterEach(() => {
 const base = "a".repeat(40),
   tree = "b".repeat(40),
   nextTree = "c".repeat(40);
+
+test("recovery case: Paseo dispatch uses scoped, private skill bytes from the same run", () => {
+  const f = fixture();
+  const repo = join(f.dir, "repo");
+  const snapshots = join(f.run, "worker-skills", "snapshots");
+  const claude = join(f.dir, "claude"),
+    codex = join(f.dir, "codex");
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex };
+  const cli = fileURLToPath(new URL("../../src/workflow/paseo-main.ts", import.meta.url));
+  const store = (file: string, contents: string) => {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, contents);
+  };
+  const skill = (name: string, variant: string) =>
+    `---\nname: ${name}\ndescription: ${variant} instructions\n---\n\n${variant} body.\n`;
+  const project = (role: string, name: string) =>
+    join(repo, ".coffee-bean", "workers", role, "skills", name, "SKILL.md");
+  const worker = (role: string) =>
+    store(
+      join(repo, ".coffee-bean", "workers", role, "worker.md"),
+      `---\nworkerRole: ${role === "coordinator-long" ? "foreman" : "custom"}\n---\n`,
+    );
+  const git = (...args: string[]) => {
+    const result = spawnSync(
+      "git",
+      [
+        "-C",
+        repo,
+        "-c",
+        "user.name=Bean",
+        "-c",
+        "user.email=bean@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        ...args,
+      ],
+      { encoding: "utf8" },
+    );
+    if (result.status !== 0) throw new Error(result.stderr);
+    return result.stdout.trim();
+  };
+  const invoke = (command: string, options: string[] = [], run = f.run) =>
+    spawnSync(process.execPath, [cli, command, "--run", run, "--settings", f.pin, ...options], {
+      encoding: "utf8",
+      cwd: repo,
+      env,
+    });
+  const success = (command: string, options?: string[]) => {
+    const out = invoke(command, options);
+    expect([out.status, out.stderr]).toEqual([0, ""]);
+    return JSON.parse(out.stdout);
+  };
+  const shared = "bean-paseo-snapshot-fixture";
+  const firstHost = join(claude, "skills", shared, "SKILL.md");
+  const otherHost = join(codex, "skills", shared, "SKILL.md");
+  const companion = join(dirname(firstHost), "references", "original.txt");
+  try {
+    store(
+      join(repo, ".coffee-bean", "factory.yaml"),
+      'schemaVersion: "0.1"\nname: Test Factory\nrepositories: []\nworkerDefaults: {model: auto}\n' +
+        `x-coffee-bean:\n  requiredChecks: [unit]\n  skills: [${shared}]\n`,
+    );
+    for (const role of ["coordinator-long", "coordinator-short", "plan", "build"]) worker(role);
+    store(project("coordinator-short", "kickoff"), skill("kickoff", "Coordinator"));
+    store(project("plan", "factory-plan"), skill("factory-plan", "Committed plan"));
+    store(project("build", "factory-build"), skill("factory-build", "Committed build"));
+    git("init", "--quiet", "--template=");
+    git("add", ".coffee-bean");
+    git("commit", "-qm", "Settings and skill baseline");
+    const pin = resolveConfig(repo, git("rev-parse", "HEAD"), { requiredChecks: [] });
+    store(f.pin, JSON.stringify(pin));
+    const ids = join(f.dir, "ids.json");
+    store(ids, '["CP1"]');
+    success("init", ["--checkpoints", ids]);
+    const blocked = invoke("current");
+    expect(blocked.status).toBe(1);
+    expect(blocked.stderr).toContain(shared);
+    expect(blocked.stderr).toContain(firstHost);
+    expect(blocked.stderr).toContain(otherHost);
+    const issue = join(f.run, "worker-skills-blocked.json");
+    expect(statSync(issue).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(issue, "utf8")).reason).toContain(firstHost);
+    expect(readdirSync(snapshots)).toEqual([]);
+    store(firstHost, skill(shared, "Original"));
+    store(companion, "Original companion");
+    const kick = success("coordinator", ["--role", "coordinator-short"]);
+    expect(kick.workerSkills.map(({ name }: { name: string }) => name)).toEqual([
+      shared,
+      "kickoff",
+    ]);
+    const before = success("current");
+    expect(existsSync(issue)).toBe(false);
+    expect(before.stage.worker).toBe("plan");
+    expect(before.workerSkills.map(({ name }: { name: string }) => name)).toEqual([
+      shared,
+      "factory-plan",
+    ]);
+    expect(before.workerSkills[0]).toEqual(kick.workerSkills[0]);
+    expect(Object.keys(before.workerSkills[0]).sort()).toEqual([
+      "description",
+      "name",
+      "path",
+      "version",
+    ]);
+    expect(before.workerSkillInstructions).toContain("companion files on demand");
+    expect(JSON.stringify(before)).not.toContain("Original body");
+    const [host, plan] = before.workerSkills;
+    expect(host.version).toMatch(/^[0-9a-f]{64}$/);
+    expect(readFileSync(host.path, "utf8")).toBe(skill(shared, "Original"));
+    expect(statSync(host.path).mode & 0o777).toBe(0o400);
+    expect(statSync(dirname(host.path)).mode & 0o777).toBe(0o500);
+    const original = join(dirname(host.path), "references", "original.txt");
+    expect(readFileSync(original, "utf8")).toBe("Original companion");
+    store(project("plan", "factory-plan"), skill("factory-plan", "Uncommitted plan"));
+    expect(readFileSync(plan.path, "utf8")).toBe(skill("factory-plan", "Committed plan"));
+    rmSync(join(claude, "skills", shared), { recursive: true });
+    store(otherHost, skill(shared, "New higher precedence"));
+    env.CLAUDE_CONFIG_DIR = join(f.dir, "different-claude");
+    expect(success("current").workerSkills).toEqual(before.workerSkills);
+    const decision = join(f.dir, "skill-decision.json");
+    store(
+      decision,
+      JSON.stringify({
+        stage: "plan",
+        checkpoint: "CP1",
+        round: before.flow.round,
+        outcome: "pass",
+      }),
+    );
+    success("advance", ["--decision", decision]);
+    const build = success("current");
+    expect(build.stage.worker).toBe("build");
+    expect(build.workerSkills.map(({ name }: { name: string }) => name)).toEqual([
+      shared,
+      "factory-build",
+    ]);
+    expect(build.workerSkills[0]).toEqual(host);
+    expect(readdirSync(snapshots)).toHaveLength(4);
+    chmodSync(original, 0o600);
+    writeFileSync(original, "Edited companion");
+    chmodSync(original, 0o400);
+    expect(invoke("current").stderr).toContain("Pinned worker skill data changed");
+    chmodSync(original, 0o600);
+    writeFileSync(original, "Original companion");
+    chmodSync(original, 0o400);
+    expect(success("current").workerSkills).toEqual(build.workerSkills);
+    chmodSync(dirname(original), 0o700);
+    unlinkSync(original);
+    symlinkSync(otherHost, original);
+    chmodSync(dirname(original), 0o500);
+    const tampered = invoke("current");
+    expect(tampered.status).toBe(1);
+    expect(tampered.stderr).toContain("Pinned worker skill data changed");
+    expect(
+      invoke("coordinator", ["--role", "coordinator-short"], join(repo, "inside")).stderr,
+    ).toContain("outside the checkout");
+    const alias = join(f.dir, "checkout-alias");
+    symlinkSync(repo, alias);
+    expect(
+      invoke("coordinator", ["--role", "coordinator-short"], join(alias, "inside")).stderr,
+    ).toContain("outside the checkout");
+    expect(existsSync(join(repo, "inside"))).toBe(false);
+  } finally {
+    if (existsSync(snapshots)) {
+      for (const version of readdirSync(snapshots)) {
+        const snapshot = join(snapshots, version);
+        chmodSync(snapshot, 0o700);
+        const refs = join(snapshot, "references");
+        if (existsSync(refs)) chmodSync(refs, 0o700);
+      }
+    }
+  }
+});
 const edge = (pass: string, fail?: string, missing?: string) => [
   { stage: pass, when: "pass" },
   ...(fail ? [{ stage: fail, when: "fail" }] : []),

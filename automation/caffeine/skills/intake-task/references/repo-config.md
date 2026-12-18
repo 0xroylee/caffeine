@@ -45,14 +45,15 @@ The worker body must be empty. The required lead is `coordinator-long` with `wor
 YAML anchors, aliases, tags, directives and non-printable source characters are not accepted in factory settings or worker files.
 Double-quoted `\u` and `\U` escapes must decode to well-formed Unicode: a lone surrogate half is refused, while a pair such as `"\uD83D\uDE00"` reads as one character. Escaped line breaks in double-quoted scalars are refused.
 
-`harness.type`, `model`, and `reasoningLevel` map to provider, model, and effort. A model may be set alone to inherit the earlier provider; a type requires a model. Worker `x-caffeine` accepts `mode`, `fast`, `fallback`, and `effortDowngrade`. Factory `x-caffeine.requiredChecks` lists check IDs. `workerDefaults: {model: auto}` keeps each role's built-in or host default.
+`harness.type`, `model`, and `reasoningLevel` map to provider, model, and effort. A model may be set alone to inherit the earlier provider; a type requires a model. Worker `x-caffeine` accepts `mode`, `fast`, `fallback`, `effortDowngrade`, and `skills`. Factory `x-caffeine.requiredChecks` lists check IDs. `workerDefaults: {model: auto}` keeps each role's built-in or host default.
 
 | Spec fields | Caffeine behavior |
 | --- | --- |
 | `harness`, worker `x-caffeine`, factory `x-caffeine.runtime`, `x-caffeine.requiredChecks` and `x-caffeine.reviewScopes` | Applied to [runtime selection](#runtime-selection), routes, checks or [review scopes](#review-scopes). |
 | `schemaVersion`, `name`, `description`, `repositories`, `codeForges`, `workerRole` | Validated, but repository and forge descriptions are not checked against the product. |
 | `workerDefaults: {model: auto}` | Keeps role defaults. |
-| Worker body, `skills`, unsupported stage types, automations, runners, webhooks, and other execution fields such as secrets and network policy | Stop intake because Caffeine does not act on them. |
+| Shared and worker `skills/` folders and `x-caffeine.skills` | Select [worker skills](#worker-skills). |
+| Worker body, unsupported stage types, automations, runners, webhooks, and other execution fields such as secrets and network policy | Stop intake because Caffeine does not act on them. |
 
 Other `x-*` namespaces are ignored. Unknown fields outside them stop intake. See [routes](routes.md) for precedence and route pins.
 
@@ -72,6 +73,40 @@ Compatibility with Warp's product is untested. Warp's published examples use `sc
 Use `caffeine blueprint preview --repo "$product_repo" --base "$baseline_sha" --task "$task_settings" --json` to validate the committed graph before launching workers. A root `blueprint` supports flat Open Factory stages with a declared worker, prompt, outgoing edges and `x-caffeine.action`. The supported sequence is optional plan, build, checks, optional QA stages, independent review and delivery. Send failures to fix and recheck. Use `x-caffeine.check` on a QA stage to name a trusted required check. Unknown actions and bypasses fail validation. Keep the display-only board YAML separate.
 
 Put optional `workflowPolicy` under factory `x-caffeine` or at task top level. Task fields override individual repository fields. Supported sections are `checkpoints.strategy` (adaptive or explicit), `review.parallel`, `review.maxReviewers` (1–3), `recovery.maxAttempts`, `recovery.maxReviewRounds` (1–1000), `recovery.reviewRoundsBeforeInvestigation`, `recovery.repeatedFailure` (replan), and `delivery.target` (local or pr). The saved graph and policy govern execution under the confirmed permissions. Follow [runtime operations](../../deliver-task/references/runtime.md) for the selected route.
+
+## Worker skills
+
+Commit skills under `.caffeine/skills/<name>/` to share them across workers, or under `.caffeine/workers/<role>/skills/<name>/` to give them to a single worker. Each folder needs a regular `SKILL.md` with a matching `name` and nonempty `description` in YAML frontmatter. Keep relative references and scripts inside the skill folder. Caffeine reads project skills and their regular companion files from the confirmed baseline. Project and host skill snapshots exclude `.git` and names beginning with `.env`, including directories, regardless of case.
+
+```text
+.caffeine/
+  factory.yaml
+  skills/order-domain/SKILL.md
+  workers/
+    coordinator-long/worker.md
+    build/
+      worker.md
+      skills/order-migrations/SKILL.md
+      skills/order-migrations/references/retry.md
+```
+
+To opt into installed host skills, add `x-caffeine.skills: [skill-name]` to the factory or an individual worker. Add `skills` alongside any existing keys in the `x-caffeine` mapping. Names use lowercase letters, digits, and single hyphens between segments. Each list contains unique names. For example, `.caffeine/workers/build/worker.md` can select an installed skill alongside a model override.
+
+```markdown
+---
+harness: {type: codex, model: gpt-6.2-sol, reasoningLevel: medium}
+x-caffeine: {skills: [verify-migrations]}
+---
+```
+
+For a matching name, Caffeine checks the worker's committed skill, the shared committed skill, then host installations requested by the worker or factory. Both host declarations search `~/.agents/skills`, `${CODEX_HOME:-~/.codex}/skills`, `${CLAUDE_CONFIG_DIR:-~/.claude}/skills`, and `${PI_CODING_AGENT_DIR:-~/.pi/agent}/skills` in that order. Installer links to skill directories are supported. A malformed installation is reported at its location.
+
+```sh
+caffeine blueprint preview delivery --repo . --base HEAD
+caffeine blueprint preview delivery --repo . --base HEAD --json
+```
+
+Preview shows which skills each worker selects, which copies are shadowed, and where it searched for missing names. Preview still exits successfully when a skill is missing. A missing or malformed selected skill blocks dispatch for the affected worker. Install or repair the skill in a searched host location and retry. Once selected for a run, the saved skill version and its companions are reused on retry and resume. Host locations and skill contents stay out of the repository settings pin.
 
 ## Acceptance boundaries
 

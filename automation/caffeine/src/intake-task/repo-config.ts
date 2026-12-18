@@ -128,9 +128,18 @@ export function gitEnv() {
     delete env[key];
   return env;
 }
+
+export function readSkillBlob(repo: string, id: string): Buffer {
+  if (!/^[0-9a-f]{40}$/u.test(id)) throw new Error("Invalid pinned skill blob ID.");
+  return execFileSync("git", ["-C", repo, "cat-file", "blob", id], {
+    env: { ...gitEnv(), GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" },
+    maxBuffer: Infinity,
+  });
+}
+
 function git(repo: string, ...args: string[]) {
   if (args[0] === "cat-file" && args[1] === "blob") return Effect.try({
-    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(execFileSync("git", ["-C", repo, ...args], { env: gitEnv() })),
+    try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(execFileSync("git", ["-C", repo, ...args], { env: gitEnv(), maxBuffer: Infinity })),
     catch: io,
   });
   return exec("git", ["-C", repo, ...args], { env: gitEnv() }).pipe(
@@ -213,6 +222,7 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       ...(adaptive?{adaptive}:{}),
       ...(blueprint ? { blueprint } : {}),
       ...(workflowPolicy === undefined ? {} : { workflow_policy: workflowPolicy }),
+      ...(factorySettings?.workerSkills === undefined ? {} : { worker_skills: factorySettings.workerSkills }),
       models,
     }, config };
 

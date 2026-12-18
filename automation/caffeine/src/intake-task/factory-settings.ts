@@ -8,6 +8,9 @@ import { CST, Lexer, Parser, isAlias, isMap, isPair, isScalar, isSeq, parseDocum
 import { Effect } from "effect";
 import { resolveRoutes, validateOverride } from "../routes/resolve.ts";
 import type { RoleId, RouteLayer, RouteOverride, RouteLayers } from "../routes/resolve.ts";
+import { skillEntryPath, validSkillName } from "./skill-scope.ts";
+import type { ProjectSkill, WorkerSkillsPin } from "./worker-skills.ts";
+import { excludedSkillCompanion, validSkillFilePath } from "./worker-skill-paths.ts";
 
 const roles = ["coordinator-short", "coordinator-long", "plan", "plan-specialist", "build", "build-mechanical", "review"] as const;
 const specPaths = ["workers", "skills", "stages", "automations", "runners", "webhooks"];
@@ -185,7 +188,13 @@ export function yaml(text: string, path: string): Obj {
   jsonTree(value, path);
   return object(value, path);
 }
-function factory(text: string, p: string): {requiredChecks: string[]; reviewScopes?: ReviewScope[]; runtime?: RuntimeName; blueprint?: unknown; routing?: Routing; workflowPolicy?: WorkflowPolicy} {
+function skillNames(value: unknown, path: string): string[] {
+  if (!Array.isArray(value) || !value.every(validSkillName) || new Set(value).size !== value.length)
+    return fail(path, "expected a list of unique lowercase skill names.");
+  return value;
+}
+
+function factory(text: string, p: string): {requiredChecks: string[]; reviewScopes?: ReviewScope[]; runtime?: RuntimeName; blueprint?: unknown; routing?: Routing; workflowPolicy?: WorkflowPolicy; skills?: string[]} {
   const f = yaml(canonicalYamlFile(text, p), p);
   for (const [k, value] of Object.entries(f)) if (k !== "x-caffeine" && k !== "blueprint") noNestedNamespace(value, p);
   fields(f, ["schemaVersion", "name", "description", "repositories", "codeForges", "workerDefaults", "x-caffeine", "blueprint"], ["secrets", "mcpServers", "networkPolicy", "cloudProviders", "integrations", "scorerDefaults"], p);
@@ -208,7 +217,7 @@ function factory(text: string, p: string): {requiredChecks: string[]; reviewScop
   const d = object(f.workerDefaults, p);
   if (d.model !== "auto" || Object.keys(d).some(k => k === "x-caffeine" || (k !== "model" && !k.startsWith("x-")))) fail(p, "workerDefaults must be {model: auto}; a literal default would move every unlisted role onto one model.");
   const ext = f["x-caffeine"] === undefined ? {} : object(f["x-caffeine"], p);
-  if (Object.keys(ext).some(k => k !== "requiredChecks" && k !== "reviewScopes" && k !== "runtime" && k !== "workflowPolicy" && k !== "routing")) fail(p, "unknown field x-caffeine.");
+  if (Object.keys(ext).some(k => !["requiredChecks", "reviewScopes", "runtime", "workflowPolicy", "routing", "skills"].includes(k))) fail(p, "unknown field x-caffeine.");
   const checks = ext.requiredChecks ?? [];
   if (!Array.isArray(checks) || new Set(checks).size !== checks.length || checks.some(x => typeof x !== "string" || !/^\S(?:[\s\S]*\S)?(?![\s\S])/u.test(x))) fail(p, "invalid x-caffeine.requiredChecks.");
   const settings = {
@@ -217,6 +226,7 @@ function factory(text: string, p: string): {requiredChecks: string[]; reviewScop
     ...(Object.hasOwn(ext,"routing") ? {routing:validateRouting(ext.routing)} : {}),
     ...(ext.workflowPolicy === undefined && !Object.hasOwn(ext, "workflowPolicy") ? {} : { workflowPolicy: parseWorkflowPolicy(ext.workflowPolicy, p + " x-caffeine.workflowPolicy") }),
     ...(ext.runtime === undefined ? {} : { runtime: runtimeName(ext.runtime) }),
+    ...(Object.hasOwn(ext, "skills") ? { skills: skillNames(ext.skills, p + " x-caffeine.skills") } : {}),
   };
   if (ext.reviewScopes === undefined) return settings;
   const path = p + " x-caffeine.reviewScopes";
@@ -238,9 +248,9 @@ function factory(text: string, p: string): {requiredChecks: string[]; reviewScop
   });
   return { ...settings, reviewScopes };
 }
-export function splitFrontmatter(text: string, p: string): { settings: string; body: string } {
+export function splitFrontmatter(text: string, p: string, label = "worker.md"): { settings: string; body: string } {
   const normalized = canonicalYamlFile(text, p);
-  if (!normalized.startsWith("---\n")) fail(p, "worker.md needs frontmatter fences.");
+  if (!normalized.startsWith("---\n")) fail(p, `${label} needs frontmatter fences.`);
   let end = 4;
   while (end < normalized.length) {
     const next = normalized.indexOf("\n", end);
@@ -248,11 +258,20 @@ export function splitFrontmatter(text: string, p: string): { settings: string; b
     if (normalized.slice(end, lineEnd) === "---") break;
     end = next === -1 ? normalized.length : next + 1;
   }
-  if (end >= normalized.length) fail(p, "worker.md needs frontmatter fences.");
+  if (end >= normalized.length) fail(p, `${label} needs frontmatter fences.`);
   const bodyStart = end + 3 + (normalized[end + 3] === "\n" ? 1 : 0);
   return { settings: normalized.slice(4, end), body: normalized.slice(bodyStart) };
 }
-function worker(text: string, p: string, role: RoleId): RouteOverride | undefined {
+export function skillDescription(text: string, name: string, p: string): string {
+  const { settings } = splitFrontmatter(text, p, "SKILL.md");
+  const skill = yaml(settings, p);
+  if (skill.name !== name) fail(p, `skill name must match its folder name ${name}.`);
+  if (typeof skill.description !== "string" || !skill.description.trim())
+    return fail(p, "skill description must be a non-empty string.");
+  return skill.description;
+}
+
+function worker(text: string, p: string, role: RoleId): { route?: RouteOverride; skills: string[] | undefined } {
   const { settings, body } = splitFrontmatter(text, p);
   if (/[^ \t\n]/.test(body)) fail(p, "Caffeine does not act on the worker body; remove it.");
   const w = yaml(settings, p);
@@ -278,15 +297,48 @@ function worker(text: string, p: string, role: RoleId): RouteOverride | undefine
     if (h.model !== undefined) route.model = h.model;
     if (h.reasoningLevel !== undefined) route.effort = h.reasoningLevel;
   }
+  let skills: string[] | undefined;
   if (w["x-caffeine"] !== undefined) {
     const x = object(w["x-caffeine"], p);
-    for (const k of Object.keys(x)) if (!["mode", "fast", "fallback", "effortDowngrade"].includes(k)) fail(p, `unknown field x-caffeine.${k}.`);
-    if (Object.keys(x).length) { try { validateOverride(x, "x-caffeine", false, true); } catch (e) { fail(p, (e as Error).message); } }
-    Object.assign(route, x);
+    const { skills: names, ...override } = x;
+    if (Object.hasOwn(x, "skills")) skills = skillNames(names, p + " x-caffeine.skills");
+    for (const k of Object.keys(override)) if (!["mode", "fast", "fallback", "effortDowngrade"].includes(k)) fail(p, `unknown field x-caffeine.${k}.`);
+    if (Object.keys(override).length) { try { validateOverride(override, "x-caffeine", false, true); } catch (e) { fail(p, (e as Error).message); } }
+    Object.assign(route, override);
   }
-  if (!Object.keys(route).length) return undefined;
+  if (!Object.keys(route).length) return { skills };
   try { resolveFactoryRoutes({ repo: { routes: { [role]: route as RouteOverride } } }); } catch (e) { fail(p, (e as Error).message); }
-  return route as RouteOverride;
+  return { skills, route: route as RouteOverride };
+}
+
+function projectSkills(entries: Map<string, Entry>, skillRoot: string) {
+  const folders = new Map<string, { entry?: string; files: ProjectSkill["files"] }>();
+  for (const [path, item] of entries) {
+    if (!path.startsWith(skillRoot + "/")) continue;
+    const [name, ...parts] = path.slice(skillRoot.length + 1).split("/");
+    if (!validSkillName(name)) return fail(path, "expected a lowercase skill folder name.");
+    const file = parts.join("/");
+    if (!file) {
+      if (item.mode !== "040000" || item.type !== "tree") fail(path, "skill must be a directory at the baseline.");
+      folders.set(name, { files: [] });
+      continue;
+    }
+    const excluded = excludedSkillCompanion(file);
+    if (!excluded && !validSkillFilePath(file)) fail(path, "unsafe skill file path.");
+    if (item.mode === "040000" && item.type === "tree") continue;
+    if (!/^100(644|755)$/.test(item.mode) || item.type !== "blob")
+      fail(path, "must be a regular file at the baseline.");
+    if (excluded) continue;
+    const folder = folders.get(name);
+    if (!folder) return fail(path, "missing skill folder at the baseline.");
+    folder.files.push({ path: file, blob: item.id, mode: item.mode === "100755" ? "100755" : "100644" });
+    if (file === "SKILL.md") folder.entry = item.id;
+  }
+  return [...folders].map(([name, { entry, files }]) => {
+    const path = `${skillRoot}/${skillEntryPath(name)}`;
+    if (!entry) return fail(path, "missing SKILL.md.");
+    return { name, path, entry, files };
+  });
 }
 
 export const readFactorySettings = <E>(listTree: Effect.Effect<string, E>, readBlob: (id: string, path: string) => Effect.Effect<string, E>) => Effect.gen(function* () {
@@ -314,7 +366,8 @@ export const readFactorySettings = <E>(listTree: Effect.Effect<string, E>, readB
       return null;
     }
     if (config) fail(`${root}/config.json`, "remove it; no longer read.");
-    for (const k of specPaths.slice(1)) if (entries.has(`${root}/${k}`)) fail(`${root}/${k}`, `Caffeine does not act on ${k}; remove it.`);
+    for (const k of specPaths.slice(2)) if (entries.has(`${root}/${k}`)) fail(`${root}/${k}`, `Caffeine does not act on ${k}; remove it.`);
+    const skillRoots = [`${root}/skills`];
     const workers = expect(`${root}/workers`, "tree");
     const files: { role: RoleId; path: string; id: string }[] = [];
     if (workers) for (const [path] of entries) {
@@ -324,23 +377,40 @@ export const readFactorySettings = <E>(listTree: Effect.Effect<string, E>, readB
       if (!role || role.includes("/")) continue;
       if (!roles.includes(role as typeof roles[number])) fail(path, "unknown worker.");
       expect(path, "tree");
-      if (entries.has(`${path}/skills`)) fail(`${path}/skills`, "Caffeine does not act on skills; remove it.");
+      skillRoots.push(`${path}/skills`);
       const file = expect(`${path}/worker.md`, "file"); if (!file) fail(`${path}/worker.md`, "missing worker.md.");
       files.push({ role: role as RoleId, path: `${path}/worker.md`, id: file!.id });
     }
     if (!files.some(x => x.role === "coordinator-long")) fail(`${root}/workers/coordinator-long/worker.md`, "missing lead worker.");
-    return { parent, f, files };
+    const project = skillRoots.flatMap(p => expect(p, "tree") ? projectSkills(entries, p) : []);
+    return { parent, f, files, project };
   }, catch: e => e as Error });
   if (!checked) return null;
   const factoryText = yield* readBlob(checked.f.id, `${root}/factory.yaml`);
   const settings = yield* Effect.try({ try: () => factory(factoryText, `${root}/factory.yaml`), catch: e => contextual(`${root}/factory.yaml`, e) });
   const routes: RouteLayer = {};
+  const workers: WorkerSkillsPin["workers"] = {};
+  let hasWorkerDeclarations = false;
   for (const f of checked.files) {
     const text = yield* readBlob(f.id, f.path);
-    const route = yield* Effect.try({ try: () => worker(text, f.path, f.role), catch: e => contextual(f.path, e) });
+    const { route, skills } = yield* Effect.try({ try: () => worker(text, f.path, f.role), catch: e => contextual(f.path, e) });
     if (route) routes[f.role] = route;
+    hasWorkerDeclarations ||= skills !== undefined;
+    workers[f.role] = skills ?? [];
   }
-  const { blueprint: rawBlueprint, ...otherSettings } = settings;
+  const { blueprint: rawBlueprint, skills: shared, ...otherSettings } = settings;
+  const project: WorkerSkillsPin["project"] = {};
+  for (const skill of checked.project) {
+    const text = yield* readBlob(skill.entry, skill.path);
+    const description = yield* Effect.try({
+      try: () => skillDescription(text, skill.name, skill.path),
+      catch: e => contextual(skill.path, e),
+    });
+    project[skill.path] = { description, files: skill.files };
+  }
+  const workerSkills: WorkerSkillsPin | undefined = shared === undefined && !hasWorkerDeclarations && !checked.project.length
+    ? undefined
+    : { root, shared: shared ?? [], workers, project };
   let blueprint;
   if (rawBlueprint !== undefined) {
     // Check membership is resolved against the combined factory and task checks later.
@@ -348,5 +418,5 @@ export const readFactorySettings = <E>(listTree: Effect.Effect<string, E>, readB
     const checks = rawStages && typeof rawStages === "object" ? Object.values(rawStages).map(stage => stage?.["x-caffeine"]?.check).filter((check): check is string => typeof check === "string") : [];
     blueprint = yield* Effect.try({ try: () => resolveBlueprint(rawBlueprint, checks, checked.files.map(file => file.role)), catch: e => contextual(`${root}/factory.yaml`, e) });
   }
-  return { settingsTree: checked.parent.id, ...otherSettings, ...(blueprint ? { blueprint } : {}), routes };
+  return { settingsTree: checked.parent.id, ...otherSettings, ...(blueprint ? { blueprint } : {}), routes, ...(workerSkills === undefined ? {} : { workerSkills }) };
 });

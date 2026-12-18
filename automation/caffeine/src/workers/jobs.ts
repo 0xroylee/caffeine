@@ -10,7 +10,7 @@ import {
   Refused,
   workerSettings,
 } from "./runtime.ts";
-import type { Backend, Binding, PiProfile, RuntimeAdapter } from "./runtime.ts";
+import type { Backend, Binding, PiProfile, RuntimeAdapter, SubmissionAccess } from "./runtime.ts";
 import { openJobs, readJobs } from "./store.ts";
 import type { Operation, SavedJob, Store } from "./store.ts";
 
@@ -106,7 +106,7 @@ function requireReady(job: SavedJob) {
 
 async function submitClaimed(store: Store, job: SavedJob, binding: Binding, op: Operation) {
   try {
-    await adapter(job).submit(job, binding, prompt(op));
+    await adapter(job).submit(job, binding, prompt(op), op.access ?? undefined);
   } catch (cause) {
     if (cause instanceof OrcaInventoryBlocked) {
       store.deferBeforeDispatch(job.id, op.seq);
@@ -182,14 +182,22 @@ function checkOwner(job: SavedJob, owner?: string) {
     throw new Refused("This worker belongs to a delivery. Use caffeine delivery resume.");
 }
 
-export async function sendJob(id: string, key: string, content: string, owner?: string) {
+export async function sendJob(
+  id: string,
+  key: string,
+  content: string,
+  owner?: string,
+  access?: SubmissionAccess,
+) {
   validate(key, content);
   const store = openJobs(jobStatePath());
   try {
     const job = await refresh(store, store.byId(id));
     checkOwner(job, owner);
     if (!job.binding) throw new Refused("The job has no verified worker. Inspect job status.");
-    const { op, claimed } = store.claimSend(id, key, content, job.binding, () => requireReady(job));
+    const { op, claimed } = store.claimSend(
+      id, key, content, job.binding, () => requireReady(job), access,
+    );
     if (claimed) await submitClaimed(store, job, job.binding, op);
     await refresh(store, store.byId(id));
     return store.view(id, store.operation(id, op.seq));

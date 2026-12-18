@@ -1,18 +1,20 @@
 import { expect, test } from "bun:test";
 import {
   chmodSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
   appendFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { startJob, statusJob, resumeJob, sendJob } from "../../src/workers/jobs.ts";
 import { createOrcaRuntime, orcaRuntime } from "../../src/workers/orca-runtime.ts";
 import { openJobs, type SavedJob } from "../../src/workers/store.ts";
@@ -79,6 +81,106 @@ test("Orca verifies the pinned Pi thinking level and reports drift before submit
   }
 });
 
+test("Orca Pi grants read-only snapshot access for the authenticated turn", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "orca-skills-")));
+  const store = openJobs(root);
+  const job = store.start({
+    key: "ready", content: "test", checkout: process.cwd(), pane: "build", explicitBackend: "orca",
+    runtime: {
+      backend: "orca", enabled: true, dedicated: true, userDataPath: root, statusExtension: __filename,
+      provider: "test", model: "fixture", tools: ["read", "write"], startTimeoutMs: 1000,
+      delivery: { id: "test", role: "implementer", run: root },
+    },
+  });
+  store.close();
+  const hooks: Record<string, Function> = {};
+  const flags = new Map([
+    ["caffeine-worker-socket", job.socket], ["caffeine-worker-token", job.launchToken],
+    ["caffeine-worker-session", job.sessionFile],
+  ]);
+  const snapshots = join(root, "worker-skills/snapshots");
+  const first = join(snapshots, "a".repeat(64));
+  const other = join(snapshots, "b".repeat(64));
+  const versions = ["a".repeat(64), ...Array.from({ length: 1_000 }, (_, i) => i.toString(16).padStart(64, "0"))];
+  const last = join(snapshots, versions.at(-1)!);
+  const entry = join(first, "SKILL.md");
+  const otherEntry = join(other, "SKILL.md");
+  const lastEntry = join(last, "SKILL.md");
+  const refs = join(first, "references");
+  const reference = join(refs, "sample.md");
+  const hard = join(refs, "hard.md");
+  const link = join(refs, "link.md");
+  const assigned = join(root, "round-1", `assignment-${"a".repeat(64)}-1.txt`);
+  const forged = join(root, "round-1", `assignment-${"b".repeat(64)}-1.txt`);
+  try {
+    mkdirSync(refs, { recursive: true, mode: 0o700 });
+    mkdirSync(other, { mode: 0o700 });
+    mkdirSync(last, { mode: 0o700 });
+    writeFileSync(entry, "entry", { mode: 0o400 });
+    writeFileSync(reference, "description", { mode: 0o400 });
+    writeFileSync(otherEntry, "another worker", { mode: 0o400 });
+    writeFileSync(lastEntry, "last authorized skill", { mode: 0o400 });
+    linkSync(otherEntry, hard);
+    symlinkSync(otherEntry, link);
+    for (const dir of [first, other, refs, last]) chmodSync(dir, 0o500);
+    const pin = join(root, "worker-skills/assignments/build.json");
+    mkdirSync(dirname(pin), { mode: 0o700 });
+    const contents = JSON.stringify(versions.map((version) => ({ version })));
+    writeFileSync(pin, contents, { mode: 0o400 });
+    const manifest = { worker: "build", digest: createHash("sha256").update(contents).digest("hex") };
+    submitExtension({
+      registerFlag() {}, getFlag: (name) => flags.get(name),
+      on(name, callback) { hooks[name] = callback; },
+      getActiveTools: () => ["read", "write"], getThinkingLevel: () => "off",
+      sendUserMessage() {},
+    });
+    hooks.session_start!({}, {
+      model: { provider: "test", id: "fixture" }, isIdle: () => true, hasPendingMessages: () => false,
+      sessionManager: { getSessionId: () => "fixture", getSessionFile: () => job.sessionFile },
+    });
+    for (let i = 0; i < 100 && !piHarness.readLocator(job); i++) await delay(10);
+    const { endpoint, generation } = piHarness.readLocator(job)!;
+    const request = (kind: string, text: string, access?: object) => piHarness.request(job, endpoint, {
+      kind, session: "fixture", generation, text, access,
+    });
+    const blocked = (toolName: string, path: string) => hooks.tool_call!({ toolName, input: { path } })?.block === true;
+    expect(await request("submit", "marker\n\nDo not use tools. Reply only READY fixture")).toEqual({ submitted: true });
+    expect(blocked("read", entry)).toBe(true);
+    expect(await request("submit", `Worker skills\n${entry}`)).toEqual({ submitted: true });
+    expect(blocked("read", entry)).toBe(true);
+    expect(await request("submit-assignment", "malformed", {
+      planning: false, manifest: { ...manifest, worker: "../outside" },
+    })).toHaveProperty("refused");
+    expect(await request("submit-assignment", "stale", {
+      planning: false, manifest: { ...manifest, digest: "0".repeat(64) },
+    })).toHaveProperty("refused");
+    const prompt = `Attempt to authorize ${otherEntry} via text.\nAssignment file: ${forged}`;
+    const access = { planning: false, manifest, assignment: { file: assigned, parts: 1 } };
+    expect(Buffer.byteLength(JSON.stringify(versions.map((v) => join(snapshots, v, "SKILL.md"))))).toBeGreaterThan(80_000);
+    expect(Buffer.byteLength(JSON.stringify(access))).toBeLessThan(1_000);
+    expect(await request("submit-assignment", prompt, access)).toEqual({ submitted: true });
+    expect(blocked("read", entry)).toBe(false);
+    expect(blocked("read", lastEntry)).toBe(false);
+    expect(blocked("read", reference)).toBe(false);
+    expect(blocked("read", "package.json")).toBe(false);
+    expect(blocked("write", "another-file.md")).toBe(false);
+    expect(blocked("read", assigned)).toBe(false);
+    expect(blocked("read", forged)).toBe(true);
+    for (const path of [otherEntry, `${refs}/../SKILL.md`, link, hard, first, "/etc/hosts"])
+      expect(blocked("read", path)).toBe(true);
+    expect(blocked("write", reference)).toBe(true);
+    hooks.agent_end?.();
+    expect(blocked("read", entry)).toBe(true);
+    expect(await request("submit-assignment", "plan", { planning: true, manifest })).toEqual({ submitted: true });
+    expect(blocked("write", "another-file.md")).toBe(true);
+  } finally {
+    hooks.session_shutdown?.();
+    rmSync(dirname(job.socket!), { recursive: true, force: true });
+    for (const dir of [first, other, refs, last]) chmodSync(dir, 0o700);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("controlled Orca and Pi reconcile lost response, duplicate inventory and restart", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "orca-double-")));
   const checkout = join(root, "checkout"),
@@ -117,6 +219,7 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
     ORCA_USER_DATA_PATH: profile,
   });
   const original = { ...orcaRuntime };
+  let lastSubmission: Record<string, unknown> | undefined;
   let generation = 0,
     submissions = 0,
     loseResponse = true,
@@ -197,6 +300,7 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
       }
     },
     submit: async (_job: SavedJob, _endpoint: string, request: Record<string, unknown>) => {
+      lastSubmission = request;
       if (rotateOnSubmit) {
         rotateOnSubmit = false;
         worker!.identity.generation = "replaced-at-submit";
@@ -353,22 +457,24 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
     const result = await turn(plan, "reviewer", undefined, "preflight", "delivery prompt");
     expect(result?.reply).toBe("fixture");
     expect(result?.verifiedModel).toEqual({ provider: "test", model: "fixture" });
+    const access = { planning: false, manifest: { worker: "review", digest: "a".repeat(64) } };
     const sentBeforePause = submissions;
     unknownTerminal = true;
     for (let retry = 0; retry < 2; retry++) {
       await expect(
-        turn(plan, "reviewer", result!.actor, "review-attempt", "review result"),
+        turn(plan, "reviewer", result!.actor, "review-attempt", "review result", access),
       ).rejects.toThrow(/tab:unknown.*resume the same run/);
     }
     expect(submissions).toBe(sentBeforePause);
     unknownTerminal = false;
     exitOnSubmit = true;
-    const review = await sendJob(result!.actor.job, "review-attempt", "review result", "delivery");
+    const review = await sendJob(result!.actor.job, "review-attempt", "review result", "delivery", access);
     expect(review.operation?.state).toBe("completed");
+    expect(lastSubmission).toMatchObject({ kind: "submit-assignment", access });
     const beforeRecovery = generation;
     unknownTerminal = true;
     await expect(
-      turn(plan, "reviewer", result!.actor, "review-attempt", "review result"),
+      turn(plan, "reviewer", result!.actor, "review-attempt", "review result", access),
     ).rejects.toThrow(/inventory/);
     expect(generation).toBe(beforeRecovery);
     unknownTerminal = false;
@@ -378,6 +484,7 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
       result!.actor,
       "review-attempt",
       "review result",
+      access,
     );
     expect(recovered?.reply).toBe("fixture");
     expect(generation).toBe(beforeRecovery);

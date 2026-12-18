@@ -19,7 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[4]
-multi = "--multi" in sys.argv
+skill_loading = "--skills" in sys.argv
+multi = "--multi" in sys.argv or skill_loading
 orca = "--orca" in sys.argv
 backend = "orca" if orca else "herdr"
 if orca:
@@ -65,6 +66,7 @@ for name in (["pi", "node"] if orca else ["pi", "herdr", "node"]):
     (tools / name).symlink_to(shutil.which(name))
 (tools / "caffeine").symlink_to(root / "scripts/caffeine")
 seen = collections.Counter()
+versions = {}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -79,9 +81,9 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(text, str):
             text = "".join(t.get("text", "") for t in text)
         current = messages[-1]["role"]
+        start = max(i for i, m in enumerate(messages) if m["role"] == "user")
         file = re.search(r"^Assignment file: (.+)$", text, re.M)
         if file:
-            start = max(i for i, m in enumerate(messages) if m["role"] == "user")
             count = int(re.search(r"Assignment parts: (\d+)", text)[1])
             assert count >= 2
             parts = []
@@ -112,6 +114,51 @@ class Handler(BaseHTTPRequestHandler):
         decision = re.search(
             r"Review-assignment: .*?Reviewed-tree: [a-f0-9]+", text, re.S
         )
+        if skill_loading:
+            index = re.search(r"Worker skills\n(\[.*?\])\nSelect skills", text, re.S)
+            if ready:
+                assert not index
+            else:
+                assert index
+                skills = json.loads(index[1])
+                names = [s["name"] for s in skills]
+                expected = ["greeting-style"]
+                if decision:
+                    expected.append("review-style")
+                elif success and success[0].endswith(":plan"):
+                    expected.append("planning-check")
+                assert names == expected
+                assert all(set(s) == {"name", "description", "version", "path"} for s in skills)
+                for skill in skills:
+                    assert versions.setdefault(skill["name"], skill["version"]) == skill["version"]
+                    assert Path(skill["path"]).parent.name == skill["version"]
+                assert "style-body-fixture" not in text and "style-reference-fixture" not in text
+                style = skills[0]
+                initial_build = success and success[0].endswith(":build:CP1:1")
+                if initial_build:
+                    last = messages[-1]
+                    call = last.get("tool_call_id", "")
+                    if call == "call_style_reference":
+                        assert "style-reference-fixture" in str(last["content"])
+                        current = "user"
+                    elif not any(m.get("tool_call_id") == "call_style_reference" for m in messages[start:]):
+                        path = Path(style["path"])
+                        if call == "call_style_entry":
+                            assert "style-body-fixture" in str(last["content"])
+                            call_id = "call_style_reference"
+                            path = path.parent / "references/reference.md"
+                        else:
+                            call_id = "call_style_entry"
+                        seen[call_id] += 1
+                        return self.respond(
+                            {"role": "assistant", "tool_calls": [{
+                                "index": 0,
+                                "id": call_id,
+                                "type": "function",
+                                "function": {"name": "read", "arguments": json.dumps({"path": str(path)})},
+                            }]},
+                            "tool_calls",
+                        )
         assert active == (
             {"read", "edit", "write"}
             if success or (ready and "implementer" in ready[0])
@@ -336,7 +383,24 @@ try:
             (path / "worker.md").write_text(
                 "---\n"
                 + ("workerRole: foreman\n" if role == "coordinator-long" else "")
+                + ("x-caffeine: {skills: [review-style]}\n" if skill_loading and role == "review" else "")
+                + ("x-caffeine: {skills: [planning-check]}\n" if skill_loading and role == "plan" else "")
                 + "---\n"
+            )
+        if skill_loading:
+            spec = factory / "factory.yaml"
+            spec.write_text(spec.read_text().replace("  requiredChecks:", "  skills: [greeting-style]\n  requiredChecks:"))
+            skill = factory / "skills/greeting-style"
+            (skill / "references").mkdir(parents=True)
+            (skill / "SKILL.md").write_text(
+                "---\nname: greeting-style\ndescription: Use when writing greeting text.\n---\n"
+                "style-body-fixture. Read references/reference.md for the greeting wording.\n"
+            )
+            (skill / "references/reference.md").write_text("style-reference-fixture\n")
+            review = factory / "workers/review/skills/review-style"
+            review.mkdir(parents=True)
+            (review / "SKILL.md").write_text(
+                "---\nname: review-style\ndescription: Use when reviewing punctuation.\n---\nReview fixture.\n"
             )
         run("git", "add", ".caffeine", raw=True)
     run(
@@ -452,6 +516,10 @@ try:
         pinned = preview.pop("workflow_policy")
         assert pinned["acceptance"] == request["workflowPolicy"]["acceptance"]
         assert pinned["recovery"]["maxReviewRounds"] == 2
+        if skill_loading:
+            skills = preview.pop("worker_skills")
+            assert [s["name"] for s in skills["review"]["selected"]] == ["greeting-style", "review-style"]
+            assert [s["name"] for s in skills["plan"]["missing"]] == ["planning-check"]
     delivery("start", *args, "--wait-ms", "0", rc=2)
     status = delivery("status", rc=2)
     assert status["runtime"] == backend and status["target"] == "local"
@@ -462,6 +530,15 @@ try:
     settings()
     checks.write_text("{}")
     task.write_text("{}")
+    if skill_loading:
+        assert "planning-check" in delivery("resume", rc=3)["error"]
+        assert not (repo / "hello.txt").exists()
+        installed = home / ".agents/skills/planning-check"
+        installed.mkdir(parents=True)
+        (installed / "SKILL.md").write_text(
+            "---\nname: planning-check\ndescription: Use when planning network migrations.\n---\n"
+            "Network migration guidance.\n"
+        )
     pending = repo / "unrelated.txt"
     pending.write_text("preserve")
     assert "changed after freeze" in delivery("resume", rc=3)["error"]
@@ -531,6 +608,8 @@ try:
     )
     assert passed["stage"] == "end" and passed["checks"] == []
     assert passed["checkpoint"] == ("CP2" if multi else "CP1")
+    if skill_loading:
+        assert seen["call_style_entry"] == seen["call_style_reference"] == 1
     assert all(passed[k] == failed[k] for k in ["implementer", "reviewer"])
     assert run("git", "status", "--porcelain", raw=True).strip() == "?? hello.txt"
     assert run("git", "rev-parse", "HEAD", raw=True).strip() == passed["baseline"]
@@ -568,7 +647,7 @@ try:
     assert (
         delivery("resume") == passed
         and before == seen
-        and len(seen) == (25 if multi else 14)
+        and len(seen) == (25 if multi else 14) + (2 if skill_loading else 0)
         and all(x == 1 for x in seen.values())
     ), seen
     (repo / "hello.txt").write_text("stale")
@@ -620,4 +699,7 @@ finally:
                 hr.terminate()
                 hr.wait(8)
     provider.shutdown()
+    if skill_loading:
+        for path, _, _ in os.walk(box / "evidence/worker-skills/snapshots"):
+            Path(path).chmod(0o700)
     shutil.rmtree(box)

@@ -11,6 +11,7 @@ import {
   type ReviewResult,
 } from "../intake-task/checkpoint-review.ts";
 import type { resolveLocalConfig } from "../intake-task/repo-config.ts";
+import type { RoleId } from "../routes/resolve.ts";
 import {
   assertFrozen,
   diffFile,
@@ -23,7 +24,10 @@ import {
 import { turn, type WorkerPlan, type Actor } from "./delivery-worker.ts";
 import { operationSubmitted, operationPrompt } from "./store.ts";
 import { fullReview, reviewFocus } from "../workflow/review-focus.ts";
-import { jobStatePath, maxPromptBytes, Refused } from "./runtime.ts";
+import { jobStatePath, maxPromptBytes, Refused, type SubmissionAccess } from "./runtime.ts";
+import {
+  workerSkillsForAssignment, workerSkillGuidance, workerSkillManifest,
+} from "../workflow/worker-skills.ts";
 import {
   type CorrectionContext,
   rejectedReason,
@@ -113,8 +117,8 @@ const checkpoint = (s: Delivery) => {
 };
 // Keep ordinary turns byte-identical. A long assignment travels by immutable
 // reference so a retry can prove it is sending the same request.
-function boundedPrompt(s: Delivery, prompt: string, review = false) {
-  if (Buffer.byteLength(prompt) <= maxPromptBytes) return prompt;
+function boundedPrompt(s: Delivery, prompt: string, review = false, materialize = true) {
+  if (Buffer.byteLength(prompt) <= maxPromptBytes) return { prompt };
   const hash = createHash("sha256").update(prompt).digest("hex");
   // Pi paginates by both bytes and lines. Split even a single long JSON
   // value on code point boundaries and retain every character in order.
@@ -133,25 +137,55 @@ function boundedPrompt(s: Delivery, prompt: string, review = false) {
     if (ch === "\n") lines++;
   }
   const prefix = join(folder(s), "assignment-" + hash + "-");
-  parts.forEach((part, i) => {
-    const path = prefix + (i + 1) + ".txt";
-    try {
-      writeFileSync(path, part, { mode: 0o600, flag: "wx" });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const stat = lstatSync(path);
-      if (!stat.isFile() || stat.nlink !== 1 || readFileSync(path, "utf8") !== part)
-        throw new Refused("The saved assignment changed.");
-    }
-  });
-  return [
+  if (materialize)
+    parts.forEach((part, i) => {
+      const path = prefix + (i + 1) + ".txt";
+      try {
+        writeFileSync(path, part, { mode: 0o600, flag: "wx" });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        const stat = lstatSync(path);
+        if (!stat.isFile() || stat.nlink !== 1 || readFileSync(path, "utf8") !== part)
+          throw new Refused("The saved assignment changed.");
+      }
+    });
+  const assignment = { file: prefix + "1.txt", parts: parts.length };
+  const bounded = [
     prompt.split("\n", 1)[0] + " Read the full assignment with the read tool before acting.",
-    "Assignment file: " + prefix + "1.txt",
-    "Assignment parts: " + parts.length,
+    "Assignment file: " + assignment.file,
+    "Assignment parts: " + assignment.parts,
     "Read every part in order, replacing the final -1.txt with -2.txt and so on. Join without separators.",
     ...(review ? ["Diff: " + join(folder(s), "candidate.diff")] : []),
     "Follow the assignment including its exact final response format.",
   ].join("\n");
+  return { prompt: bounded, assignment };
+}
+
+function prepareAssignment(s: Delivery, prompt: string, saved: string | undefined, review = false) {
+  // Operations created before skill loading keep their exact text and protocol.
+  const stage = s.workflow && current(s.workflow);
+  const worker = stage?.worker as RoleId | undefined;
+  const legacy = saved !== undefined && boundedPrompt(s, prompt, review, false).prompt === saved;
+  const skills =
+    worker && !legacy && workerSkillsForAssignment(s.repo, s.run, s.settings, worker);
+  if (!stage || !worker || !skills) return { prompt: boundedPrompt(s, prompt, review).prompt };
+  if (!s.profile.tools.includes("read"))
+    throw new Refused(
+      "Enable the read tool for this Pi worker before starting a new run with worker skills.",
+    );
+  const firstLine = prompt.indexOf("\n");
+  const enriched = [
+    prompt.slice(0, firstLine),
+    workerSkillGuidance(skills),
+    prompt.slice(firstLine + 1),
+  ].join("\n");
+  const bounded = boundedPrompt(s, enriched, review);
+  const access: SubmissionAccess = {
+    planning: stage.action === "plan",
+    manifest: workerSkillManifest(s.run, worker, skills),
+    ...(bounded.assignment ? { assignment: bounded.assignment } : {}),
+  };
+  return { prompt: bounded.prompt, access };
 }
 
 function acceptanceBrief(s: Delivery) {
@@ -649,7 +683,10 @@ export async function advance(
         current(s.workflow).prompt,
         "End with exactly STATUS: SUCCESS " + key,
       ].join("\n");
-      const planned = await worker(s, "implementer", s.implementer, key, boundedPrompt(s, prompt));
+      const prepared = prepareAssignment(s, prompt, savedPrompt(s.implementer!.job, key));
+      const planned = await worker(
+        s, "implementer", s.implementer, key, prepared.prompt, prepared.access,
+      );
       if (!planned) return;
       assertFrozen(s, s.inputTree);
       if (
@@ -695,7 +732,8 @@ export async function advance(
       s.correction ? "Correction: " + s.correction : "",
       "Summarize the edits. Only on success end with the exact line STATUS: SUCCESS " + key,
     ].join("\n");
-    const built = await worker(s, "implementer", s.implementer, key, boundedPrompt(s, prompt));
+    const prepared = prepareAssignment(s, prompt, savedPrompt(s.implementer!.job, key));
+    const built = await worker(s, "implementer", s.implementer, key, prepared.prompt, prepared.access);
     if (!built) return;
     (s.buildUsage ??= []).push({ checkpoint: checkpoint(s), ...built.usage });
     if (built.verifiedModel) s.performanceModel = built.verifiedModel;
@@ -848,20 +886,24 @@ export async function advance(
       const index = reviewers.findIndex((r) => r.job === a.reviewerRunId);
       if (index < 0) throw new Refused("Missing assigned reviewer identity.");
       const workerPlan = { ...s, panes: { ...s.panes, reviewer: panes[index]! } };
-      let prompt = boundedPrompt(s, reviewPrompt(s, plan, a), true);
+      let prompt = reviewPrompt(s, plan, a);
+      const saved = savedPrompt(a.reviewerRunId, a.attempt);
       if (s.priorAttempt && a.mode === "advisory") {
         // Before per-attempt recovery an advisory could be sent either
         // side of the retry. Only accept an exact historical rendering.
-        const saved = savedPrompt(a.reviewerRunId, a.attempt);
-        if (saved !== undefined && saved !== prompt) {
-          const alternate = boundedPrompt(s, reviewPrompt(s, plan, a, true), true);
-          if (alternate !== saved) throw new Refused("Unexpected saved advisory assignment.");
-          prompt = alternate;
+        if (saved !== undefined && saved !== boundedPrompt(s, prompt, true, false).prompt) {
+          const alternate = reviewPrompt(s, plan, a, true);
+          if (boundedPrompt(s, alternate, true, false).prompt === saved) prompt = alternate;
+          else if (!s.settings.worker_skills)
+            throw new Refused("Unexpected saved advisory assignment.");
         }
       }
+      const prepared = prepareAssignment(s, prompt, saved, true);
       return {
         assignment: a,
-        reviewed: await worker(workerPlan, "reviewer", reviewers[index], a.attempt, prompt),
+        reviewed: await worker(
+          workerPlan, "reviewer", reviewers[index], a.attempt, prepared.prompt, prepared.access,
+        ),
       };
     };
     const advisoryResults: Awaited<ReturnType<typeof dispatch>>[] = [];

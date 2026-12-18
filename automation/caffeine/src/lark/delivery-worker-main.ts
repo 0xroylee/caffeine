@@ -4,9 +4,9 @@ import { createPaseoDeliveryWorker } from "./paseo-delivery.ts";
 let input = "";
 try {
   for await (const chunk of process.stdin) input += chunk;
-  const { repo, stateDir, base, job } = JSON.parse(input);
+  const { repo, stateDir, base, job, skillEnv } = JSON.parse(input);
   const result = await Effect.runPromise(
-    createPaseoDeliveryWorker({ repo, stateDir, base }).advance(job).pipe(
+    createPaseoDeliveryWorker({ repo, stateDir, base }, skillEnv).advance(job).pipe(
       Effect.match({
         onFailure: (error) => ({ ok: false as const, error }),
         onSuccess: (value) => ({ ok: true as const, value }),

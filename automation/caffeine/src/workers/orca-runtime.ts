@@ -2,7 +2,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import * as Schema from "effect/Schema";
 import { command, jobStatePath, json, Refused, workerAssets } from "./runtime.ts";
-import { piHarness, SocketOffline, type HarnessAdapter } from "./pi-harness.ts";
+import { piHarness, SocketOffline, submission, type HarnessAdapter } from "./pi-harness.ts";
 import {
   inventoryPanes,
   resolveOrcaIdentity,
@@ -385,7 +385,7 @@ export function createOrcaRuntime(io: OrcaIO = realIO): RuntimeAdapter {
         exited(pid) && JSON.stringify(fingerprint(rows)) === JSON.stringify(fingerprint(after))
       );
     },
-    async submit(job, binding: Binding, prompt) {
+    async submit(job, binding: Binding, prompt, access) {
       const now = await current(job, io);
       if (
         !now ||
@@ -396,10 +396,9 @@ export function createOrcaRuntime(io: OrcaIO = realIO): RuntimeAdapter {
         throw new Refused("Orca Pi worker identity changed or is unavailable.");
       const response = piHarness.response(
         await io.submit(job, binding.endpoint, {
-          kind: "submit",
           ...binding,
           pane: binding.target,
-          text: prompt,
+          ...submission(prompt, access),
         }),
       );
       if (response.refused) throw new Refused(response.refused);

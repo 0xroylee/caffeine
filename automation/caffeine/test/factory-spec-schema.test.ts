@@ -85,11 +85,12 @@ test("all unenforced fields stop at their source", () => {
 });
 test("unsupported spec paths and malformed role fields stop", () => {
   const valid = {"factory.yaml":factory,"workers/coordinator-long/worker.md":lead};
-  for (const path of ["skills", "stages", "automations", "runners", "webhooks"]) {
+  for (const path of ["stages", "automations", "runners", "webhooks"]) {
     expect(() => read({...valid, [`${path}/file`]:"x"})).toThrow("does not act on");
     expect(() => read({[`${path}/file`]:"x"})).toThrow("factory.yaml");
   }
-  expect(() => read({...valid, "workers/build/skills/file":"x", "workers/build/worker.md":build})).toThrow("does not act on skills");
+  expect(() => read({"skills/file":"x"})).toThrow("factory.yaml");
+  expect(() => read({...valid, "workers/build/skills/file":"x", "workers/build/worker.md":build})).toThrow("skill must be a directory");
   for (const value of ["harness: {}", "harness: {type: codex}", "harness: {type: null, model: foo}", "harness: {reasoningLevel: turbo}", "model: foo", "workerRole: implement", "x-caffeine: {fast: nope}", "x-caffeine: {other: true}", "harness: {reasoningLevel: high, x-caffeine: {}}", 'harness: {type: "foo bar", model: foo}']) {
     expect(() => read({...valid, "workers/build/worker.md":`---\n${value}\n---\n`})).toThrow();
   }
@@ -99,6 +100,22 @@ test("unsupported spec paths and malformed role fields stop", () => {
   expect(() => read({...valid, "workers/build/worker.md":"not frontmatter"})).toThrow("frontmatter");
   expect(() => read({...valid, "factory.yaml":factory+"---\nname: second\n"})).toThrow("invalid YAML");
   expect(() => read({...valid, "workers/build/worker.md":"---\nworkerRole: foreman\n---\n"})).toThrow("second lead");
+});
+
+test("skill declarations conform to extension schema and stay outside routes", () => {
+  const text = factory.replace("[unit-tests]", "[unit-tests], skills: [shared-skill]");
+  const worker = "---\nx-caffeine: {skills: [worker-skill]}\n---\n";
+  const docs = {"factory.yaml":text, "workers/coordinator-long/worker.md":lead, "workers/build/worker.md":worker};
+  expect(validFactory(parse(text))).toBe(true);
+  expect(validWorker(parse(worker.split("---")[1]!))).toBe(true);
+  const settings = read(docs)!;
+  expect(settings.routes).toEqual({});
+  expect(settings.workerSkills?.shared).toEqual(["shared-skill"]);
+  expect(settings.workerSkills?.workers.build).toEqual(["worker-skill"]);
+  for (const bad of ["null", "shared-skill", "[shared-skill, shared-skill]", "[../escape]", "[42]", "[Bad]"]) {
+    expect(() => read({...docs, "factory.yaml":text.replace("[shared-skill]", bad)})).toThrow("x-caffeine.skills");
+    expect(() => read({...docs, "workers/build/worker.md":worker.replace("[worker-skill]", bad)})).toThrow("x-caffeine.skills");
+  }
 });
 test("null frontmatter and nested Caffeine namespaces stop", () => {
   const docs = {"factory.yaml":factory,"workers/coordinator-long/worker.md":lead};

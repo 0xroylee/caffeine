@@ -5,7 +5,55 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createDeliveryQueue, type DeliveryResult } from "../../src/lark/delivery-queue.ts";
+import { createDeliveryQueue, WORKER_SKILLS_REQUIRED, type DeliveryResult } from "../../src/lark/delivery-queue.ts";
+
+test("a missing worker skill retries the original assignment after its notice and restart", async () => {
+  const db = new DatabaseSync(":memory:");
+  const issueUrl = "https://github.com/org/repo/issues/1";
+  const checks: unknown[] = [];
+  const sent: string[] = [];
+  let outcome: DeliveryResult = { state: "blocked", reason: WORKER_SKILLS_REQUIRED, runId: "original" };
+  const open = () => createDeliveryQueue({
+    db, stateDir: tmpdir(),
+    issues: { enabledFor: () => false, row: () => undefined },
+    receipt: () => null,
+    send: async (_root, _event, text) => {
+      sent.push(text);
+      return { state: "sent", sentAt: 100 };
+    },
+    backend: { repo: "org/repo", advance: async job => {
+      checks.push(job);
+      return outcome;
+    } },
+  })!;
+  let queue = open();
+  try {
+    db.prepare("INSERT INTO implementation_jobs(root,issue_url,request,accepted) VALUES('skill',?,'request','accepted')")
+      .run(issueUrl);
+    await queue.reconcile();
+    assert.equal(queue.status("skill")?.state, "blocked");
+    assert.deepEqual(sent, ["實作暫時受阻：" + WORKER_SKILLS_REQUIRED]);
+    await queue.close();
+    queue = open();
+    queue.resume("skill");
+    await queue.reconcile();
+    await queue.reconcile();
+    assert.equal(checks.length, 2, "an unresolved skill backs off without another notice");
+    assert.deepEqual(checks[1], {
+      root: "skill", issueUrl, request: "request", accepted: "accepted",
+      blueprint: "delivery", expectedRunId: "original",
+    });
+    assert.equal(sent.length, 1);
+    outcome = { state: "running", runId: "original" };
+    queue.resume("skill");
+    await queue.reconcile();
+    assert.equal(queue.status("skill")?.state, "running");
+    assert.equal(queue.status("skill")?.runId, "original");
+  } finally {
+    await queue.close();
+    db.close();
+  }
+});
 
 for (const reason of [
   "Independent reviewer report could not be verified.",

@@ -93,7 +93,7 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine where` | Path to the Caffeine installation |
 | `caffeine update` | Updates a Git installation, rebuilds commands, and links new skills |
 | `caffeine blueprint list` | See available workflows and what starts them |
-| `caffeine blueprint preview --repo .` | Inspect the [executable workflow](executable-blueprints.md) and check its configuration before starting a worker |
+| `caffeine blueprint preview --repo .` | Inspect the [executable workflow](executable-blueprints.md) and [worker skill selection](../automation/caffeine/skills/intake-task/references/repo-config.md#worker-skills) before starting a worker |
 | `caffeine blueprint run delivery --repo . --task FILE --brief FILE --run DIR` | Start a [reviewed local change](executable-blueprints.md#try-it) from a confirmed brief |
 | `caffeine blueprint run triage --repo . --brief FILE --run DIR` | Produce a read-only ticket assessment. Use `review` for a tracked diff. |
 | `caffeine bench preview --policy FILE --candidate FILE` | See which Blueprints will run, how many trials are planned, and whether automatic promotion is enabled |

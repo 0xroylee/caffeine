@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import { command, herdrConfigRoot, json, Refused, workerAssets } from "./runtime.ts";
 import type { Binding, RuntimeAdapter } from "./runtime.ts";
 import type { Operation, SavedJob } from "./store.ts";
-import { piHarness, SocketOffline } from "./pi-harness.ts";
+import { piHarness, SocketOffline, submission } from "./pi-harness.ts";
 
 // Preserve the former exports, including their Herdr environment guard.
 export { SocketOffline, verifySavedSession } from "./pi-harness.ts";
@@ -212,12 +212,12 @@ export const herdrRuntime: RuntimeAdapter = {
       send: matches && settled && observed?.ready === true,
     };
   },
-  async submit(job, binding, prompt) {
+  async submit(job, binding, prompt, access) {
     if (!findAgent(job))
       throw new Refused("Original Herdr Pi session is unavailable or ambiguous.");
     if (!binding.endpoint) throw new Refused("Pi socket binding is missing.");
     const result = piHarness.response(
-      await piHarness.request(job, binding.endpoint, { kind: "submit", ...binding, text: prompt }),
+      await piHarness.request(job, binding.endpoint, { ...binding, ...submission(prompt, access) }),
     );
     if (result.refused) throw new Refused(result.refused);
     if (!result.submitted) throw new Error("Pi submission has no receipt.");
