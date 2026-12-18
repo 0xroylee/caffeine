@@ -46,7 +46,7 @@ test("switching profiles in place removes stale commands and preserves saved che
     for (const name of readdirSync(join(pkg, "packages"))) {
       symlinkSync(join(pkg, "packages", name), join(pkg, "node_modules/@caffeine", name), "dir");
     }
-    for (const name of ["effect", "yaml", "chalk", "string-width", "postal-mime"]) {
+    for (const name of ["effect", "yaml", "chalk", "string-width", "lovely-mermaid", "postal-mime"]) {
       symlinkSync(join(root, "node_modules", name), join(pkg, "node_modules", name), "dir");
     }
     const build = (...flags: string[]) =>
