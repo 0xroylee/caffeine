@@ -42,7 +42,7 @@ Follow the setup instructions in this block directly in the current session. The
 
    - Create or sync a map when real features have entry points and evidence. Keep the map's location and IDs. Default to `docs/feature-map.md`. [Feature map skill](../skills/create-product-feature-map/SKILL.md)
    - Use `init-agents` for `AGENTS.md` and the `@AGENTS.md` import in `CLAUDE.md`. Preserve existing instructions. For new projects, record the requester's answers and document commands only when supported. [Instruction files skill](../skills/init-agents/SKILL.md)
-   - Suggest `.caffeine/factory.yaml` for verified checks or explicit preferences. Include `.caffeine/workers/coordinator-long/worker.md` with `workerRole: foreman`. Keep an existing `.coffee-bean` settings directory in place. Delivery reads committed settings at its baseline. [Settings reference](../automation/caffeine/skills/intake-task/references/repo-config.md)
+   - Suggest `.caffeine/factory.yaml` for verified checks or explicit preferences. Include `.caffeine/workers/coordinator-long/worker.md` with `workerRole: foreman`. Keep an existing `.coffee-bean` settings directory in place. Delivery reads committed settings at its baseline. [Settings reference](../skills/intake-task/references/repo-config.md)
    - Offer `git init` when it helps a standalone unversioned project.
 
    Follow approved skills' `SKILL.md` files directly from the verified install. Check the diff, links and settings schema. Report the install path, version, changes, checks and gaps.

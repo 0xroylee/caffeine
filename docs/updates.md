@@ -30,4 +30,4 @@ In the [local delivery exercise](../examples/benchmarks/planning/README.md#exerc
 
 Correctness, every required review and the project’s required checks must pass on the final version. An advisory suggestion can wait. If a reviewer is interrupted, Caffeine can keep completed reviews for unchanged scopes on that same version.
 
-[Configure review scopes](../automation/caffeine/skills/intake-task/references/repo-config.md#review-scopes) · [Compare review time and token use](../examples/benchmarks/planning/README.md#compare-checkpoint-reviews)
+[Configure review scopes](../skills/intake-task/references/repo-config.md#review-scopes) · [Compare review time and token use](../examples/benchmarks/planning/README.md#compare-checkpoint-reviews)

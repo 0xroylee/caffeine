@@ -13,16 +13,16 @@ ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = Path("automation/coffee-bean")
 BASE = "52e9ef5482181465b31dce582e253ab08f3a8ee9"
 FIX = "fd36c148585dcd73548c7bfe9729a74f93e6f3ee"
-SKILL = Path("automation/caffeine/skills/deliver-task")
+SKILL = Path("skills/deliver-task")
 TASKS = {
     "verify": (
-        "src/routes/verify/index.ts", "test/route-verify.test.ts",
+        "packages/core/src/routes/verify/index.ts", "tests/runtime/route-verify.test.ts",
         "Route verification repeats identical Fast mismatch reasons when the daemon log has "
         "several equivalent turns. Show each distinct rendered reason once in first-seen order. "
         "Keep the field, record, values, distinct conflicts, status and CLI exit codes intact.",
     ),
     "pick": (
-        "src/routes/pick.ts", "test/route-pick-correction.test.ts",
+        "packages/core/src/routes/pick.ts", "tests/runtime/route-pick-correction.test.ts",
         "An ordinary repeated route pick with no change must leave the journal byte-identical "
         "for --role and --all. Keep keyed receipts even for no-ops and reject reuse for a different "
         "request. When reading a saved attempt request, reject coordinator and grill roles while "
@@ -51,7 +51,7 @@ def prompt(task, arm):
     return f"""Implement this confirmed local Caffeine fix in the current {PACKAGE} directory.
 {brief}
 Ownership: change only {source} and append focused regression tests to {test}. Include a related case.
-Use the existing test helpers. Run bun run build and the complete bun test test/route*.test.ts
+Use the existing test helpers. Run bun run build and the complete bun test tests/runtime/route*.test.ts
 suite on your final change. Report the result and evidence. Build products and local logs in
 the current directory are allowed. No network, git operations, delegation, or access outside this
 archive. Dependencies are installed. Report token IMPL1-acbd1234. End with a short marked report.

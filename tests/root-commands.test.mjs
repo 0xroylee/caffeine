@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -12,36 +12,36 @@ const commands = {
   test: [["build"], ["test"], ["root-tests"]],
   lint: [["lint"]],
   typecheck: [["typecheck"]],
-  check: [["lint"], ["typecheck"], ["build"], ["check:bundles"], ["test"], ["root-tests"]],
+  check: [["lint"], ["typecheck"], ["build"], ["test"], ["root-tests"], ["check:bundles"]],
 };
 
-test("the root manifest only orchestrates the six Bun commands", () => {
+test("the workspace root owns shared tooling and no production dependencies", () => {
   const pkg = JSON.parse(readFileSync(manifest, "utf8"));
   assert.equal(pkg.private, true);
-  assert.deepEqual(Object.keys(pkg.scripts).sort(), Object.keys(commands).sort());
-  for (const field of ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "workspaces"])
-    assert.equal(Object.hasOwn(pkg, field), false, field);
+  assert.deepEqual(pkg.workspaces, ["apps/*", "packages/*"]);
+  for (const tool of ["oxlint", "typescript", "@biomejs/biome"]) assert.ok(pkg.devDependencies[tool]);
+  assert.equal(pkg.dependencies, undefined);
+  assert.equal(pkg.optionalDependencies, undefined);
+  assert.equal(pkg.scripts.build, "bun scripts/build.ts");
+  assert.equal(pkg.scripts["test:runtime"], "bun test ./tests/runtime");
 });
 
 test("root commands forward arguments, run in order and stop at the first failure", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "caffeine-root-commands-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const nested = join(cwd, "automation/caffeine");
-  mkdirSync(nested, { recursive: true });
   mkdirSync(join(cwd, "tests"));
-  copyFileSync(manifest, join(cwd, "package.json"));
   const stub = String.raw`
     import { appendFileSync } from "node:fs";
     const args = process.argv.slice(2);
     appendFileSync(process.env.BEAN_TEST_CALLS, JSON.stringify(args) + "\n");
     if (args[0] === process.env.BEAN_TEST_FAIL) process.exitCode = 7;
   `;
-  writeFileSync(join(nested, "record.mjs"), stub);
-  writeFileSync(join(nested, "package.json"), JSON.stringify({
-    scripts: Object.fromEntries(["build", "lint", "typecheck", "check:bundles", "test"].map(
-      (step) => [step, `bun record.mjs ${step}`],
-    )),
-  }));
+  writeFileSync(join(cwd, "record.mjs"), stub);
+  const { scripts } = JSON.parse(readFileSync(manifest, "utf8"));
+  for (const step of ["build", "lint", "typecheck", "check:bundles", "test:runtime"]) {
+    scripts[step] = `bun record.mjs ${step === "test:runtime" ? "test" : step}`;
+  }
+  writeFileSync(join(cwd, "package.json"), JSON.stringify({ scripts }));
   writeFileSync(join(cwd, "tests/fixture.test.mjs"), stub.replace(
     "process.argv.slice(2)", '["root-tests"]',
   ));

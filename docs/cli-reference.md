@@ -135,7 +135,7 @@ Run commands from the project you want to change. Replace placeholder paths with
 
 **Can I use only Codex or only Claude Code?** Either works for the chat trial. The default PR workflow also needs the [agents for each role](../README.md#supported-runtimes-and-models). A Codex login alone won't run the Claude coordinator.
 
-**What will I pay for?** Caffeine uses your existing coding agents. Planning, building, and reviewing can each count toward your plan limits. Caffeine classifies the default routes as subscription usage. Switching to a different billing type, such as a paid API, requires your approval. Check your provider's limits and [how Caffeine selects routes](../automation/caffeine/skills/intake-task/references/routes.md#fallback-and-selection).
+**What will I pay for?** Caffeine uses your existing coding agents. Planning, building, and reviewing can each count toward your plan limits. Caffeine classifies the default routes as subscription usage. Switching to a different billing type, such as a paid API, requires your approval. Check your provider's limits and [how Caffeine selects routes](../skills/intake-task/references/routes.md#fallback-and-selection).
 
 **Can I use Windows or Linux?** The installer uses a Unix shell. The [runtime tests](runtime-adapter-plan.md#v1-support-targets) cover macOS on Apple silicon. This guide has no verified Windows or Linux delivery walkthrough.
 
@@ -143,15 +143,15 @@ Run commands from the project you want to change. Replace placeholder paths with
 
 ### Usage and permissions
 
-**Do I need to configure my project?** The defaults work without a feature map or settings file. Caffeine reads existing project instructions. You can [add project knowledge](../README.md#set-up-a-product-project) or [choose checks and models](../automation/caffeine/skills/intake-task/references/repo-config.md).
+**Do I need to configure my project?** The defaults work without a feature map or settings file. Caffeine reads existing project instructions. You can [add project knowledge](../README.md#set-up-a-product-project) or [choose checks and models](../skills/intake-task/references/repo-config.md).
 
 **Can I choose what gets reviewed?** Yes. For example, ask “Require a data integrity review and keep naming suggestions advisory.” Your instructions take priority over project defaults. The coordinator selects any remaining scopes based on the change. Correctness is always required.
 
-**Can I change the reviewer model?** Yes. Ask for the model in the brief or set a [project default](../automation/caffeine/skills/intake-task/references/repo-config.md). Use `caffeine route ls --repo . --check` to check committed project defaults against Paseo. A change requested only in chat applies to that task.
+**Can I change the reviewer model?** Yes. Ask for the model in the brief or set a [project default](../skills/intake-task/references/repo-config.md). Use `caffeine route ls --repo . --check` to check committed project defaults against Paseo. A change requested only in chat applies to that task.
 
 **Can I skip GitHub?** Keep a draft in chat or ask for local delivery on [Paseo or Herdr](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) or [Orca](orca.md). Managed PR delivery uses a GitHub issue as the task record. You can also ask for design only or review only.
 
-**Can Caffeine publish or merge my changes?** Name each action you authorize in the brief, including commit, push, and PR creation. You can authorize a merge after review. A separate rule allows certain low-risk PRs into the `integration` branch without explicit merge approval. Deployment needs explicit permission each time. [Full merge conditions](../automation/caffeine/skills/deliver-task/references/safety-boundaries.md#1-authorization)
+**Can Caffeine publish or merge my changes?** Name each action you authorize in the brief, including commit, push, and PR creation. You can authorize a merge after review. A separate rule allows certain low-risk PRs into the `integration` branch without explicit merge approval. Deployment needs explicit permission each time. [Full merge conditions](../skills/deliver-task/references/safety-boundaries.md#1-authorization)
 
 ### Recovery
 
@@ -175,4 +175,4 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `provider-unavailable` | Check `paseo daemon status` and the [agent sign-ins](delivery-handbook.md#set-up-a-paseo-host) on that host. |
 | `model-not-in-catalog` or `effort-unsupported` | [Check the available models and effort levels](delivery-handbook.md#check-the-delivery-routes) before you confirm. |
 
-[Technical bug FAQ](bug-faq.md) · [Recover a handoff](../automation/caffeine/README.md#check-a-handoff)
+[Technical bug FAQ](bug-faq.md) · [Recover a handoff](../apps/cli/README.md#check-a-handoff)

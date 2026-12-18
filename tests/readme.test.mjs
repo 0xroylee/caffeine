@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createWorkflow, step } from '../automation/caffeine/src/workflow/engine.ts';
+import { createWorkflow, step } from '../packages/core/src/workflow/engine.ts';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
@@ -87,7 +87,7 @@ test('README command names agree with caffeine help and the recovery script', ()
     }
   }
   assert.ok(readme.includes('`bun run test:recovery`'), 'Document the focused recovery command');
-  assert.ok(JSON.parse(read('automation/caffeine/package.json')).scripts['test:recovery']);
+  assert.ok(JSON.parse(read('package.json')).scripts['test:recovery']);
 });
 
 test('README shows the core before setup and both illustrated loops in light and dark themes', () => {

@@ -1,0 +1,2 @@
+runtime/**/*.mjs linguist-generated=true
+skills/intake-task/scripts/*.mjs linguist-generated=true

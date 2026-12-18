@@ -50,15 +50,15 @@ The dedicated Orca profile reserves its terminals for required reviewers. Adviso
 
 Orca's public agent lookup can omit a duplicate Pi session. The adapter instead checks a complete stable local terminal inventory and asks every Caffeine Pi process for its pane, checkout, native session ID and file over a private, token-bound endpoint. It refuses an unknown terminal or duplicate identity. Before submission it repeats the inventory and sends the pinned pane, session and process generation to that same endpoint. A request key and intent are stored before submission; after a lost response Caffeine reconciles the exact native transcript and does not blindly resend. Resume retains the session ID, allows a new Orca pane and process generation, and refuses to relaunch while a prior prompt remains unresolved.
 
-The [controlled tests](../automation/caffeine/test/workers/orca-runtime.test.ts) exercise job dispatch, lost responses, duplicate inventory, a stale generation, restart, and a managed delivery turn using doubles. The [inventory tests](../automation/caffeine/test/workers/orca-identity.test.ts) exercise missing and conflicting evidence. The doubles cover failure cases separately from the live probe below. The original experiment observed that Orca's public agent views missed duplicate sessions even when the direct Pi witness identified them; no public agent lookup is used for dispatch.
+The [controlled tests](../tests/runtime/workers/orca-runtime.test.ts) exercise job dispatch, lost responses, duplicate inventory, a stale generation, restart, and a managed delivery turn using doubles. The [inventory tests](../tests/runtime/workers/orca-identity.test.ts) exercise missing and conflicting evidence. The doubles cover failure cases separately from the live probe below. The original experiment observed that Orca's public agent views missed duplicate sessions even when the direct Pi witness identified them; no public agent lookup is used for dispatch.
 
 ## Reproduce the live probe
 
 Build Caffeine, put the bundled Orca CLI and Pi on PATH, and set `ORCA_PI_EXTENSION` to the absolute path of the matching Orca Pi status extension. Run from the repository root.
 
 ```sh
-python3 automation/caffeine/test/workers/herdr-delivery.py --orca
-python3 automation/caffeine/test/workers/herdr-delivery.py --orca --multi
+python3 tests/runtime/workers/herdr-delivery.py --orca
+python3 tests/runtime/workers/herdr-delivery.py --orca --multi
 ```
 
 The probe reuses the Herdr delivery fixture with a disposable Orca profile and loopback model. It checks a reviewed local diff without using a production model account. The controlled tests cover lost replies and process replacement separately.

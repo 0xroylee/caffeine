@@ -14,7 +14,7 @@ The final price and CLI plans named the first action, the next case and independ
 
 ## Reproduce the planning assignments
 
-Use the [workflow entry point](../automation/caffeine/skills/deliver-task/SKILL.md) and the [planning guide](../automation/caffeine/skills/deliver-task/references/plan.md). The baseline used both files at `971e0524b2b7ddfe7d67fdd77d7850c3899c2810`. The candidate changed only the planning guide in the prompt. Use a fresh Claude Code print-mode session outside the product checkout for each assignment, with model `claude-opus-5-5`, medium effort, plan mode, no tools, no MCP servers and no session persistence.
+Use the [workflow entry point](../skills/deliver-task/SKILL.md) and the [planning guide](../skills/deliver-task/references/plan.md). The baseline used both files at `971e0524b2b7ddfe7d67fdd77d7850c3899c2810`. The candidate changed only the planning guide in the prompt. Use a fresh Claude Code print-mode session outside the product checkout for each assignment, with model `claude-opus-5-5`, medium effort, plan mode, no tools, no MCP servers and no session persistence.
 
 Concatenate this instruction, the workflow entry point, the selected planning guide, and the corresponding brief under the label `Confirmed brief`:
 

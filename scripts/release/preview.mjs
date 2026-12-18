@@ -19,7 +19,7 @@ const dir = join(RUNNER_TEMP, 'preview');
 mkdirSync(dir);
 for (const [name, ...flags] of [[archive], [minimalArchive, '--minimal']]) {
   const file = join(dir, name);
-  execFileSync('sh', ['automation/caffeine/scripts/package-runtime.sh', ...flags, file, version], { stdio: 'inherit' });
+  execFileSync('sh', ['scripts/package-runtime.sh', ...flags, file, version], { stdio: 'inherit' });
   execFileSync('sh', ['scripts/release/smoke.sh', ...flags, file, version, sha], { stdio: 'inherit' });
 }
 const manifest = savePreview(dir, { repo, runId, current, version, bump, sha }, text);

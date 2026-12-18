@@ -35,6 +35,10 @@ export async function unpackArchive(config, tree, archive, deadline) {
   if (!unpack.ok && !unpack.timedOut) throw Error('archive extraction failed');
   return unpack;
 }
+// A harvested case can predate the workspace move. Explicit layouts keep their own cwd.
+function buildDirectory(layout, tree) {
+  return layout.legacyCwd && !existsSync(join(tree, 'bun.lock')) ? layout.legacyCwd : layout.cwd;
+}
 export async function prepare(config, tree, rev, { archive, deadline = Infinity, startingTests = null } = {}) {
   if (archive) {
     const unpack = await unpackArchive(config, tree, archive, deadline);
@@ -45,7 +49,7 @@ export async function prepare(config, tree, rev, { archive, deadline = Infinity,
   if (startingTests) restoreTests(tree, startingTests);
   mkdirSync(join(tree, '.bench-tmp'), { recursive: true });
   for (const args of config.layout.setup) {
-    const result = await processCommand(config, join(tree, config.layout.cwd), args, { deadline, tmpDir: join(tree, '.bench-tmp') });
+    const result = await processCommand(config, join(tree, buildDirectory(config.layout, tree)), args, { deadline, tmpDir: join(tree, '.bench-tmp') });
     if (result.timedOut) return { timedOut: true };
     if (!result.ok) throw Error('setup command failed: ' + args.join(' '));
   }
@@ -139,7 +143,8 @@ export async function runHidden(config, tree, hidden, xml, log, deadline = Infin
   if (!trusted) trusted = new Map(testPaths(tree).map(path => { const p = join(tree, path), info = lstatSync(p); return [path, { bytes: info.isSymbolicLink() ? Buffer.from(readlinkSync(p)) : readFileSync(p), mode: info.isSymbolicLink() ? '120000' : (info.mode & 0o777).toString(8), symlink: info.isSymbolicLink() }]; }));
   restoreTests(tree, trusted);
   const reportDir = dirname(xml);
-  const run = (args, allowReport) => processCommand(config, join(tree, config.layout.cwd), sandbox ? ['/usr/bin/sandbox-exec', '-p', scoringProfile(tree, reportDir, [], allowReport, allowReport), ...args] : args,
+  const cwd = buildDirectory(config.layout, tree);
+  const run = (args, allowReport) => processCommand(config, join(tree, cwd), sandbox ? ['/usr/bin/sandbox-exec', '-p', scoringProfile(tree, reportDir, [], allowReport, allowReport), ...args] : args,
     { deadline, log, tmpDir: join(tree, '.bench-tmp') });
   let built = true, timedOut = false;
   for (const args of config.layout.build) {
@@ -152,7 +157,7 @@ export async function runHidden(config, tree, hidden, xml, log, deadline = Infin
     const scoringTests = new Map(trusted);
     for (const [path, bytes] of Object.entries(hidden)) scoringTests.set(path, { bytes: Buffer.from(bytes, 'base64'), mode: trusted.get(path)?.mode ?? '100644', symlink: false });
     restoreTests(tree, scoringTests);
-    const files = Object.keys(hidden).map(path => path.startsWith(config.layout.cwd + '/') ? path.slice(config.layout.cwd.length + 1) : path);
+    const files = Object.keys(hidden).map(path => path.startsWith(cwd + '/') ? path.slice(cwd.length + 1) : path);
     const args = config.layout.test.flatMap(arg => arg === '{files}' ? files : [arg.replaceAll('{xml}', xml)]);
     const result = await run(args, true);
     timedOut = result.timedOut;

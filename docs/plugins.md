@@ -13,7 +13,7 @@ The configured requester opens the thread, describes the change and checks the b
 | Follow the shared plugin’s ready rules | `confirm` files the ticket. Delivery starts automatically only under the matching [preapproved policy](#preapproved-ready-tickets) displayed in the summary. |
 | Start an already filed ticket | After the invitation, send `start delivery` or `開始實作`. The standard Lark listener uses `開始實作`. |
 
-A combined confirmation grants the same authority as an explicit manual start. It requires no ready label. The bot checks the requester, the current summary, its delivery receipt and the ticket before dispatch. An old summary cannot gain the new option when the listener is upgraded. The standard Lark interview also supports a [delivery button](../automation/caffeine/lark/README.md#enable-interactive-intake-cards).
+A combined confirmation grants the same authority as an explicit manual start. It requires no ready label. The bot checks the requester, the current summary, its delivery receipt and the ticket before dispatch. An old summary cannot gain the new option when the listener is upgraded. The standard Lark interview also supports a [delivery button](../runtime/lark/README.md#enable-interactive-intake-cards).
 
 For new tickets, Caffeine takes the first sentence of the request as the title and shortens long titles at a word or character boundary. The body keeps the full request. Existing ticket titles stay intact.
 
@@ -69,4 +69,4 @@ Plugin chats sharing one delivery state directory validate an existing GitHub li
 
 ## Install the listener dependencies
 
-After installing the full runtime, run `npm ci --prefix "$(caffeine where)/automation/caffeine/lark"` for the chat SDKs. Neither listener begins until you run the corresponding plugin command. Use separate private directories for individual chat state and one common delivery directory for delivery claims on the host.
+After installing the full runtime, run `npm ci --prefix "$(caffeine where)/runtime/lark"` for the chat SDKs. Neither listener begins until you run the corresponding plugin command. Use separate private directories for individual chat state and one common delivery directory for delivery claims on the host.

@@ -31,15 +31,15 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 tar -xzf "$1" -C "$scratch"
 cd "$scratch/caffeine"
-pkg=automation/caffeine
-test "$(sed -n '2p' "$pkg/.node-runtime")" = "profile=$profile"
-for excluded in "$pkg/src" "$pkg/scripts" "$pkg/test/lark" tests brand/png brand/sources; do
+pkg=runtime
+test "$(sed -n '2p' ".node-runtime")" = "profile=$profile"
+for excluded in packages apps/cli/src scripts/build.ts tests/runtime/lark brand/png brand/sources; do
     if [ -e "$excluded" ]; then
         echo "Unexpected development files in release archive at $excluded" >&2
         exit 1
     fi
 done
-test -f "$pkg/test/fixtures/dispatch-paseo.ts"
+test -f "tests/runtime/fixtures/dispatch-paseo.ts"
 test -f "$pkg/workers/herdr-submit.ts"
 test -f docs/delivery-handbook.md
 test -f examples/benchmarks/build-runner/runner.mjs
@@ -76,9 +76,9 @@ if [ "$profile" = minimal ]; then
     exit 0
 fi
 "$caffeine" board --snapshot
-npm ci --prefix automation/caffeine/lark
+npm ci --prefix runtime/lark
 status=0
-node automation/caffeine/lark/cli.mjs --help 2> "$scratch/lark-usage.log" || status=$?
+node runtime/lark/cli.mjs --help 2> "$scratch/lark-usage.log" || status=$?
 test "$status" -eq 2
 grep -q '^Usage: node cli.mjs' "$scratch/lark-usage.log"
 status=0

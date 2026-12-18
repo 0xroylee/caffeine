@@ -9,9 +9,6 @@ jobs:
   core-only:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    defaults:
-      run:
-        working-directory: automation/caffeine
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,13 +24,13 @@ jobs:
           bun install --production --omit=optional --frozen-lockfile --ignore-scripts
           bun run build --minimal
           bun run check:bundles --minimal
-          node workers/job.mjs list --json
-          node --test ../../tests/install-skills.test.mjs
+          node runtime/workers/job.mjs list --json
+          node --test tests/install-skills.test.mjs
       - run: bun install --production --frozen-lockfile --ignore-scripts
       - name: Build without optional source and check the dependency boundary
-        run: bun test ./test/core-only.test.ts ./test/lark/dependency-parity.test.ts
+        run: bun test ./tests/runtime/core-only.test.ts ./tests/runtime/lark/dependency-parity.test.ts
       - name: Exercise the installed CLI with only core bundles
         run: |
           bun run build --core-only
           bun run check:bundles --core-only
-          node --test ../../tests/install-skills.test.mjs
+          node --test tests/install-skills.test.mjs

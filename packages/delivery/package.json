@@ -1,0 +1,12 @@
+{
+  "name": "@caffeine/delivery",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@caffeine/core": "workspace:*",
+    "@caffeine/runtimes": "workspace:*"
+  }
+}

@@ -1,12 +1,44 @@
 {
-  "name": "caffeine-repo",
+  "name": "caffeine",
   "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "description": "Turn a coding request into a tested, independently reviewed change with Codex or Claude Code.",
+  "engines": {
+    "node": ">=24",
+    "bun": ">=1.4.4"
+  },
   "scripts": {
-    "build": "bun run --cwd automation/caffeine build",
-    "build:minimal": "bun run --cwd automation/caffeine build --minimal",
-    "test": "bun run --cwd automation/caffeine build && bun run --cwd automation/caffeine test && node --test tests/*.test.mjs",
-    "lint": "bun run --cwd automation/caffeine lint",
-    "typecheck": "bun run --cwd automation/caffeine typecheck",
-    "check": "bun run --cwd automation/caffeine lint && bun run --cwd automation/caffeine typecheck && bun run --cwd automation/caffeine build && bun run --cwd automation/caffeine check:bundles && bun run --cwd automation/caffeine test && node --test tests/*.test.mjs"
-  }
+    "lint": "oxlint",
+    "format": "biome format",
+    "build": "bun scripts/build.ts",
+    "check:bundles": "bun scripts/build.ts --check",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun run build && bun run test:runtime && node --test tests/*.test.mjs",
+    "test:recovery": "bun test ./tests/runtime/workflow/paseo.test.ts ./tests/runtime/workers/delivery.test.ts -t 'recovery case'",
+    "bench": "bun packages/core/src/bench/initial-delivery.ts",
+    "parity": "node tests/runtime/parity/check.ts",
+    "start": "bun apps/lark/src/cli-main.ts listen",
+    "board": "bun packages/reporting/src/board-main.ts",
+    "test:runtime": "bun test ./tests/runtime",
+    "build:minimal": "bun run build --minimal",
+    "check": "bun run lint && bun run typecheck && bun run test && bun run check:bundles"
+  },
+  "overrides": {
+    "@vercel/oidc": {
+      "@vercel/cli-config": "0.3.8"
+    }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/bun": "1.4.4",
+    "@types/node": "24.19.4",
+    "ajv": "8.20.0",
+    "oxlint": "1.96.0",
+    "typescript": "5.9.3"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

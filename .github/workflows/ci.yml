@@ -60,9 +60,6 @@ jobs:
           - { os: macos-latest, suite: installation }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: automation/caffeine
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,34 +76,33 @@ jobs:
         run: |
           bun run lint
           bun run typecheck
-          bun test ./test/import-boundaries.test.ts
+          bun test ./tests/runtime/import-boundaries.test.ts
       - run: bun run build
       - name: Compare runtime bundles and dependencies with the PR base
         if: matrix.suite == 'parity' && github.event_name == 'pull_request'
         run: |
           base=$(mktemp -d)
-          git -C ../.. archive HEAD^1:automation/caffeine | tar -x -C "$base"
+          git archive HEAD^1 | tar -x -C "$base"
+          if [ ! -f "$base/bun.lock" ]; then base="$base/automation/caffeine"; fi
           (cd "$base" && bun install --frozen-lockfile --ignore-scripts && bun scripts/build.ts)
           node scripts/bundle-report.mjs "$base" >> "$GITHUB_STEP_SUMMARY"
       - if: matrix.shard
-        run: bun test --shard=${{ matrix.shard }} --parallel=2 --timings=../../.github/bun-test-timings.json
+        run: bun test ./tests/runtime --shard=${{ matrix.shard }} --parallel=2 --timings=.github/bun-test-timings.json
       - if: matrix.suite == 'parity'
         run: |
           bun run check:bundles
           bun run parity
       - if: matrix.suite == 'installation'
-        run: bun test ./test/lark/spool-channel-select.test.ts
+        run: bun test ./tests/runtime/lark/spool-channel-select.test.ts
       - name: Test installation and repository tools
         if: matrix.suite
-        working-directory: .
         run: node --test tests/*.test.mjs
       - name: Check release archive size and installation
         if: matrix.suite == 'parity'
-        working-directory: .
         run: |
-          sh automation/caffeine/scripts/package-runtime.sh "$RUNNER_TEMP/caffeine-node.tar.gz"
+          sh scripts/package-runtime.sh "$RUNNER_TEMP/caffeine-node.tar.gz"
           sh scripts/release/smoke.sh "$RUNNER_TEMP/caffeine-node.tar.gz"
-          sh automation/caffeine/scripts/package-runtime.sh --minimal "$RUNNER_TEMP/caffeine-node-minimal.tar.gz"
+          sh scripts/package-runtime.sh --minimal "$RUNNER_TEMP/caffeine-node-minimal.tar.gz"
           sh scripts/release/smoke.sh --minimal "$RUNNER_TEMP/caffeine-node-minimal.tar.gz"
 
   required:

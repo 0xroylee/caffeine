@@ -96,11 +96,11 @@ Tell me who it helps and how to test it. Keep it in chat.
 | Open a reviewed GitHub pull request (PR) | Paseo, the agents for each role, and GitHub write access | [Try a small issue](docs/delivery-handbook.md) · [See a real PR](https://github.com/0xroylee/caffeine/pull/189) |
 | Start in a group conversation | A Slack or Lark connection and a delivery host | [Chat plugins](docs/plugins.md) |
 
-Before work starts, Caffeine summarizes the change and tests in a brief. Confirm the brief and specify whether Caffeine may create an issue, commit, push, or open a PR. [Delivery permissions](automation/caffeine/skills/deliver-task/references/safety-boundaries.md#1-authorization)
+Before work starts, Caffeine summarizes the change and tests in a brief. Confirm the brief and specify whether Caffeine may create an issue, commit, push, or open a PR. [Delivery permissions](skills/deliver-task/references/safety-boundaries.md#1-authorization)
 
 <a id="optional-lark-plugin"></a>
 
-For a [Lark group](automation/caffeine/lark/README.md#install-the-listener), reply `confirm and start` when offered. Follow progress in the same thread.
+For a [Lark group](runtime/lark/README.md#install-the-listener), reply `confirm and start` when offered. Follow progress in the same thread.
 
 ## How it works
 
@@ -128,7 +128,7 @@ A run records the brief, each checkpoint, and the evidence tied to the Git tree 
 
 In [issue #182](https://github.com/0xroylee/caffeine/issues/182), we wanted to shorten a command without breaking existing scripts. Reviewers found that a warning could stop the old command from running. After the fix, a reviewer checked both names with the same inputs. [PR #183](https://github.com/0xroylee/caffeine/pull/183) passed review and merged.
 
-[Delivery workflow](docs/executable-blueprints.md) · [Review decisions](automation/caffeine/skills/deliver-task/references/review.md#decide-and-act)
+[Delivery workflow](docs/executable-blueprints.md) · [Review decisions](skills/deliver-task/references/review.md#decide-and-act)
 
 </details>
 
@@ -165,7 +165,7 @@ The default Paseo workflow uses these accounts.
 | Build and fix when delegated | Codex | GPT-6.1 Terra, or GPT-6 Luna for mechanical edits | ChatGPT with Codex access |
 | Review independently | Pi | GPT-6.2 Sol through `openai-codex` | ChatGPT with Codex access, signed in through Pi |
 
-Check the [complete defaults and alternatives](automation/caffeine/skills/intake-task/references/routes.default.json) or [configure roles](automation/caffeine/skills/intake-task/references/routes.md). The Paseo coordinator requires Claude Code.
+Check the [complete defaults and alternatives](skills/intake-task/references/routes.default.json) or [configure roles](skills/intake-task/references/routes.md). The Paseo coordinator requires Claude Code.
 
 | What we tested | What the results cover |
 | --- | --- |
@@ -202,11 +202,11 @@ Check the [complete defaults and alternatives](automation/caffeine/skills/intake
 
 - [Architecture and components](docs/architecture.md) · [Delivery handbook](docs/delivery-handbook.md) · [Release notes](docs/updates.md)
 - [Blueprints for delivery, review and triage](docs/executable-blueprints.md) · [Benchmark and Upgrade](docs/benchmark-upgrade.md)
-- [Lark progress and reports](automation/caffeine/lark/README.md#check-progress-and-reports) · [Terminal board](#common-commands) · [Local jobs](docs/runtime-adapter-plan.md#run-local-jobs)
-- [Review decisions](automation/caffeine/skills/deliver-task/references/review.md#decide-and-act) · [Screenshots and recordings](automation/caffeine/skills/deliver-task/references/review.md#visible-ui-captures) · [Budgets](automation/caffeine/skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
-- [Project settings](automation/caffeine/skills/intake-task/references/repo-config.md) · [Feature map](docs/feature-map.md) · [Brand kit](brand/README.md)
+- [Lark progress and reports](runtime/lark/README.md#check-progress-and-reports) · [Terminal board](#common-commands) · [Local jobs](docs/runtime-adapter-plan.md#run-local-jobs)
+- [Review decisions](skills/deliver-task/references/review.md#decide-and-act) · [Screenshots and recordings](skills/deliver-task/references/review.md#visible-ui-captures) · [Budgets](skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
+- [Project settings](skills/intake-task/references/repo-config.md) · [Feature map](docs/feature-map.md) · [Brand kit](brand/README.md)
 
-For a confirmed brief, use `/deliver-task` in Claude Code, `$deliver-task` in Codex, or `/skill:deliver-task` in Pi. The [`run-paseo-workflow` alias](automation/caffeine/skills/run-paseo-workflow/SKILL.md) still works for saved handoffs.
+For a confirmed brief, use `/deliver-task` in Claude Code, `$deliver-task` in Codex, or `/skill:deliver-task` in Pi. The [`run-paseo-workflow` alias](skills/run-paseo-workflow/SKILL.md) still works for saved handoffs.
 
 <a id="set-up-a-product-project"></a>
 
@@ -249,4 +249,4 @@ For a choice of project changes or to use Claude Code alone, use [chat setup](#s
 
 ## Contributing
 
-See the [contribution guide](CONTRIBUTING.md) for source builds, checks, and releases. For changes to recovery, run `bun run test:recovery` from `automation/caffeine` to test Paseo and Herdr.
+See the [contribution guide](CONTRIBUTING.md) for source builds, checks, and releases. For changes to recovery, run `bun run test:recovery` from the repository root to test Paseo and Herdr.

@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "apps/**/*.{ts,mjs}",
+      "packages/**/*.{ts,mjs}",
+      "scripts/**/*.{ts,mjs}",
+      "tests/**/*.{ts,mjs}",
+      "runtime/workers/**/*.{ts,mjs}"
+    ]
+  },
+  "linter": {
+    "enabled": false
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 100
+  }
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -135,23 +135,23 @@ test('installer explains PATH setup and preserves a foreign command', t => {
 
 test('installed CLI uses the caller directory for board paths or offers checkpoints on minimal builds', t => {
   const f = fixture(t);
-  const pkg = join(f.clone, 'automation/caffeine');
-  mkdirSync(join(pkg, 'workflow'), { recursive: true });
-  mkdirSync(join(pkg, 'workers'), { recursive: true });
-  const manifest = readFileSync(join(project, 'automation/caffeine/.node-runtime'), 'utf8').split('\n');
+  const pkg = f.clone;
+  mkdirSync(join(pkg, 'runtime/workflow'), { recursive: true });
+  mkdirSync(join(pkg, 'runtime/workers'), { recursive: true });
+  const manifest = readFileSync(join(project, '.node-runtime'), 'utf8').split('\n');
   const minimal = manifest[1] === 'profile=minimal';
-  const chunks = manifest.filter(path => path.startsWith('chunks/'));
+  const chunks = manifest.filter(path => path.startsWith('runtime/chunks/'));
   assert.ok(chunks.length);
-  mkdirSync(join(pkg, 'chunks'));
-  const bundles = ['workflow/checkpoint.mjs', 'workers/job.mjs', ...chunks];
-  if (!minimal) bundles.push('workflow/board.mjs');
+  mkdirSync(join(pkg, 'runtime/chunks'));
+  const bundles = ['runtime/workflow/checkpoint.mjs', 'runtime/workers/job.mjs', ...chunks];
+  if (!minimal) bundles.push('runtime/workflow/board.mjs');
   for (const bundle of bundles) {
-    copyFileSync(join(project, 'automation/caffeine', bundle), join(pkg, bundle));
+    copyFileSync(join(project, bundle), join(pkg, bundle));
   }
   const revision = f.git(f.clone, 'rev-parse', 'HEAD').toString();
   const profile = minimal ? 'profile=minimal\n' : ''; // Also exercise legacy path-only manifests.
   writeFileSync(join(pkg, '.node-runtime'), revision + profile + bundles.join('\n') + '\n');
-  mkdirSync(join(pkg, 'scripts'));
+
   writeFileSync(join(pkg, 'scripts/build-runtime.sh'), 'exit 97\n');
   const installed = f.run();
   assert.equal(installed.status, 0, installed.stderr);
@@ -175,7 +175,7 @@ test('installed CLI uses the caller directory for board paths or offers checkpoi
   ].join('\n'));
   for (const flags of [[], ['--blueprint', 'custom board.yaml']]) {
     const args = [...flags, '--snapshot'];
-    const direct = run(process.execPath, [join(pkg, 'workflow/board.mjs'), ...args]);
+    const direct = run(process.execPath, [join(pkg, 'runtime/workflow/board.mjs'), ...args]);
     const actual = run('caffeine', ['board', ...args]);
     assert.equal(direct.status, 0, direct.stderr);
     assert.equal(actual.status, 0, actual.stderr);
@@ -202,15 +202,15 @@ test('installed CLI uses the caller directory for board paths or offers checkpoi
 
 test('source installs build bundles before linking and rebuild on update', t => {
   const f = fixture(t);
-  const script = 'automation/caffeine/scripts/build-runtime.sh';
+  const script = 'scripts/build-runtime.sh';
   const builder = version => [
     '#!/bin/sh',
     'set -eu',
     'cd "$(dirname "$0")/.."',
-    'mkdir -p workers',
-    `printf "build ${version}\\n" > workers/job.mjs`,
+    'mkdir -p runtime/workers',
+    `printf "build ${version}\\n" > runtime/workers/job.mjs`,
     'git rev-parse HEAD > .node-runtime',
-    'printf "workers/job.mjs\\n" >> .node-runtime',
+    'printf "runtime/workers/job.mjs\\n" >> .node-runtime',
     `printf "build ${version}\\n"`,
     '',
   ].join('\n');
@@ -227,13 +227,13 @@ test('source installs build bundles before linking and rebuild on update', t => 
   const update = spawnSync('caffeine', ['update'], { cwd: f.dir, env: f.env, encoding: 'utf8' });
   assert.equal(update.status, 0, update.stderr);
   assert.match(update.stdout, /build 2/);
-  assert.equal(readFileSync(join(f.clone, 'automation/caffeine/workers/job.mjs'), 'utf8'), 'build 2\n');
+  assert.equal(readFileSync(join(f.clone, 'runtime/workers/job.mjs'), 'utf8'), 'build 2\n');
 });
 
 test('updates reuse the selected build, including after a same-revision switch', t => {
   const f = fixture(t);
-  const pkg = join(f.clone, 'automation/caffeine');
-  f.write('automation/caffeine/scripts/build-runtime.sh', [
+  const pkg = f.clone;
+  f.write('scripts/build-runtime.sh', [
     'set -eu',
     'cd "$(dirname "$0")/.."',
     'git rev-parse HEAD > .node-runtime',
@@ -241,7 +241,7 @@ test('updates reuse the selected build, including after a same-revision switch',
     'echo "built $1"',
   ].join('\n'));
   for (const profile of ['full', 'minimal', 'core-only', 'full']) {
-    if (existsSync(pkg)) {
+    if (existsSync(join(pkg, ".node-runtime"))) {
       const revision = f.git(f.clone, 'rev-parse', 'HEAD').toString();
       writeFileSync(join(pkg, '.node-runtime'), revision + 'profile=' + profile + '\n');
       const install = f.run();
@@ -341,17 +341,16 @@ test('caffeine --version follows its own Git checkout or the extracted archive',
   const head = f.git(f.clone, 'rev-parse', 'HEAD').toString().trim();
   assert.equal(version(), `Caffeine dev (${head.slice(0, 7)})`);
   rmSync(join(f.clone, '.git'), { recursive: true });
-  mkdirSync(join(f.clone, 'automation/caffeine'), { recursive: true });
-  writeFileSync(join(f.clone, 'automation/caffeine/.node-runtime'), head + '\n');
+  writeFileSync(join(f.clone, '.node-runtime'), head + '\n');
   writeFileSync(join(f.clone, '.caffeine-version'), 'v0.1.0\n');
   assert.equal(version(), `Caffeine v0.1.0 (${head.slice(0, 7)})`);
 });
 
 test('a prebuilt archive needs its manifest and every listed chunk before linking', t => {
   const f = fixture(t);
-  const pkg = join(f.clone, 'automation/caffeine');
+  const pkg = f.clone;
   rmSync(join(f.clone, '.git'), { recursive: true });
-  mkdirSync(join(pkg, 'chunks'), { recursive: true });
+  mkdirSync(join(pkg, 'runtime/chunks'), { recursive: true });
   writeFileSync(join(pkg, 'package.json'), '{"name":"caffeine"}');
   const incomplete = () => {
     const result = f.run('all');
@@ -360,9 +359,9 @@ test('a prebuilt archive needs its manifest and every listed chunk before linkin
     assert.equal(existsSync(join(f.bin, 'caffeine')), false);
   };
   incomplete();
-  writeFileSync(join(pkg, '.node-runtime'), 'abc123\nprofile=full\nchunks/caffeine-abcd1234.mjs\n');
+  writeFileSync(join(pkg, '.node-runtime'), 'abc123\nprofile=full\nruntime/chunks/caffeine-abcd1234.mjs\n');
   incomplete();
-  writeFileSync(join(pkg, 'chunks/caffeine-abcd1234.mjs'), '');
+  writeFileSync(join(pkg, 'runtime/chunks/caffeine-abcd1234.mjs'), '');
   assert.equal(f.run('all').status, 0);
 });
 
@@ -374,13 +373,13 @@ test('minimal bootstrap verifies the selected release before installing without 
   const source = f.clone;
   // Reuse the fixture checkout as an extracted runtime, with a single test command.
   rmSync(join(source, '.git'), { recursive: true });
-  const pkg = join(source, 'automation/caffeine');
-  mkdirSync(join(pkg, 'workers'), { recursive: true });
-  writeFileSync(join(pkg, 'workers/job.mjs'), 'console.log("minimal jobs")');
+  const pkg = source;
+  mkdirSync(join(pkg, 'runtime/workers'), { recursive: true });
+  writeFileSync(join(pkg, 'runtime/workers/job.mjs'), 'console.log("minimal jobs")');
   writeFileSync(join(source, '.caffeine-version'), 'v1.2.3\n');
   const checksums = join(f.dir, 'SHA256SUMS');
   const pack = profile => {
-    writeFileSync(join(pkg, '.node-runtime'), 'abcdef123\nprofile=' + profile + '\nworkers/job.mjs\n');
+    writeFileSync(join(pkg, '.node-runtime'), 'abcdef123\nprofile=' + profile + '\nruntime/workers/job.mjs\n');
     execFileSync('tar', ['-czf', name, 'caffeine'], { cwd: f.dir });
     const sha = createHash('sha256').update(readFileSync(join(f.dir, name))).digest('hex');
     writeFileSync(checksums, '0'.repeat(64) + '  caffeine-node.tar.gz\n' + sha + '  ' + name + '\n');
@@ -424,49 +423,78 @@ test('minimal bootstrap verifies the selected release before installing without 
   assert.equal(existsSync(join(f.dir, 'unexpected')), false);
 });
 
-test('upgrading a pre-rename checkout keeps old build outputs and listener state out of Git', t => {
+for (const [layout, profile] of [['coffee-bean', 'core-only'], ['caffeine', 'minimal']]) {
+  test(`upgrading a pre-rename checkout keeps automation/${layout} outputs and listener state out of Git`, t => {
+    const f = fixture(t);
+    const automation = join(f.clone, 'automation');
+    mkdirSync(automation);
+    copyFileSync(join(project, '.gitignore'), join(f.clone, '.gitignore'));
+    const left = ['node_modules/effect/index.js', '.node-runtime', 'lark/cli.mjs',
+      'lark/node_modules/chat/index.js', 'lark/.env', 'lark/.env.local', 'lark/.state/run',
+      'lark/.local/session', 'skills/intake-task/scripts/skill-scope.mjs', 'workers/job.mjs'];
+    for (const file of [...left, 'src/custom.ts', 'lark/.env.example']) {
+      const path = join(automation, layout, file);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, 'fixture');
+    }
+    const visible = f.git(f.clone, 'ls-files', '--others', '--exclude-standard', '--',
+      `automation/${layout}`).toString().trim().split('\n');
+    assert.deepEqual(visible, [`automation/${layout}/lark/.env.example`, `automation/${layout}/src/custom.ts`]);
+  });
+
+  test(`the first workspace update migrates the ${layout} ${profile} build once`, t => {
+    const f = fixture(t);
+    const legacy = join(f.clone, 'automation', layout);
+    mkdirSync(legacy, { recursive: true });
+    const previous = f.git(f.clone, 'rev-parse', 'HEAD').toString() +
+      (layout === 'caffeine' ? 'profile=minimal\nworkers/job.mjs\n' : 'workflow/board.mjs\nworkers/job.mjs\n');
+    writeFileSync(join(legacy, '.node-runtime'), previous);
+    f.write('scripts/build-runtime.sh', [
+      'set -eu',
+      'cd "$(dirname "$0")/.."',
+      'git rev-parse HEAD > .node-runtime',
+      'echo "profile=$1" >> .node-runtime',
+      'echo "built $1"',
+    ].join('\n'));
+    f.commit('Move the runtime to the workspace root');
+    const upgrade = f.run('--update', 'codex');
+    assert.equal(upgrade.status, 0, upgrade.stderr);
+    assert.match(upgrade.stdout, new RegExp('built ' + profile));
+    assert.equal(readFileSync(join(legacy, '.node-runtime'), 'utf8'), previous);
+
+    const revision = f.git(f.clone, 'rev-parse', 'HEAD').toString();
+    writeFileSync(join(f.clone, '.node-runtime'), revision + 'profile=full\n');
+    f.write('skills/one/SKILL.md', 'new version');
+    f.commit('Update after switching to full');
+    const next = f.run('--update', 'codex');
+    assert.equal(next.status, 0, next.stderr);
+    assert.match(next.stdout, /built full/);
+  });
+}
+
+test('existing handoffs keep their pinned skill paths across a workspace update', t => {
   const f = fixture(t);
-  const automation = join(f.clone, 'automation');
-  mkdirSync(automation);
-  copyFileSync(join(project, 'automation/.gitignore'), join(automation, '.gitignore'));
-  const left = ['node_modules/effect/index.js', '.node-runtime', 'lark/cli.mjs',
-    'lark/node_modules/chat/index.js', 'lark/.env', 'lark/.env.local', 'lark/.state/run',
-    'lark/.local/session', 'skills/intake-task/scripts/skill-scope.mjs', 'workers/job.mjs'];
-  for (const file of [...left, 'src/custom.ts', 'lark/.env.example']) {
-    const path = join(automation, 'coffee-bean', file);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, 'fixture');
+  const skills = join(f.clone, 'automation/caffeine/skills');
+  const intake = join(skills, 'intake-task');
+  const publisher = join(intake, 'scripts/open-reviewed-pr.mjs');
+  const files = ['deliver-task/SKILL.md', 'intake-task/SKILL.md', 'intake-task/references/review-to-pr.md'];
+  for (const file of files) f.write('skills/' + file, file);
+  f.commit('Move skills to the workspace root');
+  assert.equal(f.run('--update').status, 0);
+  assert.equal(existsSync(skills), false);
+
+  mkdirSync(dirname(publisher), { recursive: true });
+  writeFileSync(publisher, 'original');
+  writeFileSync(join(skills, '../.node-runtime'), 'previous\nprofile=full\n');
+  for (let i = 0; i < 2; i++) {
+    const result = f.run();
+    assert.equal(result.status, 0, result.stderr);
+    for (const file of files)
+      assert.equal(realpathSync(join(skills, file)), realpathSync(join(f.clone, 'skills', file)));
+    assert.equal(readFileSync(publisher, 'utf8'), 'original');
   }
-  const visible = f.git(f.clone, 'ls-files', '--others', '--exclude-standard', '--',
-    'automation/coffee-bean').toString().trim().split('\n');
-  assert.deepEqual(visible, ['automation/coffee-bean/lark/.env.example', 'automation/coffee-bean/src/custom.ts']);
-});
-
-test('the first Caffeine update migrates a legacy core-only build once', t => {
-  const f = fixture(t);
-  const legacy = join(f.clone, 'automation/coffee-bean');
-  mkdirSync(legacy, { recursive: true });
-  const previous = f.git(f.clone, 'rev-parse', 'HEAD').toString() +
-    'workflow/board.mjs\nworkers/job.mjs\n';
-  writeFileSync(join(legacy, '.node-runtime'), previous);
-  f.write('automation/caffeine/scripts/build-runtime.sh', [
-    'set -eu',
-    'cd "$(dirname "$0")/.."',
-    'git rev-parse HEAD > .node-runtime',
-    'echo "profile=$1" >> .node-runtime',
-    'echo "built $1"',
-  ].join('\n'));
-  f.commit('Move the runtime to automation/caffeine');
-  const upgrade = f.run('--update', 'codex');
-  assert.equal(upgrade.status, 0, upgrade.stderr);
-  assert.match(upgrade.stdout, /built core-only/);
-  assert.equal(readFileSync(join(legacy, '.node-runtime'), 'utf8'), previous);
-
-  const revision = f.git(f.clone, 'rev-parse', 'HEAD').toString();
-  writeFileSync(join(f.clone, 'automation/caffeine/.node-runtime'), revision + 'profile=full\n');
-  f.write('skills/one/SKILL.md', 'new version');
-  f.commit('Update after switching to full');
-  const next = f.run('--update', 'codex');
-  assert.equal(next.status, 0, next.stderr);
-  assert.match(next.stdout, /built full/);
+  unlinkSync(join(skills, 'deliver-task'));
+  writeFileSync(join(skills, 'deliver-task'), 'local');
+  assert.equal(f.run().status, 0);
+  assert.equal(readFileSync(join(skills, 'deliver-task'), 'utf8'), 'local');
 });
