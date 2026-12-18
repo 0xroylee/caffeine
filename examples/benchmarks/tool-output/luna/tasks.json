@@ -43,7 +43,7 @@
     }
   },
   "proposal": {
-    "brief": "Verify that Caffeine proposal H94 leaves the default in place. The override check requires active=null after proposing. The delivery check requires the subsequent delivery to start at plan with the original digest 6bd571be3e496eb82ec3aeca55431c7794d0d4c21d33840af4b27b782920541e.",
+    "brief": "Verify that Bean proposal H94 leaves the default in place. The override check requires active=null after proposing. The delivery check requires the subsequent delivery to start at plan with the original digest 6bd571be3e496eb82ec3aeca55431c7794d0d4c21d33840af4b27b782920541e.",
     "terms": [
       "h94"
     ],
