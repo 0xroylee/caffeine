@@ -1,5 +1,0 @@
-{
-  "stdout": "{\"runId\":\"<UUID>\",\"title\":\"coffee-bean/<UUID>/coordinator/1\",\"token\":\"COORD1-<UUID>\",\"action\":\"verify-and-handoff\"}\n",
-  "exitCode": 0,
-  "stderr": ""
-}

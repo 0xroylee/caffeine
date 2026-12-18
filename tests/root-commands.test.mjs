@@ -24,9 +24,9 @@ test("the root manifest only orchestrates the six Bun commands", () => {
 });
 
 test("root commands forward arguments, run in order and stop at the first failure", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "bean-root-commands-"));
+  const cwd = mkdtempSync(join(tmpdir(), "caffeine-root-commands-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const nested = join(cwd, "automation/coffee-bean");
+  const nested = join(cwd, "automation/caffeine");
   mkdirSync(nested, { recursive: true });
   mkdirSync(join(cwd, "tests"));
   copyFileSync(manifest, join(cwd, "package.json"));

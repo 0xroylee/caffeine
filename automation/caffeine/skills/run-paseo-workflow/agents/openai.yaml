@@ -1,0 +1,6 @@
+interface:
+  display_name: "Run Paseo Workflow (legacy)"
+  short_description: "Compatibility name for Caffeine’s Deliver Task skill"
+  default_prompt: "Use $run-paseo-workflow to continue the recorded delivery through deliver-task."
+policy:
+  allow_implicit_invocation: false

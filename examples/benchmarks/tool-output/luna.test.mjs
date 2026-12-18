@@ -33,7 +33,7 @@ test("a correct citation alone cannot substantiate a failure cause", () => {
 
 const main = join(import.meta.dirname, "luna.mjs");
 function workspace(t) {
-  const dir = mkdtempSync(join(tmpdir(), "bean luna's trial-"));
+  const dir = mkdtempSync(join(tmpdir(), "caffeine luna's trial-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

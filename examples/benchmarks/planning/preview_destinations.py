@@ -71,15 +71,15 @@ def exercise(checkout, case):
         state, outside, scratch = (root / name for name in ("state", "outside", "scratch"))
         for path in (state, outside, scratch):
             path.mkdir()
-        store = state / "coffee-bean/performance"
+        store = state / "caffeine/performance"
         suites = store / "suites"
         source = root / "input.json"
         env = dict(HOME=str(root), PATH=os.environ["PATH"], XDG_STATE_HOME=str(state),
-                   TMPDIR=str(scratch), COFFEE_PERFORMANCE="on", NODE_NO_WARNINGS="1")
+                   TMPDIR=str(scratch), CAFFEINE_PERFORMANCE="on", NODE_NO_WARNINGS="1")
 
         def invoke(suite, preview=False):
             source.write_text(json.dumps(batch(suite)))
-            command = [str(checkout / "scripts/bean"), "performance", "import", str(source), "--json"]
+            command = [str(checkout / "scripts/caffeine"), "performance", "import", str(source), "--json"]
             if preview:
                 command.append("--dry-run")
             return subprocess.run(command, cwd=checkout, env=env, capture_output=True,
@@ -103,7 +103,7 @@ def exercise(checkout, case):
             other.symlink_to(outside / other.name)
             env["TMPDIR"] = str(outside)
         if case == "worker-state":
-            env["COFFEE_WORKER_STATE"] = env["TMPDIR"] = str(outside)
+            env["CAFFEINE_WORKER_STATE"] = env["TMPDIR"] = str(outside)
 
         suite = "test" if case in OVERLAP else "new"
         denied = {"new-store": state, "missing-suites": store}.get(case, suites)
@@ -152,7 +152,7 @@ def exercise(checkout, case):
             elif case in OVERLAP:
                 if not re.fullmatch(
                     r"(?:cannot preview: )?(?:scratch|temporary directory|TMPDIR) "
-                    r"(?:overlaps|is inside|is under) (?:protected |Coffee Bean )?state[.]?",
+                    r"(?:overlaps|is inside|is under) (?:protected |Caffeine )?state[.]?",
                     cause, re.I,
                 ):
                     return "unverified diagnostic for the scratch conflict"

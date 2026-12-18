@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const archive = 'coffee-bean-node.tar.gz';
-export const minimalArchive = 'coffee-bean-node-minimal.tar.gz';
+export const archive = 'caffeine-node.tar.gz';
+export const minimalArchive = 'caffeine-node-minimal.tar.gz';
 export const checksums = (full, minimal) => full + '  ' + archive + '\n' + minimal + '  ' + minimalArchive + '\n';
 export const manifestFile = 'release-manifest.json';
 export const versionPattern = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;

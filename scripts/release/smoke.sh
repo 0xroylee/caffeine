@@ -30,8 +30,8 @@ fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 tar -xzf "$1" -C "$scratch"
-cd "$scratch/coffee-bean"
-pkg=automation/coffee-bean
+cd "$scratch/caffeine"
+pkg=automation/caffeine
 test "$(sed -n '2p' "$pkg/.node-runtime")" = "profile=$profile"
 for excluded in "$pkg/src" "$pkg/scripts" "$pkg/test/lark" tests brand/png brand/sources; do
     if [ -e "$excluded" ]; then
@@ -55,33 +55,33 @@ for host in "$CODEX_HOME" "$CLAUDE_CONFIG_DIR"; do
 done
 test -f "$CODEX_HOME/agents/feature-map-sync.toml"
 test -f "$CLAUDE_CONFIG_DIR/agents/feature-map-sync.md"
-bean="$HOME/.local/bin/bean"
+caffeine="$HOME/.local/bin/caffeine"
 if [ "$#" -eq 3 ]; then
-    test "$("$bean" --version)" = "$(printf 'Coffee Bean %s (%.7s)' "$2" "$3")"
+    test "$("$caffeine" --version)" = "$(printf 'Caffeine %s (%.7s)' "$2" "$3")"
 fi
-"$bean" --help
-"$bean" job --help
-"$bean" blueprint list --json | grep -q "ticket.ready"
+"$caffeine" --help
+"$caffeine" job --help
+"$caffeine" blueprint list --json | grep -q "ticket.ready"
 if [ "$profile" = minimal ]; then
     test ! -e "$pkg/lark"
     test ! -e "$pkg/workflow/board.mjs"
     test ! -e "$pkg/performance/cli.mjs"
-    "$bean" checkpoint --help
-    "$bean" job list --json
-    if "$bean" board --run "$scratch/no-run" 2> "$scratch/board.log"; then exit 1; fi
-    grep -q "bean checkpoint show" "$scratch/board.log"
+    "$caffeine" checkpoint --help
+    "$caffeine" job list --json
+    if "$caffeine" board --run "$scratch/no-run" 2> "$scratch/board.log"; then exit 1; fi
+    grep -q "caffeine checkpoint show" "$scratch/board.log"
     test ! -e "$scratch/no-run"
-    if "$bean" plugin slack listen 2> "$scratch/slack.log"; then exit 1; fi
+    if "$caffeine" plugin slack listen 2> "$scratch/slack.log"; then exit 1; fi
     grep -q "full runtime" "$scratch/slack.log"
     exit 0
 fi
-"$bean" board --snapshot
-npm ci --prefix automation/coffee-bean/lark
+"$caffeine" board --snapshot
+npm ci --prefix automation/caffeine/lark
 status=0
-node automation/coffee-bean/lark/cli.mjs --help 2> "$scratch/lark-usage.log" || status=$?
+node automation/caffeine/lark/cli.mjs --help 2> "$scratch/lark-usage.log" || status=$?
 test "$status" -eq 2
 grep -q '^Usage: node cli.mjs' "$scratch/lark-usage.log"
 status=0
-"$bean" plugin slack --help 2> "$scratch/slack-usage.log" || status=$?
+"$caffeine" plugin slack --help 2> "$scratch/slack-usage.log" || status=$?
 test "$status" -eq 1
-grep -q "Usage: bean plugin slack listen" "$scratch/slack-usage.log"
+grep -q "Usage: caffeine plugin slack listen" "$scratch/slack-usage.log"

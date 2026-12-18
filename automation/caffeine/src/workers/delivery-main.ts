@@ -1,0 +1,527 @@
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseArgs } from "node:util";
+import { gitEnv, resolveBaseline, resolveLocalDelivery } from "../intake-task/repo-config.ts";
+import {
+  advance,
+  correct,
+  folder,
+  recordProgress,
+  recoverReview,
+  type Delivery,
+} from "./delivery.ts";
+import { assertFrozen, baselineTree, validateChecks } from "./delivery-git.ts";
+import { jobStatePath, localProfile, Refused, workerSettings } from "./runtime.ts";
+import { piRuntimes } from "./jobs.ts";
+import { openJobs } from "./store.ts";
+import { buildGuidance, planningGuidance } from "../workflow/blueprint.ts";
+import { checkTarget } from "../shared/runtime-selection.ts";
+import { initPaseo, localPaseoStatus, showPaseo, type Settings } from "../workflow/paseo.ts";
+import {
+  createWorkflow,
+  current,
+  recovery,
+  saveWorkflow,
+  stageChecks,
+  validateWorkflow,
+  type Workflow,
+} from "../workflow/engine.ts";
+import { recordDelivery } from "../performance/collect.ts";
+import { triggeredRun } from "../workflow/trigger.ts";
+import { deliveryPreset } from "../workflow/presets.ts";
+
+const usage = `Usage: caffeine delivery start --run NEW_DIR --repo DIR --brief FILE --task FILE
+       caffeine blueprint run delivery --run DIR --repo DIR --brief FILE --task FILE [--trigger manual | --schedule CRON]
+       caffeine delivery resume|status --run DIR
+       caffeine delivery correct --run DIR --brief FILE (local Pi workers)
+Options: --json, --checkpoints FILE (JSON array of goals), --max-attempts N (default 20)
+Local delivery only. Start from a clean checkout with an external run directory.
+Paseo: the coordinator dispatches work and records decisions with caffeine workflow paseo advance.
+Herdr: also supply --checks FILE --implementer-pane w1:p1 --reviewer-pane w2:p1.
+Orca: set backends.orca.checksFile in workers.yaml or pass --checks FILE.
+Orca assigns fresh slots unless you supply both pane options.
+Repeat --reviewer-pane for additional reviewers. --wait-ms N defaults to 30000 for Pi workers.`;
+
+function brief(path: string) {
+  const text = readFileSync(path, "utf8").trim();
+  if (!text || Buffer.byteLength(text) > 8000) throw new Refused("Supply a brief of 1–8000 bytes.");
+  return text;
+}
+function start(
+  run: string,
+  options: Record<string, string>,
+  reviewerPanes: string[],
+): Delivery | undefined {
+  const { repo, base } = resolveBaseline(options.repo!);
+  const { settings, routes } = resolveLocalDelivery(
+    repo,
+    base,
+    JSON.parse(readFileSync(options.task!, "utf8")),
+  );
+  const runtime = settings.runtime ?? "paseo";
+  checkTarget("local", settings.workflow_policy?.delivery?.target);
+  if (!settings.required_checks.length)
+    throw new Refused("Local delivery requires at least one required check.");
+  if (
+    runtime === "paseo" &&
+    (options.checks !== undefined ||
+      options["implementer-pane"] !== undefined ||
+      reviewerPanes.length ||
+      (options["wait-ms"] !== undefined && Number(options["wait-ms"]) !== 0))
+  )
+    throw new Refused(
+      "Only Herdr and Orca local Pi delivery accept --checks, worker assignments and positive wait times. Check the selected runtime.",
+    );
+  const policy = settings.workflow_policy;
+  if (policy?.checkpoints?.strategy === "explicit" && !options.checkpoints)
+    throw new Refused("This project requires --checkpoints FILE.");
+  if (reviewerPanes.length > (policy?.review?.maxReviewers ?? 3))
+    throw new Refused("Too many reviewer panes for the pinned review policy.");
+  const outside = (path: string) => path !== repo && !path.startsWith(repo + sep);
+  if (!outside(run)) throw new Refused("Keep run evidence outside the checkout.");
+  const task = brief(options.brief!);
+  const goals: unknown = options.checkpoints
+    ? JSON.parse(readFileSync(options.checkpoints, "utf8"))
+    : [task];
+  if (
+    !Array.isArray(goals) ||
+    goals.length < 1 ||
+    goals.length > 100 ||
+    goals.some((g) => typeof g !== "string" || !g.trim() || Buffer.byteLength(g) > 8000)
+  )
+    throw new Refused(
+      "Checkpoints must be a JSON array of 1–100 nonempty goals of at most 8000 bytes each.",
+    );
+  const maxAttempts = Number(options["max-attempts"] ?? policy?.recovery?.maxAttempts ?? 20);
+  if (policy?.recovery?.maxAttempts !== undefined && maxAttempts > policy.recovery.maxAttempts)
+    throw new Refused("The local attempt budget cannot exceed the confirmed maximum.");
+  if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 1000)
+    throw new Refused("--max-attempts must be an integer from 1 to 1000.");
+  const checkpoints = goals.map((_, index) => "CP" + (index + 1));
+  const workflowPolicy = {
+    ...policy,
+    delivery: { target: "local" as const },
+    recovery: { ...policy?.recovery, maxAttempts },
+  };
+  const localSettings = { ...settings, runtime, workflow_policy: workflowPolicy };
+  const pin = join(run, "required-checks.json");
+  function saveSettings(value: unknown) {
+    mkdirSync(run, { mode: 0o700 });
+    writeFileSync(pin, JSON.stringify(value, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+  }
+  if (
+    execFileSync(
+      "git",
+      ["-C", repo, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"],
+      { env: gitEnv() },
+    ).length
+  )
+    throw new Refused(
+      "Start from a clean checkout. Preserve existing edits in their own worktree.",
+    );
+  if (runtime === "paseo") {
+    const bytes =
+      JSON.stringify(
+        { ...routes, runtime, workflow_policy: { delivery: workflowPolicy.delivery } },
+        null,
+        2,
+      ) + "\n";
+    const local = {
+      ...localSettings,
+      local: {
+        repo,
+        run,
+        brief: task,
+        goals,
+        routesSha256: createHash("sha256").update(bytes).digest("hex"),
+      },
+    };
+    saveSettings(local);
+    writeFileSync(join(run, "routes.json"), bytes, { flag: "wx", mode: 0o600 });
+    initPaseo(run, local, checkpoints, pin);
+    return;
+  }
+  const delivery = piRuntimes[runtime].delivery;
+  const host = workerSettings();
+  const id = randomUUID();
+  let implementer = options["implementer-pane"];
+  let checksFile = options.checks;
+  if (implementer === undefined && !reviewerPanes.length && delivery.defaultPanes) {
+    const defaults = delivery.defaultPanes(id);
+    implementer = defaults.implementer;
+    reviewerPanes = [defaults.reviewer];
+  }
+  if (checksFile === undefined && delivery.defaultChecksFile) {
+    checksFile = delivery.defaultChecksFile(host);
+    if (!outside(realpathSync(host.configPath)))
+      throw new Refused("Keep the worker configuration for trusted checks outside the checkout.");
+  }
+  if (!checksFile || !implementer) throw new Refused(usage);
+  const profile = localProfile(runtime, host);
+  const panes = { implementer, reviewer: reviewerPanes[0]! };
+  if (
+    reviewerPanes.length < 1 ||
+    reviewerPanes.length > 3 ||
+    new Set([panes.implementer, ...reviewerPanes]).size !== reviewerPanes.length + 1 ||
+    ![panes.implementer, ...reviewerPanes].every((x) => delivery.panePattern.test(x))
+  )
+    throw new Refused(
+      "Use distinct worker panes or slots for the implementer and one to three reviewers.",
+    );
+  const source = realpathSync(checksFile);
+  if (!outside(source))
+    throw new Refused("Keep trusted check commands outside the checkout.");
+  const checks = JSON.parse(readFileSync(source, "utf8"));
+  validateChecks(settings.required_checks, checks);
+  openJobs(jobStatePath()).close();
+  if (!outside(realpathSync(jobStatePath())))
+    throw new Refused("Keep worker state outside the checkout.");
+  const workflow = createWorkflow({
+    blueprint: settings.blueprint,
+    policy: workflowPolicy,
+    checkpoints,
+    runtime,
+    target: "local",
+    requiredChecks: settings.required_checks,
+  });
+  saveSettings(localSettings);
+  return {
+    id,
+    performanceStartedAt: Date.now(),
+    repo,
+    baseline: base,
+    inputTree: baselineTree(repo, base),
+    run,
+    settings: localSettings,
+    profile,
+    panes,
+    reviewerPanes,
+    goals,
+    workflow,
+    maxAttempts,
+    attempts: 1,
+    checks,
+    brief: task,
+    planningGuidance,
+    buildGuidance,
+    round: 1,
+    phase: "preflight",
+    receipts: [],
+  };
+}
+
+function progress(flow: Workflow) {
+  return {
+    target: flow.target,
+    checkpoint: flow.checkpoints[flow.index],
+    stage: flow.stage,
+    checks: flow.stage === "end" ? [] : stageChecks(flow),
+    recovery: recovery(flow),
+  };
+}
+
+function printSummary(
+  summary: {
+    phase: string;
+    runtime: string;
+    evidence: string;
+    verdict?: string | undefined;
+    reason?: string | undefined;
+    workflow?: Workflow | undefined;
+  },
+  json: boolean,
+) {
+  const { verdict, phase, runtime, workflow } = summary;
+  const checkpoint =
+    workflow && [runtime, workflow.checkpoints[workflow.index], workflow.stage].join(" · ");
+  console.log(
+    json
+      ? JSON.stringify(summary)
+      : [
+          verdict ?? phase,
+          summary.reason,
+          checkpoint,
+          "Evidence: " + summary.evidence,
+          runtime === "paseo" &&
+            phase !== "finished" &&
+            "Coordinator action required. Use caffeine delivery resume --run DIR --json for the assignment.",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+  );
+  process.exitCode = verdict === "PASS" ? 0 : verdict === "NEEDS_CHANGES" ? 1 : 2;
+}
+
+// Paseo's coordinator owns worker dispatch. The saved journal owns progression.
+function paseoDelivery(run: string, command: string, json: boolean) {
+  if (command === "correct")
+    throw new Refused("Use caffeine workflow paseo advance for a Paseo correction.");
+  const pin = join(run, "required-checks.json");
+  const settings = JSON.parse(readFileSync(pin, "utf8")) as Settings;
+  if (!settings.local) throw new Refused("No local delivery record for this run.");
+  const { flow: workflow, ...coordinator } =
+    command === "status" ? { flow: localPaseoStatus(run, settings) } : showPaseo(run, settings);
+  const phase = workflow.stage === "end" ? "finished" : current(workflow).action;
+  const verdict =
+    phase === "finished"
+      ? "PASS"
+      : phase === "fix"
+        ? "NEEDS_CHANGES"
+        : workflow.history.at(-1)?.outcome === "missing"
+          ? "INSUFFICIENT_EVIDENCE"
+          : undefined;
+  const goal = settings.local.goals[workflow.index];
+  const summary = {
+    runtime: "paseo",
+    run,
+    phase,
+    round: workflow.round,
+    tree: workflow.tree,
+    workflow,
+    baseline: settings.baseline_commit,
+    evidence: run,
+    ...progress(workflow),
+    verdict,
+    goal,
+    settings: pin,
+    routes: join(run, "routes.json"),
+    ...(command === "status" ? {} : { brief: settings.local.brief, coordinator }),
+  };
+  printSummary(summary, json);
+}
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      run: { type: "string" },
+      repo: { type: "string" },
+      brief: { type: "string" },
+      task: { type: "string" },
+      checks: { type: "string" },
+      "implementer-pane": { type: "string" },
+      "reviewer-pane": { type: "string", multiple: true },
+      checkpoints: { type: "string" },
+      "max-attempts": { type: "string" },
+      "wait-ms": { type: "string" },
+      json: { type: "boolean" },
+      trigger: { type: "string" },
+      "event-id": { type: "string" },
+      schedule: { type: "string" },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  if (values.help || process.argv.length === 2) {
+    console.log(usage);
+    return;
+  }
+  const [requested] = positionals;
+  const cmd = requested === "run" ? "start" : requested;
+  const args = ["repo", "brief", "task"];
+  const options = values as Record<string, string>;
+  const reviewerPanes = values["reviewer-pane"] ?? [];
+  const wait = Number(values["wait-ms"] ?? 30000);
+  if (
+    !cmd ||
+    (requested === "run" ? positionals.length !== 2 : positionals.length !== 1) ||
+    !["start", "resume", "status", "correct"].includes(cmd) ||
+    !values.run ||
+    (cmd !== "start" &&
+      (values.checks !== undefined ||
+        values["implementer-pane"] !== undefined ||
+        reviewerPanes.length !== 0 ||
+        values.checkpoints !== undefined ||
+        values["max-attempts"] !== undefined)) ||
+    !Number.isSafeInteger(wait) ||
+    wait < 0 ||
+    args.some((k) =>
+      cmd === "start" || (cmd === "correct" && k === "brief")
+        ? !options[k]
+        : options[k] !== undefined,
+    )
+  )
+    throw new Refused(usage);
+  if (
+    requested !== "run" &&
+    (values.schedule !== undefined ||
+      values.trigger !== undefined ||
+      values["event-id"] !== undefined)
+  )
+    throw new Refused(usage);
+  let selectedRun = values.run;
+  if (cmd === "start") {
+    if (requested === "run" && positionals[1] !== deliveryPreset.name)
+      throw new Refused("Expected delivery preset.");
+    const entry = triggeredRun(deliveryPreset.name, {
+      repo: options.repo!,
+      run: selectedRun,
+      trigger: values.trigger,
+      eventId: values["event-id"],
+      schedule: values.schedule,
+    });
+    if (!entry) {
+      console.log(values.json ? '{"status":"not-due"}' : "Not due");
+      return;
+    }
+    selectedRun = entry.run;
+  }
+  const path = resolve(selectedRun);
+  const run =
+    cmd === "start" ? join(realpathSync(dirname(path)), basename(path)) : realpathSync(path);
+  // Only a private local controller record can supply executable check commands.
+  const root = jobStatePath();
+
+  const file = join(root, "delivery-" + createHash("sha256").update(run).digest("hex") + ".sqlite");
+  if (cmd === "start" && existsSync(file))
+    throw new Refused("A local delivery record already exists for this run.");
+  const initial = cmd === "start" ? start(run, options, reviewerPanes) : undefined;
+  if (!initial && existsSync(join(run, "paseo-state.json"))) {
+    if (existsSync(file)) throw new Refused("Conflicting delivery records for this run.");
+    return paseoDelivery(run, cmd, !!values.json);
+  }
+  if (initial) writeFileSync(file, "", { flag: "wx", mode: 0o600 });
+  else if (!existsSync(file)) throw new Refused("No local delivery record for this run.");
+  const db = new DatabaseSync(file, { readOnly: cmd === "status", timeout: 1000 });
+  const deadline = Date.now() + wait;
+  try {
+    if (initial) {
+      db.exec("CREATE TABLE delivery (data TEXT NOT NULL)");
+      db.prepare("INSERT INTO delivery VALUES (?)").run(JSON.stringify(initial));
+      recordProgress(initial);
+      if (initial.workflow) saveWorkflow(run, initial.workflow);
+    }
+    let correction = cmd === "correct" ? brief(values.brief!) : undefined;
+    for (;;) {
+      if (cmd !== "status") db.exec("BEGIN IMMEDIATE");
+      const raw = db.prepare("SELECT data FROM delivery").get()?.data;
+      if (typeof raw !== "string") throw new Refused("Missing local delivery record.");
+      const s: Delivery = JSON.parse(raw);
+      if (s.workflow) validateWorkflow(s.workflow);
+      if (s.run !== run) throw new Refused("Run directory changed.");
+      if (s.tree && (cmd === "status" || s.result)) assertFrozen(s, s.tree);
+      if (cmd !== "status") {
+        if (correction) {
+          correct(s, correction);
+          correction = undefined;
+        } else if (cmd === "resume" && s.plan && s.result?.verdict === "INSUFFICIENT_EVIDENCE") {
+          recoverReview(s);
+        } else if (!s.result) await advance(s);
+        const next = JSON.stringify(s);
+        if (next !== raw) {
+          db.prepare("UPDATE delivery SET data=?").run(next);
+          recordProgress(s);
+        }
+        db.exec("COMMIT");
+        const previous: Delivery = JSON.parse(raw);
+        const usage = (checkpoint?: string) => {
+          const rows = s.buildUsage?.filter((x) => !checkpoint || x.checkpoint === checkpoint);
+          if (
+            !rows?.length ||
+            rows.some((x) => x.freshTokens === undefined || x.cacheRead === undefined)
+          )
+            return {};
+          return {
+            freshTokens: rows.reduce((n, x) => n + x.freshTokens!, 0),
+            cacheRead: rows.reduce((n, x) => n + x.cacheRead!, 0),
+          };
+        };
+        const added = s.workflow?.history.slice(previous.workflow?.history.length ?? 0) ?? [];
+        for (const event of added) {
+          const action = s.workflow!.blueprint.stages[event.stage]!.action;
+          if (
+            (action === "review" && event.outcome !== "missing") ||
+            ((action === "checks" || action === "qa" || action === "fix") &&
+              event.outcome === "fail")
+          ) {
+            const history = s.workflow!.history.filter((e) => e.checkpoint === event.checkpoint);
+            const failures = history.filter((e) => e.outcome === "fail").length;
+            recordDelivery({
+              identity: s.id + ":" + event.checkpoint,
+              revision: s.workflow!.history.length,
+              ...usage(event.checkpoint),
+              effort: "off",
+              runtime: s.profile.backend,
+              category: "checkpoint",
+              status: event.outcome === "pass" ? "passed" : "failed",
+              retries: Math.max(
+                0,
+                history.filter((e) =>
+                  ["build", "fix"].includes(s.workflow!.blueprint.stages[e.stage]!.action),
+                ).length - 1,
+              ),
+              defects: failures,
+              ...s.performanceModel,
+            });
+          }
+        }
+        if (s.result && JSON.stringify(s.result) !== JSON.stringify(previous.result)) {
+          const status =
+            s.result.verdict === "PASS"
+              ? "passed"
+              : s.result.verdict === "NEEDS_CHANGES"
+                ? "failed"
+                : "pending";
+          const history = s.workflow?.history ?? [];
+          const builds = history.filter((e) =>
+            ["build", "fix"].includes(s.workflow!.blueprint.stages[e.stage]!.action),
+          );
+          const checkpointsBuilt = new Set(builds.map((e) => e.checkpoint)).size;
+          recordDelivery({
+            identity: s.id,
+            revision: s.workflow?.history.length ?? s.round,
+            ...usage(),
+            effort: "off",
+            runtime: s.profile.backend,
+            category: "run",
+            status,
+            retries: s.workflow
+              ? Math.max(0, builds.length - checkpointsBuilt)
+              : Math.max(0, (s.attempts ?? s.round) - 1),
+            ...(s.workflow ? { defects: history.filter((e) => e.outcome === "fail").length } : {}),
+            ...(s.performanceStartedAt
+              ? { durationMs: Math.max(0, Date.now() - s.performanceStartedAt) }
+              : {}),
+            ...s.performanceModel,
+          });
+        }
+        if (s.workflow) saveWorkflow(run, s.workflow);
+        if (!s.result && Date.now() < deadline) {
+          if (next === raw) await delay(400);
+          continue;
+        }
+      }
+      const summary = {
+        runtime: s.profile.backend,
+        run,
+        id: s.id,
+        phase: s.phase,
+        round: s.round,
+        implementer: s.implementer,
+        reviewer: s.reviewer,
+        reviewers: s.reviewers,
+        workflow: s.workflow,
+        ...(s.workflow ? { ...progress(s.workflow), goal: s.goals?.[s.workflow.index] } : {}),
+        baseline: s.baseline,
+        tree: s.tree,
+        evidence: folder(s),
+        ...s.result,
+      };
+      printSummary(summary, !!values.json);
+      return;
+    }
+  } finally {
+    db.close();
+  }
+}
+try {
+  await main();
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error);
+  if (process.argv.includes("--json")) console.log(JSON.stringify({ error: message }));
+  else console.error(message);
+  process.exitCode = 3;
+}

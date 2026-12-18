@@ -1,0 +1,143 @@
+#!/bin/sh
+set -eu
+
+# Resolve the installed link without changing the caller's working directory.
+entry=$0
+while [ -L "$entry" ]; do
+    target=$(readlink "$entry")
+    case $target in
+        /*) entry=$target ;;
+        *) entry=$(dirname "$entry")/$target ;;
+    esac
+done
+repo=$(CDPATH='' cd "$(dirname "$entry")/.." && pwd -P)
+pkg=$repo/automation/caffeine
+has_bundle() {
+    [ -f "$pkg/$1" ] && grep -qxF "$1" "$pkg/.node-runtime"
+}
+
+case ${1:-} in
+    --version)
+        version=dev
+        if [ -e "$repo/.git" ]; then
+            revision=$(unset GIT_DIR GIT_WORK_TREE; git -C "$repo" rev-parse HEAD)
+        else
+            IFS= read -r revision < "$repo/automation/caffeine/.node-runtime"
+            if [ -f "$repo/.caffeine-version" ]; then
+                IFS= read -r version < "$repo/.caffeine-version"
+            fi
+        fi
+        printf 'Caffeine %s (%.7s)\n' "$version" "$revision"
+        ;;
+    update) shift; exec "$repo/install" --update "$@" ;;
+    route) shift; exec node "$repo/automation/caffeine/skills/intake-task/scripts/routes.mjs" "$@" ;;
+    board|checkpoint|performance)
+        command_name=$1
+        bundle=workflow/$command_name.mjs
+        if [ "$command_name" = performance ]; then bundle=performance/cli.mjs; fi
+        if [ "$command_name" != checkpoint ] && ! has_bundle "$bundle"; then
+            echo "Reporting is unavailable. For progress, run caffeine checkpoint show --run DIR." >&2
+            if [ -f "$pkg/scripts/build-runtime.sh" ]; then
+                echo "Restore reporting with sh \"$pkg/scripts/build-runtime.sh\" core-only or install the full release." >&2
+            else
+                echo "Restore reporting by installing the full caffeine-node.tar.gz release." >&2
+            fi
+            exit 1
+        fi
+        shift
+        if ! command -v node >/dev/null 2>&1; then
+            echo "caffeine $command_name requires Node.js 24 or later." >&2
+            exit 1
+        fi
+        exec node "$pkg/$bundle" "$@"
+        ;;
+    blueprint|workflow)
+        command_name=$1
+        shift
+        if [ "$command_name" = blueprint ] && [ "${1:-}" = run ] && [ "${2:-}" = delivery ]; then
+            shift
+            exec node "$repo/automation/caffeine/workers/delivery.mjs" run "$@"
+        fi
+        if [ "$command_name" = workflow ]; then
+            if [ "${1:-}" != paseo ]; then
+                echo "Usage: caffeine workflow paseo init|current|advance|escalate [options]" >&2
+                exit 2
+            fi
+            command_name=paseo
+            shift
+        fi
+        exec node "$repo/automation/caffeine/workflow/$command_name.mjs" "$@"
+        ;;
+    job|runtime|delivery)
+        command_name=$1
+        shift
+        if ! command -v node >/dev/null 2>&1; then
+            echo "caffeine $command_name requires Node.js 24 or later." >&2
+            exit 1
+        fi
+        exec node "$repo/automation/caffeine/workers/$command_name.mjs" "$@"
+        ;;
+    score)
+        shift
+        if ! command -v node >/dev/null 2>&1; then
+            echo "caffeine score requires Node.js 24 or later." >&2
+            exit 1
+        fi
+        exec node "$repo/automation/caffeine/score/cli.mjs" "$@"
+        ;;
+    plugin)
+        shift
+        case ${1:-} in
+            slack) listener=slack ;;
+            lark) listener=cli ;;
+            *) echo "Usage: caffeine plugin slack|lark listen" >&2; exit 2 ;;
+        esac
+        shift
+        bundle=lark/$listener.mjs
+        if ! has_bundle "$bundle"; then
+            echo "Install the full runtime for messaging plugins." >&2
+            exit 1
+        fi
+        exec node "$pkg/$bundle" "$@"
+        ;;
+    benchmark|bench|upgrade)
+        if [ "$1" = benchmark ]; then
+            # A stderr that cannot take the line (closed, full or without a reader) must not stop the command
+            # or leak the line to stdout. The subshell keeps a failed write and SIGPIPE away from this shell.
+            ( echo "caffeine benchmark is now caffeine bench. This alias will be removed in a later release." ) >&2 || true
+        fi
+        if [ "$1" != upgrade ]; then shift; fi
+        if ! command -v node >/dev/null 2>&1; then
+            echo "caffeine bench requires Node.js 24 or later." >&2
+            exit 1
+        fi
+        exec node "$repo/automation/caffeine/bench/cli.mjs" "$@"
+        ;;
+    where) echo "$repo" ;;
+    ''|-h|--help)
+        echo "Usage: caffeine update [codex|claude|all] [--backup-existing]"
+        echo "       caffeine route ls|verify|pick [options]"
+        echo "       caffeine board [options] (see caffeine board --help)"
+        echo "       caffeine checkpoint save|show --run DIR (see caffeine checkpoint --help)"
+        echo "       caffeine blueprint list | run | preview [delivery|review|triage] [options]"
+        echo "       caffeine blueprint preview [delivery|review|triage] --repo DIR [--schedule CRON | --trigger EVENT [--event-id ID]] [options]"
+        echo "       caffeine blueprint run delivery [delivery start options] [--schedule CRON]"
+        echo "       caffeine blueprint run review|triage --repo DIR --brief FILE --run DIR [--base REF] [--schedule CRON | --trigger EVENT --event-id ID] [--json]"
+        echo "       caffeine plugin slack|lark listen"
+        echo "       caffeine bench preview --policy FILE --candidate FILE [--json]"
+        echo "       caffeine bench run --policy FILE --candidate FILE --output FILE"
+        echo "       caffeine bench preview|run|compare [options] (see caffeine bench --help)"
+        echo "       caffeine upgrade propose|compare|adopt|rollback|status [options] (see caffeine upgrade --help)"
+        echo "       upgrade compare can auto-promote when the team policy enables it and checks pass"
+        echo "       caffeine workflow paseo init|current|advance|escalate [options]"
+        echo "       caffeine runtime check [--for delivery|local|job] [--runtime NAME]"
+        echo "       caffeine delivery start|resume|status|correct (see caffeine delivery --help)"
+        echo "       caffeine job [command] (see caffeine job --help)"
+        echo "       caffeine bench check|init|harvest [--repo DIR] (harvest: --pr N [options])"
+        echo "       caffeine performance import FILE | report [--suite NAME] [--json]"
+        echo "       caffeine score --pr N [--pr N ...] [options] | report [--repo DIR] [--json]"
+        echo "       caffeine where    print the Caffeine checkout path"
+        echo "       caffeine --version"
+        ;;
+    *) echo "Unknown command: $1. Run caffeine --help." >&2; exit 2 ;;
+esac

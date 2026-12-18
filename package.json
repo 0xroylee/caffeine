@@ -1,12 +1,12 @@
 {
-  "name": "coffee-bean-factory",
+  "name": "caffeine-repo",
   "private": true,
   "scripts": {
-    "build": "bun run --cwd automation/coffee-bean build",
-    "build:minimal": "bun run --cwd automation/coffee-bean build --minimal",
-    "test": "bun run --cwd automation/coffee-bean build && bun run --cwd automation/coffee-bean test && node --test tests/*.test.mjs",
-    "lint": "bun run --cwd automation/coffee-bean lint",
-    "typecheck": "bun run --cwd automation/coffee-bean typecheck",
-    "check": "bun run --cwd automation/coffee-bean lint && bun run --cwd automation/coffee-bean typecheck && bun run --cwd automation/coffee-bean build && bun run --cwd automation/coffee-bean check:bundles && bun run --cwd automation/coffee-bean test && node --test tests/*.test.mjs"
+    "build": "bun run --cwd automation/caffeine build",
+    "build:minimal": "bun run --cwd automation/caffeine build --minimal",
+    "test": "bun run --cwd automation/caffeine build && bun run --cwd automation/caffeine test && node --test tests/*.test.mjs",
+    "lint": "bun run --cwd automation/caffeine lint",
+    "typecheck": "bun run --cwd automation/caffeine typecheck",
+    "check": "bun run --cwd automation/caffeine lint && bun run --cwd automation/caffeine typecheck && bun run --cwd automation/caffeine build && bun run --cwd automation/caffeine check:bundles && bun run --cwd automation/caffeine test && node --test tests/*.test.mjs"
   }
 }

@@ -1,0 +1,5 @@
+{
+  "stdout": "",
+  "exitCode": 1,
+  "stderr": ".caffeine/workers/build/worker.md: Invalid routes.build.effort.\n"
+}

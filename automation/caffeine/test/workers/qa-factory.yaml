@@ -1,0 +1,48 @@
+schemaVersion: "0.1"
+name: greeting
+repositories: []
+workerDefaults: {model: auto}
+x-caffeine:
+  requiredChecks: [greeting]
+  reviewScopes:
+    - {id: formatting, when: Always, focus: Check whitespace, mode: required}
+blueprint:
+  worker: coordinator-long
+  start: {to: plan}
+  stages:
+    plan:
+      worker: plan
+      prompt: Plan the greeting.
+      to: implement
+      x-caffeine: {action: plan}
+    implement:
+      worker: build
+      prompt: Implement this checkpoint.
+      to: verify
+      x-caffeine: {action: build}
+    verify:
+      worker: coordinator-long
+      prompt: Run project checks.
+      to: [{when: pass, stage: quality}, {when: fail, stage: repair}]
+      x-caffeine: {action: checks}
+    quality:
+      worker: coordinator-long
+      displayName: Greeting QA
+      prompt: Verify the greeting.
+      to: [{when: pass, stage: inspect}, {when: fail, stage: repair}]
+      x-caffeine: {action: qa, check: greeting}
+    inspect:
+      worker: review
+      prompt: Review the candidate.
+      to: [{when: pass, stage: complete}, {when: fail, stage: repair}, {when: missing, stage: inspect}]
+      x-caffeine: {action: review}
+    repair:
+      worker: build
+      prompt: Correct the confirmed problem.
+      to: verify
+      x-caffeine: {action: fix}
+    complete:
+      worker: coordinator-long
+      prompt: Verify the result against the brief.
+      to: end
+      x-caffeine: {action: deliver}

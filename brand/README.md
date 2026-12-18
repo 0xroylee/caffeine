@@ -1,8 +1,8 @@
-# Coffee Bean Factory brand kit
+# Caffeine brand kit
 
-[Open the gallery](index.html) to compare logo sizes, meet the crew and download the artwork. Write **Coffee Bean Factory** in prose and **Bean** for the foreman. The command is `bean`.
+[Open the gallery](index.html) to compare logo sizes, meet the crew and download the artwork. Write **Caffeine** in prose and **Bean** for the foreman. The command is `caffeine`.
 
-![Coffee Bean Factory. Requests in. Reviewed pull requests out.](social/readme-hero.svg)
+![Caffeine. Requests in. Reviewed pull requests out.](social/readme-hero.svg)
 
 ## Choose an asset
 
@@ -15,9 +15,12 @@
 | Stacked lettering | [Light](logo/wordmark-stacked.svg) · [Dark](logo/wordmark-stacked-dark.svg) |
 | Head with name | [Light](logo/lockup.svg) · [Dark](logo/lockup-dark.svg) · [Stacked light](logo/lockup-stacked.svg) · [Stacked dark](logo/lockup-stacked-dark.svg) |
 | README, 1280 × 440 | [Light](social/readme-hero.svg) · [Dark](social/readme-hero-dark.svg) |
+| Core workflow, 640 × 640 | [Light](social/core-workflow.svg) · [Dark](social/core-workflow-dark.svg) |
+| Delivery loop, 640 × 840 | [Light](social/delivery-loop.svg) · [Dark](social/delivery-loop-dark.svg) |
+| Benchmark and Upgrade loop, 640 × 640 | [Light](social/benchmark-upgrade-loop.svg) · [Dark](social/benchmark-upgrade-loop-dark.svg) |
 | Repository social preview, 1200 × 630 | [PNG for upload](png/og-card.png) · [SVG](social/og-card.svg) |
 
-Use the square avatar as supplied. It leaves room for a circular crop. At sizes below 32px, use the single coffee bean. Keep the lettering proportional and leave at least half a capital letter’s height clear on every side. The first O carries the bean crease.
+Use the square avatar as supplied. It leaves room for a circular crop. At sizes below 32px, use the single coffee bean. Keep the lettering proportional and leave at least half a capital letter’s height clear on every side.
 
 ## Meet the crew
 
@@ -56,7 +59,7 @@ node brand/scripts/build.mjs
 
 Edit [the crew](scripts/factory.mjs), [the capitals](scripts/lettering.mjs) or [the layouts and tokens](scripts/build.mjs), then rebuild. The [original concept and prompt](sources/README.md) document the artwork’s origin. Every production SVG is self-contained.
 
-To change the tagline, edit the text in [the outline script](scripts/outline-wordmark.py) and the banner generator. With fontTools installed and the [Bricolage Grotesque variable font](https://github.com/google/fonts/tree/main/ofl/bricolagegrotesque) available, run `python3 -I brand/scripts/outline-wordmark.py <font.ttf> > brand/scripts/wordmark.json` before rebuilding.
+To change the tagline or workflow labels, edit the text in [the outline script](scripts/outline-wordmark.py) and the corresponding layout in [the generator](scripts/build.mjs). With fontTools installed and the [Bricolage Grotesque variable font](https://github.com/google/fonts/tree/main/ofl/bricolagegrotesque) available, run `python3 -I brand/scripts/outline-wordmark.py <font.ttf> > brand/scripts/wordmark.json` before rebuilding.
 
 ## Legacy artwork
 

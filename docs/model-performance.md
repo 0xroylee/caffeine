@@ -2,16 +2,16 @@
 
 The default and core-only builds include reporting. A [minimal build](../CONTRIBUTING.md#build-from-source) still collects delivery samples. Restore reporting to import trials or read saved results.
 
-Use `bean board --view performance --snapshot` to inspect local results. Press **7** in the terminal board. Filter by `--source delivery|trial`, `--role`, `--category`, `--complexity`, `--status` and `--lookback DAYS`. The JSON report also supports `--suite NAME`.
+Use `caffeine board --view performance --snapshot` to inspect local results. Press **7** in the terminal board. Filter by `--source delivery|trial`, `--role`, `--category`, `--complexity`, `--status` and `--lookback DAYS`. The JSON report also supports `--suite NAME`.
 
 ```sh
-bean board --view performance --source delivery --category run --lookback 30 --snapshot
-bean performance report --json
+caffeine board --view performance --source delivery --category run --lookback 30 --snapshot
+caffeine performance report --json
 ```
 
 ## What gets measured
 
-The controller records checkpoint and run outcomes under `$XDG_STATE_HOME/coffee-bean/performance`, defaulting to `~/.local/state/coffee-bean/performance`. Set `COFFEE_PERFORMANCE=off` to disable collection, imports and reading. No external reporting service is involved. IDs for live deliveries are hashed. Use short non-sensitive labels, since the board displays them. Trial data and live delivery observations stay separate.
+The controller records checkpoint and run outcomes under `$XDG_STATE_HOME/caffeine/performance`, defaulting to `~/.local/state/caffeine/performance`. Set `CAFFEINE_PERFORMANCE=off` to disable collection, imports and reading. No external reporting service is involved. IDs for live deliveries are hashed. Use short non-sensitive labels, since the board displays them. Trial data and live delivery observations stay separate.
 
 - Checkpoint and run counts measure distinct work. A newer correction can settle an earlier failure without adding a second run. First pass means a completed pass with zero builder retries. Defects count failed verification or review decisions. A missing report needs evidence recovery. It does not count as a code defect.
 - Herdr reads model and tool-turn usage from the verified implementer session. The Paseo coordinator can include `measurement` on each build or fix decision, for example `{"model":"gpt-6.1-terra","provider":"codex","freshTokens":2450,"cacheRead":9000,"durationMs":21000}`. Use the actual provider record for that build. Run duration includes waits and reviews. Builder token counters exclude other roles. A mixed or unreported route has unknown attribution.
@@ -44,9 +44,9 @@ Use a trusted JSON file. Choose a new suite ID for a changed case definition. Th
 ```
 
 ```sh
-bean performance import trials.json
-bean performance report --suite workflow-study-1
-bean board --view performance --source trial --snapshot
+caffeine performance import trials.json
+caffeine performance report --suite workflow-study-1
+caffeine board --view performance --source trial --snapshot
 ```
 
 Keep every attempted run, including failures and interruptions. Use a unique ID per trial. An identical import is idempotent. Conflicting IDs or manifest definitions fail validation. An interrupted import can be repeated from the same file. Sample scores range from 0 to 100. Only import measured fields. Keep source code, prompts and transcripts out of this file.
@@ -55,7 +55,7 @@ The recommendation compares matched case medians, requiring at least three disti
 
 ## Opt in to adaptive routing on Paseo
 
-Keep worker profiles separate from the graph. Place this under the existing `x-coffee-bean` mapping in the project's committed `.coffee-bean/factory.yaml`. These aliases reference supported subscription routes. Explicit role settings still win.
+Keep worker profiles separate from the graph. Place this under the existing `x-caffeine` mapping in the project's committed `.caffeine/factory.yaml`. These aliases reference supported subscription routes. Explicit role settings still win.
 
 ```yaml
 routing:
@@ -73,8 +73,8 @@ At intake the coordinator records a workload classification in the task file. Th
 ```
 
 ```sh
-bean blueprint preview --repo . --task task.json --json
-bean route ls --repo . --task task.json --check
+caffeine blueprint preview --repo . --task task.json --json
+caffeine route ls --repo . --task task.json --check
 ```
 
 Any declared risk or two previous failures promotes the build to complex. A constrained budget keeps the current build route for complex work. A task-level `routing` block replaces the repository policy. Set `{"strategy":"fixed"}` to use standard role resolution. Without a policy, existing defaults stay in effect. Herdr uses the fixed host Pi profile and refuses adaptive role overrides. The coordinator, authorization and independent review rules stay unchanged.
@@ -83,7 +83,7 @@ The workflow pins the decision. After a repeat failure, diagnose and replan. Whe
 
 ## Recover a failed checkpoint
 
-New managed Paseo runs opt in through the `routing.recovery` block in the example above. Put the verified `routes.json` next to `required-checks.json` before initialization. The controller pins its digest and checks the route journal when a worker finishes. New adaptive recovery runs require that pin. After each failure, read `recoveryToken` from `bean workflow paseo current`. Request that exact READY reply and pass its token to `bean route verify` with the pin and fix role before assigning the correction. Each failure issues a new token, even when the worker and candidate are unchanged. Existing runs retain their original evidence contract. Herdr keeps its approved Pi profile and follows the shared investigation threshold.
+New managed Paseo runs opt in through the `routing.recovery` block in the example above. Put the verified `routes.json` next to `required-checks.json` before initialization. The controller pins its digest and checks the route journal when a worker finishes. New adaptive recovery runs require that pin. After each failure, read `recoveryToken` from `caffeine workflow paseo current`. Request that exact READY reply and pass its token to `caffeine route verify` with the pin and fix role before assigning the correction. Each failure issues a new token, even when the worker and candidate are unchanged. Existing runs retain their original evidence contract. Herdr keeps its approved Pi profile and follows the shared investigation threshold.
 
 | Evidence | Coordinator action |
 |---|---|
@@ -92,15 +92,15 @@ New managed Paseo runs opt in through the `routing.recovery` block in the exampl
 | Failed revised correction with escalation enabled | Replace the implementer. A model change requires a previously pinned fallback and permission for provider or billing changes. |
 | Constrained budget | Keep the worker and route. Diagnose and replan within the remaining budget. |
 | No attempts left | Preserve the last candidate and open findings. Continue independent units without resetting the budget. |
-| Disputed required finding | Request [independent adjudication](../automation/coffee-bean/skills/deliver-task/references/review.md#resolve-a-disputed-review) before recording a failed review. |
+| Disputed required finding | Request [independent adjudication](../automation/caffeine/skills/deliver-task/references/review.md#resolve-a-disputed-review) before recording a failed review. |
 
 ### Reuse the failure evidence
 
-`bean workflow paseo current` returns `correctionContext` during correction and verification. It identifies the latest failed checks and up to two rejected reviews in the current checkpoint. Each finding includes the review attempt, assigned scope IDs and up to 1,600 characters from a required blocking report. Use the saved report when `truncated` is true. Advisory reports, missing evidence and disputed attempts are excluded. Reviewers verify the new evidence independently.
+`caffeine workflow paseo current` returns `correctionContext` during correction and verification. It identifies the latest failed checks and up to two rejected reviews in the current checkpoint. Each finding includes the review attempt, assigned scope IDs and up to 1,600 characters from a required blocking report. Use the saved report when `truncated` is true. Advisory reports, missing evidence and disputed attempts are excluded. Reviewers verify the new evidence independently.
 
-If a proposed fix returns any tree already rejected by review in this checkpoint, Paseo refuses that submission and keeps the journal intact. Herdr has already performed the work, so it records the unsuccessful attempt and waits for a revised correction. Both preserve the remaining review rounds. A check failure by itself can be retried on unchanged files. The context clears at the next checkpoint. On an older run already waiting for verification of a rejected version, follow [the return-to-fix action](../automation/coffee-bean/skills/deliver-task/references/runtime.md#recover-a-managed-checkpoint). An interrupted review with recorded evidence can still finish its original assignments. Herdr checks each saved job and attempt. If only part of a group started, it reconciles the submitted required work and sends the duplicate back for correction without launching the rest. If an older correction cleared the reports, Herdr looks for the matching archived assignment and report or failed check receipts. It skips missing or mismatched files and preserves the exact prompt for work already sent. These excerpts can guide the fix but cannot approve a new candidate.
+If a proposed fix returns any tree already rejected by review in this checkpoint, Paseo refuses that submission and keeps the journal intact. Herdr has already performed the work, so it records the unsuccessful attempt and waits for a revised correction. Both preserve the remaining review rounds. A check failure by itself can be retried on unchanged files. The context clears at the next checkpoint. On an older run already waiting for verification of a rejected version, follow [the return-to-fix action](../automation/caffeine/skills/deliver-task/references/runtime.md#recover-a-managed-checkpoint). An interrupted review with recorded evidence can still finish its original assignments. Herdr checks each saved job and attempt. If only part of a group started, it reconciles the submitted required work and sends the duplicate back for correction without launching the rest. If an older correction cleared the reports, Herdr looks for the matching archived assignment and report or failed check receipts. It skips missing or mismatched files and preserves the exact prompt for work already sent. These excerpts can guide the fix but cannot approve a new candidate.
 
-For example, a preview still changes persistent directory timestamps after a correction. Read `bean workflow paseo current` and verify the worker. A replan decision for the default graph can look like this.
+For example, a preview still changes persistent directory timestamps after a correction. Read `caffeine workflow paseo current` and verify the worker. A replan decision for the default graph can look like this.
 
 ```json
 {
@@ -118,4 +118,4 @@ For example, a preview still changes persistent directory timestamps after a cor
 }
 ```
 
-Replace both tree IDs with actual frozen trees. The fix returns to required checks. The coordinator still needs an independent passing review before delivery. If this revised approach fails, follow the [pinned escalation procedure](../automation/coffee-bean/skills/intake-task/references/routes.md#recover-an-ineffective-correction). Escalation selects a route. The coordinator launches and verifies the worker.
+Replace both tree IDs with actual frozen trees. The fix returns to required checks. The coordinator still needs an independent passing review before delivery. If this revised approach fails, follow the [pinned escalation procedure](../automation/caffeine/skills/intake-task/references/routes.md#recover-an-ineffective-correction). Escalation selects a route. The coordinator launches and verifies the worker.

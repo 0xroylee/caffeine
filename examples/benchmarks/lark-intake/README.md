@@ -21,7 +21,7 @@ The experiment comprised 135 interviews and 258 model calls, including format re
 
 ## Replay a case
 
-From the repo root, use the configured Coffee Bean host with its dependencies installed, Bun, Git and a signed-in Pi. One command runs one interview and prints its model decisions and elapsed time.
+From the repo root, use the configured Caffeine host with its dependencies installed, Bun, Git and a signed-in Pi. One command runs one interview and prints its model decisions and elapsed time.
 
 ```sh
 bun examples/benchmarks/lark-intake/replay.mjs filing
@@ -39,7 +39,7 @@ bun examples/benchmarks/lark-intake/replay.mjs handbook
 bun examples/benchmarks/lark-intake/replay.mjs filing_conflict
 ```
 
-`handbook` repeats the [pilot request](https://github.com/0xroylee/coffee-bean-factory/issues/152) and requires a brief on the first turn. Check that the brief keeps the documentation-only scope and stops at a reviewed PR. `filing_conflict` asks to file elsewhere. Check that the response explains the configured destination and asks whether to proceed there. These checks are separate from the original selection results.
+`handbook` repeats the [pilot request](https://github.com/0xroylee/caffeine/issues/152) and requires a brief on the first turn. Check that the brief keeps the documentation-only scope and stops at a reviewed PR. `filing_conflict` asks to file elsewhere. Check that the response explains the configured destination and asks whether to proceed there. These checks are separate from the original selection results.
 
 ### Numeric qualifiers
 

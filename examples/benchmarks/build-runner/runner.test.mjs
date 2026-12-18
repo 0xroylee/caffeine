@@ -12,7 +12,7 @@ import { codexArgs, runBuilder } from './builder.mjs';
 const here = import.meta.dirname, node = process.execPath;
 export function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'runner-test-')), repo = join(root, 'repo'), suite = join(root, 'suite'), out = join(root, 'out'), fake = join(root, 'fake');
-  mkdirSync(repo); mkdirSync(fake); mkdirSync(join(suite, '.coffee-bean/benchmarks/demo/tasks'), { recursive: true });
+  mkdirSync(repo); mkdirSync(fake); mkdirSync(join(suite, '.caffeine/benchmarks/demo/tasks'), { recursive: true });
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.invalid', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.invalid' };
   const git = (...args) => execFileSync('/usr/bin/git', args, { cwd: repo, env, encoding: 'utf8' }).trim();
   git('init', '-q'); writeFileSync(join(repo, 'value.mjs'), 'export const value = 0;\n');
@@ -26,17 +26,17 @@ export function fixture() {
   writeFileSync(join(repo, 'value.mjs'), 'export const value = 1;\n'); git('add', '.'); git('commit', '-qm', 'fix'); const merged = git('rev-parse', 'HEAD');
   writeFileSync(join(repo, 'test/hidden.test.mjs'), "import { test } from 'node:test'; import assert from 'node:assert/strict'; import { value } from '../value.mjs'; test('hidden-magic-name', () => assert.equal(value, 1));\n// harmless change\n");
   git('add', '.'); git('commit', '-qm', 'test update'); const later = git('rev-parse', 'HEAD');
-  const tasks = join(suite, '.coffee-bean/benchmarks/demo/tasks');
-  writeFileSync(join(tasks, 'valid.yaml'), `title: Valid\nprompt: fix\nsuccessCriteria: works\nstartingRepoRefs:\n  - "github.com:owner/repo@${start}"\nx-coffee-bean:\n  mergedCommit: "${merged}"\n`);
-  writeFileSync(join(tasks, 'passing.yaml'), `startingRepoRefs:\n  - "github.com:owner/repo@${merged}"\nx-coffee-bean:\n  mergedCommit: "${merged}"\n`);
-  writeFileSync(join(tasks, 'already-passes.yaml'), `startingRepoRefs:\n  - "github.com:owner/repo@${merged}"\nx-coffee-bean:\n  mergedCommit: "${later}"\n`);
+  const tasks = join(suite, '.caffeine/benchmarks/demo/tasks');
+  writeFileSync(join(tasks, 'valid.yaml'), `title: Valid\nprompt: fix\nsuccessCriteria: works\nstartingRepoRefs:\n  - "github.com:owner/repo@${start}"\nx-caffeine:\n  mergedCommit: "${merged}"\n`);
+  writeFileSync(join(tasks, 'passing.yaml'), `startingRepoRefs:\n  - "github.com:owner/repo@${merged}"\nx-caffeine:\n  mergedCommit: "${merged}"\n`);
+  writeFileSync(join(tasks, 'already-passes.yaml'), `startingRepoRefs:\n  - "github.com:owner/repo@${merged}"\nx-caffeine:\n  mergedCommit: "${later}"\n`);
   const layout = join(root, 'layout.json'); writeFileSync(layout, JSON.stringify({ cwd: '.', setup: [], build: [], test: [node, '--test', '--test-reporter=junit', '--test-reporter-destination={xml}', '{files}'], exclude: [] }));
   copyFileSync(join(here, 'test/fake-codex.mjs'), join(fake, 'fake-codex.mjs')); chmodSync(join(fake, 'fake-codex.mjs'), 0o755);
   writeFileSync(join(fake, 'behavior.json'), '{}');
   const setup = spawnSync(node, [join(here, 'setup.mjs'), '--suite-repo', suite, '--suite', 'demo', '--source', repo, '--out', out,
     '--codex', join(fake, 'fake-codex.mjs'), '--bun', '/usr/bin/true', '--layout', layout, '--codex-home', join(root, 'codex')], { encoding: 'utf8' });
   assert.equal(setup.status, 0, setup.stderr); assert.match(setup.stdout, /valid\s+accepted/); assert.match(setup.stdout, /passing\s+rejected\s+no hidden tests/); assert.match(setup.stdout, /already-passes\s+rejected\s+hidden tests pass at start/);
-  const task = { id: 'valid', prompt: 'Fix the value', successCriteria: 'The value works', startingRepoRefs: [`github.com:owner/repo@${start}`], 'x-coffee-bean': { mergedCommit: merged, pullRequest: 99 } };
+  const task = { id: 'valid', prompt: 'Fix the value', successCriteria: 'The value works', startingRepoRefs: [`github.com:owner/repo@${start}`], 'x-caffeine': { mergedCommit: merged, pullRequest: 99 } };
   const blueprint = { digest: 'abc', stages: { build: { prompt: 'Make the smallest fix' } } };
   function run(spec = {}, changes = {}, raw = false) {
     writeFileSync(join(fake, 'behavior.json'), JSON.stringify(spec));
@@ -105,7 +105,7 @@ test('runner success, prompt and sandbox arguments, no remote or hidden history'
     assert.equal(result.score, 100); assert.equal(result.defects, 0); assert.equal(result.regressions, 0); assert.equal(result.firstPass, true);
     const observed = JSON.parse(readFileSync(record)); assert.match(observed.prompt, /Fix the value/); assert.match(observed.prompt, /The value works/); assert.match(observed.prompt, /Make the smallest fix/);
     assert.deepEqual(observed.siblings, ['repo', 'scratch']);
-    assert.ok(!observed.prompt.includes(f.task['x-coffee-bean'].mergedCommit)); assert.ok(!observed.prompt.includes('hidden-magic-name'));
+    assert.ok(!observed.prompt.includes(f.task['x-caffeine'].mergedCommit)); assert.ok(!observed.prompt.includes('hidden-magic-name'));
     const args = observed.args.join(' '); assert.match(args, /--sandbox workspace-write/); assert.match(args, /network_access=false/); assert.match(args, /exclude_slash_tmp=true/); assert.match(args, /exclude_tmpdir_env_var=true/); assert.doesNotMatch(args, /dangerously/);
     const git = JSON.parse(readFileSync(gitRecord)); assert.equal(git.remote, ''); assert.equal(git.push, false); assert.doesNotMatch(git.log, /hidden-magic-name/); assert.doesNotMatch(git.copy, /hidden-magic-name/);
     assert.equal(readFileSync(join(bare, 'HEAD'), 'utf8'), before); assert.deepEqual(readdirSync(join(bare, 'refs/heads')), []);
@@ -211,7 +211,7 @@ test('ledger counts builder spend once and records observed route', () => {
 test('structured task commits ignore prompt references', () => {
   const start = 'a'.repeat(40), merged = 'b'.repeat(40), other = 'c'.repeat(40);
   for (const prompt of [`prompt: |-\n  github.com:owner/repo@${other}\n  mergedCommit: ${other}\n`, `prompt: "github.com:owner/repo@${other} mergedCommit: ${other}"\n`]) {
-    assert.deepEqual(taskRefs(`${prompt}startingRepoRefs:\n  - "github.com:owner/repo@${start}"\nx-coffee-bean:\n  mergedCommit: "${merged}"\n`), { start, merged });
+    assert.deepEqual(taskRefs(`${prompt}startingRepoRefs:\n  - "github.com:owner/repo@${start}"\nx-caffeine:\n  mergedCommit: "${merged}"\n`), { start, merged });
   }
 });
 test('readme describes watched writes and the warm offline cache', () => {
@@ -222,7 +222,7 @@ test('readme describes watched writes and the warm offline cache', () => {
 });
 test('setup accepts structured refs despite misleading prompt text', () => {
   const f = fixture(); try {
-    const dir = join(f.suite, '.coffee-bean/benchmarks/demo/tasks'), original = readFileSync(join(dir, 'valid.yaml'), 'utf8'), other = 'c'.repeat(40);
+    const dir = join(f.suite, '.caffeine/benchmarks/demo/tasks'), original = readFileSync(join(dir, 'valid.yaml'), 'utf8'), other = 'c'.repeat(40);
     for (const [id, prompt] of [['block', `prompt: |-\n  github.com:owner/repo@${other}\n  mergedCommit: ${other}`], ['quoted', `prompt: "github.com:owner/repo@${other} mergedCommit: ${other}"`]])
       writeFileSync(join(dir, id + '.yaml'), original.replace('prompt: fix', prompt));
     const setup = spawnSync(node, [join(here, 'setup.mjs'), '--suite-repo', f.suite, '--suite', 'demo', '--source', f.repo, '--out', f.out,
@@ -235,9 +235,9 @@ function changeHiddenAndSetup(f, hiddenSource) {
   execFileSync('/usr/bin/git', ['-C', f.repo, 'add', 'test/hidden.test.mjs']);
   execFileSync('/usr/bin/git', ['-C', f.repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture hidden tests']);
   const merged = execFileSync('/usr/bin/git', ['-C', f.repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-  const taskFile = join(f.suite, '.coffee-bean/benchmarks/demo/tasks/valid.yaml');
-  writeFileSync(taskFile, readFileSync(taskFile, 'utf8').replace(f.task['x-coffee-bean'].mergedCommit, merged));
-  f.task['x-coffee-bean'].mergedCommit = merged;
+  const taskFile = join(f.suite, '.caffeine/benchmarks/demo/tasks/valid.yaml');
+  writeFileSync(taskFile, readFileSync(taskFile, 'utf8').replace(f.task['x-caffeine'].mergedCommit, merged));
+  f.task['x-caffeine'].mergedCommit = merged;
   return spawnSync(node, [join(here, 'setup.mjs'), '--suite-repo', f.suite, '--suite', 'demo', '--source', f.repo, '--out', f.out,
     '--codex', join(f.fake, 'fake-codex.mjs'), '--bun', '/usr/bin/true', '--layout', f.layout, '--codex-home', join(f.root, 'codex')], { encoding: 'utf8' });
 }
@@ -312,7 +312,7 @@ test('scoring detects changed hidden files and configuration after build or test
       writeFileSync(join(tree, 'mutator.mjs'), `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(path)}, 'changed');`);
       config.layout.build = phase === 'build' ? [[node, 'mutator.mjs']] : [];
       config.layout.test = [node, 'mutator.mjs'];
-      const hidden = mergedHidden(config, f.task.startingRepoRefs[0].split('@').at(-1), f.task['x-coffee-bean'].mergedCommit);
+      const hidden = mergedHidden(config, f.task.startingRepoRefs[0].split('@').at(-1), f.task['x-caffeine'].mergedCommit);
       const result = await runHidden(config, tree, hidden, join(f.root, 'report.xml'), join(f.root, 'report.log'));
       assert.equal(result.tampered, true, `${phase}: ${path}`); assert.equal(result.tests.size, 0);
     } finally { f.clean(); }

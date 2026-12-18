@@ -1,5 +1,0 @@
-{
-  "stdout": "",
-  "exitCode": 1,
-  "stderr": "PR publication is pending: a prior attempt may have created it. Check GitHub for demo:delivery/17 into trunk; retry when visible. Claim: <TMP>/.local/state/coffee-bean/pr-publication/21c433770cd9f6779d608506b4fcf3d6b5d7a79cb11286baf944d6a4eaa7072d.claim\n"
-}

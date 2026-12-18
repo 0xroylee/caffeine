@@ -11,14 +11,14 @@ case "${2:-}" in ""|--backup-existing) ;; *) echo "Unknown option: $2" >&2; exit
 [ "$#" -le 2 ] || { echo "Too many arguments" >&2; exit 2; }
 backup_existing=${2:-}
 repo=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
-pkg=$repo/automation/coffee-bean
+pkg=$repo/automation/caffeine
 profile=full
 if [ -f "$pkg/.node-runtime" ]; then
     case $(sed -n '2p' "$pkg/.node-runtime") in
         profile=minimal) profile=minimal ;;
         profile=core-only) profile=core-only ;;
         profile=full) ;;
-        profile=*) echo "Unknown Coffee Bean build profile. Rebuild the runtime." >&2; exit 1 ;;
+        profile=*) echo "Unknown Caffeine build profile. Rebuild the runtime." >&2; exit 1 ;;
         *) # Legacy source builds listed paths only.
             if grep -qxF workflow/board.mjs "$pkg/.node-runtime" && ! grep -qxF lark/cli.mjs "$pkg/.node-runtime"; then
                 profile=core-only
@@ -27,7 +27,7 @@ if [ -f "$pkg/.node-runtime" ]; then
 fi
 if [ "$update" = true ]; then
     if [ ! -e "$repo/.git" ] && [ -f "$pkg/.node-runtime" ]; then
-        echo "Update this installation by extracting a newer Coffee Bean release package and running ./install there." >&2
+        echo "Update this installation by extracting a newer Caffeine release package and running ./install there." >&2
         exit 1
     fi
     # A calling Git hook can export its own worktree, index and object store.
@@ -49,7 +49,7 @@ runtime_ready() {
 }
 
 # Prebuilt releases omit the source builder but still need a complete runtime.
-if [ -d "$pkg" ] || [ -f "$repo/.bean-version" ]; then
+if [ -d "$pkg" ] || [ -f "$repo/.caffeine-version" ]; then
     if [ -e "$repo/.git" ]; then
         revision=$(git -C "$repo" rev-parse HEAD)
     elif [ -f "$pkg/.node-runtime" ]; then
@@ -59,7 +59,7 @@ if [ -d "$pkg" ] || [ -f "$repo/.bean-version" ]; then
     fi
     if ! runtime_ready; then
         if [ ! -f "$pkg/scripts/build-runtime.sh" ] || { [ ! -e "$repo/.git" ] && [ "$revision" != unversioned ]; }; then
-            echo "The Node runtime is incomplete. Extract the full Coffee Bean release package." >&2
+            echo "The Node runtime is incomplete. Extract the full Caffeine release package." >&2
             exit 1
         fi
         sh "$pkg/scripts/build-runtime.sh" "$profile"
@@ -75,7 +75,7 @@ link_entry() {
             echo "Linked: $dest"
         elif [ "$backup_existing" = --backup-existing ]; then
             if [ -z "$backup_dir" ]; then
-                backup_dir=$(mktemp -d "$dest_root/coffee-bean-backup.XXXXXXXX")
+                backup_dir=$(mktemp -d "$dest_root/caffeine-backup.XXXXXXXX")
                 mkdir -p "$backup_dir/skills" "$backup_dir/agents"
             fi
             saved="$backup_dir/${dest#"$dest_root"/}"
@@ -122,11 +122,11 @@ for host in codex claude; do
 done
 
 bin_dir=$HOME/.local/bin
-launcher=$bin_dir/bean
-source_launcher=$repo/scripts/bean
-existing=$(command -v bean || :)
+launcher=$bin_dir/caffeine
+source_launcher=$repo/scripts/caffeine
+existing=$(command -v caffeine || :)
 if [ -n "$existing" ] && [ ! "$existing" -ef "$source_launcher" ]; then
-    echo "Conflict, existing bean command preserved: $existing" >&2
+    echo "Conflict, existing caffeine command preserved: $existing" >&2
     conflicts=1
 elif [ -e "$launcher" ] || [ -L "$launcher" ]; then
     if [ ! "$launcher" -ef "$source_launcher" ]; then
@@ -144,7 +144,7 @@ if [ -L "$legacy" ] && [ ! -e "$legacy" ] && [ "$(readlink "$legacy")" = "$repo/
     rm "$legacy"
     echo "Removed stale launcher: $legacy"
 fi
-if [ "$launcher" -ef "$source_launcher" ] && ! command -v bean >/dev/null 2>&1; then
-    echo 'To use bean in this shell, run: export PATH="$HOME/.local/bin:$PATH"'
+if [ "$launcher" -ef "$source_launcher" ] && ! command -v caffeine >/dev/null 2>&1; then
+    echo 'To use caffeine in this shell, run: export PATH="$HOME/.local/bin:$PATH"'
 fi
 exit "$conflicts"

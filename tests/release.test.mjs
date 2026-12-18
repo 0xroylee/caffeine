@@ -25,7 +25,7 @@ test('versions start at 0.1.0, compare numerically and reset smaller components'
 });
 
 test('release notes use merged PR titles and direct commits only since the previous release', t => {
-  const cwd = mkdtempSync(join(tmpdir(), 'bean-notes-'));
+  const cwd = mkdtempSync(join(tmpdir(), 'caffeine-notes-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main');
@@ -58,9 +58,9 @@ test('readiness requires current main, a green push run and its required job', a
 });
 
 test('release smoke check limits downloads and expanded tar bytes independently', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'bean-archive-'));
+  const dir = mkdtempSync(join(tmpdir(), 'caffeine-archive-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const archive = join(dir, 'coffee-bean-node.tar.gz');
+  const archive = join(dir, 'caffeine-node.tar.gz');
   for (const [data, reason, ...flags] of [
     [Buffer.alloc(576 * 1024 + 1), /Compressed release archive .* over 576 KiB/, '--minimal'],
     [gzipSync(Buffer.alloc(1920 * 1024 + 1)), /Expanded release archive .* over 1920 KiB/, '--minimal'],

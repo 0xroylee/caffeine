@@ -62,7 +62,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: automation/coffee-bean
+        working-directory: automation/caffeine
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,7 +85,7 @@ jobs:
         if: matrix.suite == 'parity' && github.event_name == 'pull_request'
         run: |
           base=$(mktemp -d)
-          git -C ../.. archive HEAD^1:automation/coffee-bean | tar -x -C "$base"
+          git -C ../.. archive HEAD^1:automation/caffeine | tar -x -C "$base"
           (cd "$base" && bun install --frozen-lockfile --ignore-scripts && bun scripts/build.ts)
           node scripts/bundle-report.mjs "$base" >> "$GITHUB_STEP_SUMMARY"
       - if: matrix.shard
@@ -104,10 +104,10 @@ jobs:
         if: matrix.suite == 'parity'
         working-directory: .
         run: |
-          sh automation/coffee-bean/scripts/package-runtime.sh "$RUNNER_TEMP/coffee-bean-node.tar.gz"
-          sh scripts/release/smoke.sh "$RUNNER_TEMP/coffee-bean-node.tar.gz"
-          sh automation/coffee-bean/scripts/package-runtime.sh --minimal "$RUNNER_TEMP/coffee-bean-node-minimal.tar.gz"
-          sh scripts/release/smoke.sh --minimal "$RUNNER_TEMP/coffee-bean-node-minimal.tar.gz"
+          sh automation/caffeine/scripts/package-runtime.sh "$RUNNER_TEMP/caffeine-node.tar.gz"
+          sh scripts/release/smoke.sh "$RUNNER_TEMP/caffeine-node.tar.gz"
+          sh automation/caffeine/scripts/package-runtime.sh --minimal "$RUNNER_TEMP/caffeine-node-minimal.tar.gz"
+          sh scripts/release/smoke.sh --minimal "$RUNNER_TEMP/caffeine-node-minimal.tar.gz"
 
   required:
     needs: [changes, test, core-isolation]

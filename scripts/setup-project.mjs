@@ -17,7 +17,7 @@ function run(command, args, cwd, capture = false) {
 }
 
 function updateMap(project) {
-  const scratch = mkdtempSync(join(tmpdir(), 'coffee-bean-map-'));
+  const scratch = mkdtempSync(join(tmpdir(), 'caffeine-map-'));
   try {
     const schema = join(scratch, 'schema.json');
     const receipt = join(scratch, 'receipt.json');

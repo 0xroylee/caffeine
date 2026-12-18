@@ -9,7 +9,7 @@ import time
 
 
 HERE = Path(__file__).resolve().parent
-SKILL = Path("automation/coffee-bean/skills/deliver-task")
+SKILL = Path("automation/caffeine/skills/deliver-task")
 LEGACY_SKILL = Path("skills/run-paseo-workflow")
 MODEL = "claude-opus-5-5"
 INSTRUCTION = (
@@ -26,8 +26,9 @@ def git(*args):
 
 def skill_at(ref):
     # Git reads historical blobs without following the installed skill links.
-    if ref == "WORKTREE" or git("ls-tree", "--full-tree", ref, "--", str(SKILL / "SKILL.md")):
-        return SKILL
+    for directory in (SKILL, Path("automation/coffee-bean/skills/deliver-task")):
+        if ref == "WORKTREE" or git("ls-tree", "--full-tree", ref, "--", str(directory / "SKILL.md")):
+            return directory
     return LEGACY_SKILL
 
 
