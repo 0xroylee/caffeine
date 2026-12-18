@@ -7,8 +7,12 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const apps = new Set(["lark", "slack", "cli"]);
-const workspace = (name: string) => (apps.has(name) ? "apps/" : "packages/") + name;
+const roots = new Set(["apps", "packages", "plugins"]);
+const transports = new Set(["lark", "slack"]);
+function workspace(name: string) {
+  if (name === "cli") return "apps/cli";
+  return (transports.has(name) ? "plugins/" : "packages/") + name;
+}
 const graph: Record<string, string[]> = {
   core: [],
   "plugin-contract": ["core"],
@@ -51,10 +55,10 @@ const messagingPackages = new Set([
 ]);
 const bindingFiles = [
   "packages/publication/src/open-reviewed-pr.ts",
-  "apps/lark/src/bridge.ts",
+  "plugins/lark/src/bridge.ts",
   "packages/messaging/src/github.ts",
   "packages/messaging/src/linear.ts",
-  "apps/slack/src/slack.ts",
+  "plugins/slack/src/slack.ts",
   "packages/reporting/src/plugin.ts",
   "packages/runtimes/src/herdr-runtime.ts",
   "packages/runtimes/src/orca-runtime.ts",
@@ -63,8 +67,8 @@ const bindingFiles = [
 
 function inspect(file: string, source: string, packageDir = root) {
   const syntax = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const [folder, sourceArea] = file.split("/");
-  const area = folder === "apps" || folder === "packages" ? sourceArea : undefined;
+  const [folder = "", sourceArea] = file.split("/");
+  const area = roots.has(folder) ? sourceArea : undefined;
   const errors: string[] = [];
   const manifestTypes = new Set<string>();
   const contractNamespaces = new Set<string>();
@@ -93,7 +97,7 @@ function inspect(file: string, source: string, packageDir = root) {
       const owner = workspaceManifests.get(area ?? "");
       if (
         (area !== "reporting" && reportingPackages.has(pkg)) ||
-        (area !== "lark" && area !== "slack" && messagingPackages.has(pkg)) ||
+        (!transports.has(area ?? "") && messagingPackages.has(pkg)) ||
         (owner &&
           !isBuiltin(specifier) &&
           !owner.dependencies?.[pkg] &&
@@ -110,9 +114,9 @@ function inspect(file: string, source: string, packageDir = root) {
           .join("/")
           .replace(/\.[cm]?[jt]sx?$/, "")
       : workspace(name!) + "/src/" + (path.join("/") || "index");
-    const [dir, targetArea] = target.split("/");
+    const [dir = "", targetArea] = target.split("/");
     if (
-      (dir === "apps" || dir === "packages") &&
+      roots.has(dir) &&
       targetArea &&
       targetArea !== area &&
       (local ||
@@ -122,7 +126,8 @@ function inspect(file: string, source: string, packageDir = root) {
           ["messaging", "reporting"].includes(targetArea) &&
           !larkImports.has(target) &&
           !(
-            file === "apps/lark/src/board-main.ts" && target === "packages/reporting/src/board-main"
+            file === "plugins/lark/src/board-main.ts" &&
+            target === "packages/reporting/src/board-main"
           )))
     )
       errors.push(node.text);
@@ -221,7 +226,7 @@ function inspect(file: string, source: string, packageDir = root) {
 
 function inspectPackage(packageDir: string) {
   const files = [
-    "{apps,packages}/*/src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+    "{apps,packages,plugins}/*/src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
     "runtime/workers/*.ts",
   ].flatMap((pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: packageDir })]);
   const violations: string[] = [];
@@ -301,9 +306,9 @@ test("checks Node createRequire calls and permits SQLite loads", () => {
     expect(
       inspect(
         "runtime/workers/herdr-submit.ts",
-        `${setup} ${loader}("../../apps/lark/src/views.ts");`,
+        `${setup} ${loader}("../../plugins/lark/src/views.ts");`,
       ).errors,
-    ).toEqual(["../../apps/lark/src/views.ts"]);
+    ).toEqual(["../../plugins/lark/src/views.ts"]);
     expect(
       inspect("packages/reporting/src/board-main.ts", `${setup} ${loader}("chalk");`).errors,
     ).toEqual([]);
@@ -313,6 +318,8 @@ test("checks Node createRequire calls and permits SQLite loads", () => {
 test("rejects value and type edges into optional sources in each forbidden direction", () => {
   for (const [area, targets] of [
     ["cli", ["lark", "slack", "messaging", "reporting"]],
+    ["lark", ["slack", "cli"]],
+    ["slack", ["lark", "cli", "reporting"]],
     ["messaging", ["lark", "slack", "reporting"]],
     ["reporting", ["lark", "slack", "messaging"]],
   ] as const) {
@@ -340,7 +347,7 @@ test("rejects value and type edges into optional sources in each forbidden direc
 test("allows shared contracts and narrow readers, and rejects other optional loading", () => {
   expect(
     inspect(
-      "apps/lark/src/fixture.ts",
+      "plugins/lark/src/fixture.ts",
       `
     import type { TicketTracker } from "@caffeine/plugin-contract/integration-types";
     import { createGithubPlugin } from "@caffeine/messaging/github";
@@ -350,7 +357,7 @@ test("allows shared contracts and narrow readers, and rejects other optional loa
     ).errors,
   ).toEqual([]);
   expect(
-    inspect("apps/lark/src/fixture.ts", 'import "@caffeine/reporting/plugin";').errors,
+    inspect("plugins/lark/src/fixture.ts", 'import "@caffeine/reporting/plugin";').errors,
   ).toEqual(["@caffeine/reporting/plugin"]);
   expect(inspect("packages/core/src/shared/lark-views.ts", "import(entry.href);").errors).toEqual(
     [],
@@ -384,7 +391,7 @@ test("keeps optional dependencies and listener implementations inside their area
   }
   for (const file of ["slack", "slack-main", "delivery-worker-main"]) {
     const path = `@caffeine/messaging/${file}`;
-    expect(inspect("apps/lark/src/fixture.ts", `import "${path}";`).errors).toEqual([path]);
+    expect(inspect("plugins/lark/src/fixture.ts", `import "${path}";`).errors).toEqual([path]);
   }
 });
 

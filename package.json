@@ -18,7 +18,7 @@
     "test:recovery": "bun test ./tests/runtime/workflow/paseo.test.ts ./tests/runtime/workers/delivery.test.ts -t 'recovery case'",
     "bench": "bun packages/core/src/bench/initial-delivery.ts",
     "parity": "node tests/runtime/parity/check.ts",
-    "start": "bun apps/lark/src/cli-main.ts listen",
+    "start": "bun plugins/lark/src/cli-main.ts listen",
     "board": "bun packages/reporting/src/board-main.ts",
     "test:runtime": "bun test ./tests/runtime",
     "build:minimal": "bun run build --minimal",
@@ -39,6 +39,7 @@
   },
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "plugins/*"
   ]
 }

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync, mkdirSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createAttachments } from "../../../apps/lark/src/attachments.ts";
+import { createAttachments } from "../../../plugins/lark/src/attachments.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "caffeine-attachments-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

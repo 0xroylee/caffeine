@@ -18,8 +18,8 @@ mock.module("node:fs/promises", () => ({ ...fs, rename: async (from: string, to:
   return originalRename(from, to);
 } }));
 const { LarkChannel } = await import("@larksuite/channel");
-const { openBridge } = await import("../../../../apps/lark/src/bridge.ts");
-const { createSpoolChannelFactory } = await import("../../../../apps/lark/src/spool-channel.ts");
+const { openBridge } = await import("../../../../plugins/lark/src/bridge.ts");
+const { createSpoolChannelFactory } = await import("../../../../plugins/lark/src/spool-channel.ts");
 LarkChannel.prototype.connect = async function () {
   const channel = this as any;
   channel.botIdentity = { openId: "ou_fixture_bot" };

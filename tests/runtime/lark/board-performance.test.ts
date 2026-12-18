@@ -75,7 +75,7 @@ test("performance snapshot filters records and reports empty results", () => {
       spawnSync(
         process.execPath,
         [
-          join(import.meta.dirname, "../../../apps/lark/src/board-main.ts"),
+          join(import.meta.dirname, "../../../plugins/lark/src/board-main.ts"),
           "--snapshot",
           "--view",
           "performance",
@@ -165,7 +165,7 @@ test("status and date filters do not hide failed trial runs from recommendations
       spawnSync(
         process.execPath,
         [
-          join(import.meta.dirname, "../../../apps/lark/src/board-main.ts"),
+          join(import.meta.dirname, "../../../plugins/lark/src/board-main.ts"),
           "--snapshot",
           "--view",
           "performance",

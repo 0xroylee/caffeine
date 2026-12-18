@@ -16,7 +16,7 @@ function snapshot(root) {
   }
   bytes.set("Total", total);
   const dependencies = new Map();
-  for (const file of globSync(["package.json", "apps/*/package.json", "packages/*/package.json"], { cwd: root })) {
+  for (const file of globSync(["package.json", "{apps,packages,plugins}/*/package.json"], { cwd: root })) {
     const pkg = JSON.parse(readFileSync(join(root, file), "utf8"));
     for (const group of ["dependencies", "optionalDependencies", "devDependencies"]) {
       for (const [name, version] of Object.entries(pkg[group] ?? {})) {

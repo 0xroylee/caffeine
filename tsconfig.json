@@ -21,6 +21,7 @@
   "include": [
     "apps",
     "packages",
+    "plugins",
     "scripts",
     "tests/runtime",
     "runtime/workers"

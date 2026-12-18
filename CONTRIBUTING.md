@@ -4,9 +4,9 @@ Agents working in this repo should start from [AGENTS.md](AGENTS.md). This page 
 
 ## Build from source
 
-Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. For changes to apps, packages or the runtime, follow the [development guide](apps/cli/AGENTS.md).
+Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. For changes to apps, packages, plugins or the runtime, follow the [development guide](apps/cli/AGENTS.md).
 
-The repository root owns the Bun workspace, lockfile, TypeScript, Oxlint and Biome. Apps and packages declare their own runtime dependencies. The optional listener has its own npm lockfile for prebuilt installations. The [benchmark runner example](examples/benchmarks/build-runner/README.md) can be copied separately. For a fresh development checkout, use Bun 1.4.4 and Node.js 24 or later. Run these commands from the repository root.
+The repository root owns the Bun workspace, lockfile, TypeScript, Oxlint and Biome. Each app, package and plugin declares its own dependencies. The optional listener has its own npm lockfile for prebuilt installations. The [benchmark runner example](examples/benchmarks/build-runner/README.md) can be copied separately. For a fresh development checkout, use Bun 1.4.4 and Node.js 24 or later. Run these commands from the repository root.
 
 ```sh
 bun install --frozen-lockfile

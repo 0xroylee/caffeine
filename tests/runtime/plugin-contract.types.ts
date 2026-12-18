@@ -1,5 +1,5 @@
 // Compile-only checks using the actual GitHub and reporting declarations.
-import type * as larkViews from "../../apps/lark/src/views.ts";
+import type * as larkViews from "../../plugins/lark/src/views.ts";
 import type { githubPublicationManifest } from "../../packages/publication/src/open-reviewed-pr.ts";
 import { githubManifest, type createGithubPlugin } from "../../packages/messaging/src/github.ts";
 import type { ScopedBoardViews } from "../../packages/reporting/src/board-view.ts";

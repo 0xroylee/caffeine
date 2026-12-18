@@ -4,6 +4,7 @@
     "includes": [
       "apps/**/*.{ts,mjs}",
       "packages/**/*.{ts,mjs}",
+      "plugins/**/*.{ts,mjs}",
       "scripts/**/*.{ts,mjs}",
       "tests/**/*.{ts,mjs}",
       "runtime/workers/**/*.{ts,mjs}"

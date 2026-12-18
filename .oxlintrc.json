@@ -11,6 +11,7 @@
     "!**/",
     "!apps/**/*.ts",
     "!packages/**/*.ts",
+    "!plugins/**/*.ts",
     "!scripts/**/*.ts",
     "!scripts/**/*.mjs",
     "!tests/**/*.ts",

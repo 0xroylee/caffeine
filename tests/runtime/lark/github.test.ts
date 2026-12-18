@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { githubTracker } from "../../../packages/messaging/src/github.ts";
-import { createIssueFlow } from "../../../apps/lark/src/github.ts";
+import { createIssueFlow } from "../../../plugins/lark/src/github.ts";
 
 test("GitHub tracker uses a private temporary body and cleans it up", async () => {
   const dir = mkdtempSync(join(tmpdir(), "caffeine-github-"));

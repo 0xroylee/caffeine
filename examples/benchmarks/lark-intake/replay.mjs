@@ -4,8 +4,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createGrill } from "../../../apps/lark/src/grill-model.ts";
-import { createGrillFlow } from "../../../apps/lark/src/grill-flow.ts";
+import { createGrill } from "../../../plugins/lark/src/grill-model.ts";
+import { createGrillFlow } from "../../../plugins/lark/src/grill-flow.ts";
 import { gradeBudgetAmount } from "./budget-amount.mjs";
 
 const fixture = JSON.parse(readFileSync(new URL("./cases.json", import.meta.url), "utf8"));

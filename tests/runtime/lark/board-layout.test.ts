@@ -56,7 +56,7 @@ stages:
 `;
   try {
     const targets = [
-      [process.execPath, "../../../apps/lark/src/board-main.ts"],
+      [process.execPath, "../../../plugins/lark/src/board-main.ts"],
       ["node", "../../../runtime/lark/board.mjs"],
     ] as const;
     for (const [runtime, entry] of targets) {

@@ -115,7 +115,7 @@ The activity view reads the local message projection shipped with the pinned `@v
 3. Start the listener and leave this terminal open. Wait for `Listening for mentions in the configured Lark group.`
 
    ```sh
-   bun --env-file="$HOME/.config/caffeine/lark.env" apps/lark/src/cli-main.ts listen
+   bun --env-file="$HOME/.config/caffeine/lark.env" plugins/lark/src/cli-main.ts listen
    ```
 
    You can also run `bun --env-file="$HOME/.config/caffeine/lark.env" run start`. With the Node-only installation, run `node --env-file="$HOME/.config/caffeine/lark.env" cli.mjs listen` from `runtime/lark/`.
@@ -199,8 +199,8 @@ The model extracts facts only. OSU validates the draft and resolves the collecti
 Set `CAFFEINE_LARK_INTAKE_PILOT=1` in the listener environment before starting it. Once the listener is connected, start the cohort from the Caffeine package directory. Use the same group settings as the listener.
 
 ```sh
-bun --env-file="$HOME/.config/caffeine/lark.env" apps/lark/src/intake-pilot-main.ts activate
-bun --env-file="$HOME/.config/caffeine/lark.env" apps/lark/src/intake-pilot-main.ts status
+bun --env-file="$HOME/.config/caffeine/lark.env" plugins/lark/src/intake-pilot-main.ts activate
+bun --env-file="$HOME/.config/caffeine/lark.env" plugins/lark/src/intake-pilot-main.ts status
 ```
 
 The pilot enrolls up to 20 new intake threads and counts Pi calls through the first brief confirmation. Format repairs have separate receipts. An interrupted call or unavailable usage leaves an unknown value. Status reports fresh input, output and cache reads for each slot, plus the median fresh input and output combined across confirmed briefs with complete usage. Repeating activation retains the original cutoff.
@@ -241,7 +241,7 @@ Install Poppler for PDF text extraction, for example with `brew install poppler`
 2. In a second terminal at the repository root, run the command below. Find the demo thread's `requester` value. In the settings file, set `CAFFEINE_GITHUB_REQUESTER` to that value and `CAFFEINE_GITHUB_REPO` to `owner/repo`.
 
    ```sh
-   bun --env-file="$HOME/.config/caffeine/lark.env" apps/lark/src/cli-main.ts list
+   bun --env-file="$HOME/.config/caffeine/lark.env" plugins/lark/src/cli-main.ts list
    ```
 
 3. Restart the listener to load the settings. For a foreground listener, press Ctrl+C and rerun the `listen` command. For a macOS service, use the restart command below.
@@ -277,14 +277,14 @@ If the log says `Lark report delivery needs reconciliation`, use the cadence, pe
 To check progress from the host, use `list` to find the original message's `root` value. Replace `ROOT_MESSAGE_ID` below with that value.
 
 ```sh
-bun --env-file="$HOME/.config/caffeine/lark.env" apps/lark/src/cli-main.ts status ROOT_MESSAGE_ID
+bun --env-file="$HOME/.config/caffeine/lark.env" plugins/lark/src/cli-main.ts status ROOT_MESSAGE_ID
 ```
 
 For explicit reviewer preferences the intake interview includes a single `Review scopes: [...]` line in the confirmed brief using the [task scope format](../../skills/intake-task/references/repo-config.md#review-scopes). Delivery pins the result at kickoff. The listener verifies every required review against the final candidate and Paseo activity. Advisory assignments appear on the board as recorded in local reports.
 
 If the listener cannot verify the independent report or a worker’s identity, workspace or role, it rechecks the same run with increasing delays, including after a restart. Leave the original request in place. The listener keeps the job blocked until it verifies the workers, required reviews, checks and published PR. It then updates the progress reply with the PR link. It never starts another coordinator to repeat this check.
 
-A completed job shows `review-ready` and its PR URL. If a reply is missing, check the original thread and the saved status. The listener checks outstanding jobs on restart. To check due jobs, run `bun --env-file="$HOME/.config/caffeine/lark.env" apps/lark/src/cli-main.ts reconcile`. With the Node-only installation, run the same commands from `runtime/lark/` using `node --env-file="$HOME/.config/caffeine/lark.env" cli.mjs` in place of the Bun entry.
+A completed job shows `review-ready` and its PR URL. If a reply is missing, check the original thread and the saved status. The listener checks outstanding jobs on restart. To check due jobs, run `bun --env-file="$HOME/.config/caffeine/lark.env" plugins/lark/src/cli-main.ts reconcile`. With the Node-only installation, run the same commands from `runtime/lark/` using `node --env-file="$HOME/.config/caffeine/lark.env" cli.mjs` in place of the Bun entry.
 
 ## Run at login on macOS
 
@@ -333,10 +333,10 @@ with agent.open("xb") as f:
 PY
 ```
 
-For a Bun-installed checkout, the optional Bun variant uses the repository root as `WorkingDirectory` and these `ProgramArguments` in place of the Node arguments:
+For a Bun checkout, set `WorkingDirectory` to the repository root. If an existing service points directly to the old TypeScript entry point, update it to use the root start script and reload the service.
 
 ```python
-ProgramArguments=[shutil.which("bun"), f"--env-file={settings}", str(package.parents[1] / "apps/lark/src/cli-main.ts"), "listen"]
+ProgramArguments=[shutil.which("bun"), f"--env-file={settings}", "run", "start"]
 ```
 
 Here `package` is the `runtime/lark` directory used in the script above; set `WorkingDirectory` to `str(package.parents[1])` and verify `shutil.which("bun")` is not `None`.

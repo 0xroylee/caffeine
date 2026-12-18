@@ -39,10 +39,10 @@ const reporting = [
   ["packages/reporting/src/performance-main.ts", "runtime/performance/cli.mjs"],
 ] as const;
 const messaging = [
-  ["apps/lark/src/views.ts", "runtime/lark/views.mjs"],
-  ["apps/lark/src/cli-main.ts", "runtime/lark/cli.mjs"],
-  ["apps/slack/src/slack-main.ts", "runtime/lark/slack.mjs"],
-  ["apps/lark/src/board-main.ts", "runtime/lark/board.mjs"],
+  ["plugins/lark/src/views.ts", "runtime/lark/views.mjs"],
+  ["plugins/lark/src/cli-main.ts", "runtime/lark/cli.mjs"],
+  ["plugins/slack/src/slack-main.ts", "runtime/lark/slack.mjs"],
+  ["plugins/lark/src/board-main.ts", "runtime/lark/board.mjs"],
   ["apps/cli/src/checkpoint-main.ts", "runtime/lark/checkpoint.mjs"],
   ["packages/messaging/src/delivery-worker-main.ts", "runtime/lark/delivery-worker.mjs"],
 ] as const;

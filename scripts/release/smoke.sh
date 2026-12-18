@@ -33,7 +33,7 @@ tar -xzf "$1" -C "$scratch"
 cd "$scratch/caffeine"
 pkg=runtime
 test "$(sed -n '2p' ".node-runtime")" = "profile=$profile"
-for excluded in packages apps/cli/src scripts/build.ts tests/runtime/lark brand/png brand/sources; do
+for excluded in packages plugins apps/cli/src scripts/build.ts tests/runtime/lark brand/png brand/sources; do
     if [ -e "$excluded" ]; then
         echo "Unexpected development files in release archive at $excluded" >&2
         exit 1
