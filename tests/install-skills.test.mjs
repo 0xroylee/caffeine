@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -132,16 +133,24 @@ test('installer explains PATH setup and preserves a foreign command', t => {
   assert.equal(readFileSync(command, 'utf8'), 'my command');
 });
 
-test('installed board uses the caller directory for relative paths', t => {
+test('installed CLI uses the caller directory for board paths or offers checkpoints on minimal builds', t => {
   const f = fixture(t);
   const pkg = join(f.clone, 'automation/coffee-bean');
   mkdirSync(join(pkg, 'workflow'), { recursive: true });
   mkdirSync(join(pkg, 'workers'), { recursive: true });
-  const bundles = ['workflow/board.mjs', 'workflow/checkpoint.mjs', 'workers/job.mjs'];
+  const manifest = readFileSync(join(project, 'automation/coffee-bean/.node-runtime'), 'utf8').split('\n');
+  const minimal = manifest[1] === 'profile=minimal';
+  const chunks = manifest.filter(path => path.startsWith('chunks/'));
+  assert.ok(chunks.length);
+  mkdirSync(join(pkg, 'chunks'));
+  const bundles = ['workflow/checkpoint.mjs', 'workers/job.mjs', ...chunks];
+  if (!minimal) bundles.push('workflow/board.mjs');
   for (const bundle of bundles) {
     copyFileSync(join(project, 'automation/coffee-bean', bundle), join(pkg, bundle));
   }
-  writeFileSync(join(pkg, '.node-runtime'), f.git(f.clone, 'rev-parse', 'HEAD').toString() + bundles.join('\n') + '\n');
+  const revision = f.git(f.clone, 'rev-parse', 'HEAD').toString();
+  const profile = minimal ? 'profile=minimal\n' : ''; // Also exercise legacy path-only manifests.
+  writeFileSync(join(pkg, '.node-runtime'), revision + profile + bundles.join('\n') + '\n');
   mkdirSync(join(pkg, 'scripts'));
   writeFileSync(join(pkg, 'scripts/build-runtime.sh'), 'exit 97\n');
   const installed = f.run();
@@ -150,6 +159,16 @@ test('installed board uses the caller directory for relative paths', t => {
   mkdirSync(caller);
   const env = { PATH: f.env.PATH, HOME: f.env.HOME };
   const run = (cmd, args) => spawnSync(cmd, args, { cwd: caller, env, encoding: 'utf8' });
+  const checkpoint = run('bean', ['checkpoint', '--help']);
+  assert.equal(checkpoint.status, 0, checkpoint.stderr);
+  assert.match(checkpoint.stdout, /bean checkpoint save/);
+  if (minimal) {
+    const board = run('bean', ['board', '--run', 'missing run']);
+    assert.notEqual(board.status, 0);
+    assert.match(board.stderr, /bean checkpoint show --run DIR/);
+    assert.equal(existsSync(join(caller, 'missing run')), false);
+    return;
+  }
   writeFileSync(join(caller, 'custom board.yaml'), [
     'schemaVersion: 1', 'roles: {operator: Operator}', 'stages:',
     '  done: {label: Delivered, roles: [operator], summary: Caller blueprint}', ''
@@ -169,9 +188,6 @@ test('installed board uses the caller directory for relative paths', t => {
   assert.equal(preview.status, 0, preview.stderr);
   assert.doesNotMatch(preview.stdout, /Lark|開始實作/);
   assert.match(preview.stdout, /Plan.*Build.*Checks.*Review.*Next checkpoint.*Build/s);
-  const checkpoint = run('bean', ['checkpoint', '--help']);
-  assert.equal(checkpoint.status, 0, checkpoint.stderr);
-  assert.match(checkpoint.stdout, /bean checkpoint save/);
   const list = run('bean', ['job', 'list', '--json']);
   assert.equal(list.status, 0, list.stderr);
   assert.deepEqual(JSON.parse(list.stdout).managed, []);
@@ -212,6 +228,32 @@ test('source installs build bundles before linking and rebuild on update', t => 
   assert.equal(update.status, 0, update.stderr);
   assert.match(update.stdout, /build 2/);
   assert.equal(readFileSync(join(f.clone, 'automation/coffee-bean/workers/job.mjs'), 'utf8'), 'build 2\n');
+});
+
+test('updates reuse the selected build, including after a same-revision switch', t => {
+  const f = fixture(t);
+  const pkg = join(f.clone, 'automation/coffee-bean');
+  f.write('automation/coffee-bean/scripts/build-runtime.sh', [
+    'set -eu',
+    'cd "$(dirname "$0")/.."',
+    'git rev-parse HEAD > .node-runtime',
+    'echo "profile=$1" >> .node-runtime',
+    'echo "built $1"',
+  ].join('\n'));
+  for (const profile of ['full', 'minimal', 'core-only', 'full']) {
+    if (existsSync(pkg)) {
+      const revision = f.git(f.clone, 'rev-parse', 'HEAD').toString();
+      writeFileSync(join(pkg, '.node-runtime'), revision + 'profile=' + profile + '\n');
+      const install = f.run();
+      assert.equal(install.status, 0, install.stderr);
+      assert.doesNotMatch(install.stdout, /built /);
+    }
+    f.write('skills/one/SKILL.md', 'Update ' + profile);
+    f.commit('Update ' + profile);
+    const update = f.run('--update');
+    assert.equal(update.status, 0, update.stderr);
+    assert.match(update.stdout, new RegExp('built ' + profile));
+  }
 });
 
 test('short commands install both hosts and link new entries after a fast-forward', t => {
@@ -290,4 +332,80 @@ test('bean --version follows its own Git checkout or the extracted archive', t =
   writeFileSync(join(f.clone, 'automation/coffee-bean/.node-runtime'), head + '\n');
   writeFileSync(join(f.clone, '.bean-version'), 'v0.1.0\n');
   assert.equal(version(), `Coffee Bean v0.1.0 (${head.slice(0, 7)})`);
+});
+
+test('a prebuilt archive needs its manifest and every listed chunk before linking', t => {
+  const f = fixture(t);
+  const pkg = join(f.clone, 'automation/coffee-bean');
+  rmSync(join(f.clone, '.git'), { recursive: true });
+  mkdirSync(join(pkg, 'chunks'), { recursive: true });
+  writeFileSync(join(pkg, 'package.json'), '{"name":"coffee-bean"}');
+  const incomplete = () => {
+    const result = f.run('all');
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /runtime is incomplete/);
+    assert.equal(existsSync(join(f.bin, 'bean')), false);
+  };
+  incomplete();
+  writeFileSync(join(pkg, '.node-runtime'), 'abc123\nprofile=full\nchunks/bean-abcd1234.mjs\n');
+  incomplete();
+  writeFileSync(join(pkg, 'chunks/bean-abcd1234.mjs'), '');
+  assert.equal(f.run('all').status, 0);
+});
+
+test('minimal bootstrap verifies the selected release before installing without Git, Bun or npm', t => {
+  const f = fixture(t);
+  const tools = join(f.dir, 'tools');
+  const home = join(f.dir, 'custom minimal home');
+  const name = 'coffee-bean-node-minimal.tar.gz';
+  const source = f.clone;
+  // Reuse the fixture checkout as an extracted runtime, with a single test command.
+  rmSync(join(source, '.git'), { recursive: true });
+  const pkg = join(source, 'automation/coffee-bean');
+  mkdirSync(join(pkg, 'workers'), { recursive: true });
+  writeFileSync(join(pkg, 'workers/job.mjs'), 'console.log("minimal jobs")');
+  writeFileSync(join(source, '.bean-version'), 'v1.2.3\n');
+  const checksums = join(f.dir, 'SHA256SUMS');
+  const pack = profile => {
+    writeFileSync(join(pkg, '.node-runtime'), 'abcdef123\nprofile=' + profile + '\nworkers/job.mjs\n');
+    execFileSync('tar', ['-czf', name, 'coffee-bean'], { cwd: f.dir });
+    const sha = createHash('sha256').update(readFileSync(join(f.dir, name))).digest('hex');
+    writeFileSync(checksums, '0'.repeat(64) + '  coffee-bean-node.tar.gz\n' + sha + '  ' + name + '\n');
+  };
+  for (const tool of ['git', 'bun', 'npm']) {
+    writeFileSync(join(tools, tool), '#!/bin/sh\ntouch "$STUB_DIR/unexpected"\nexit 99\n', { mode: 0o755 });
+  }
+  writeFileSync(join(tools, 'curl'), [
+    '#!/bin/sh', 'set -eu',
+    'case "$4" in https://github.com/0xroylee/coffee-bean-factory/releases/latest/download/*) ;; *) exit 22 ;; esac',
+    'cp "$STUB_DIR/${4##*/}" "$6"',
+  ].join('\n'), { mode: 0o755 });
+  const env = { ...f.env, COFFEE_BEAN_HOME: home, STUB_DIR: f.dir };
+  delete env.COFFEE_BEAN_REPO;
+  const install = () => spawnSync('sh', ['-s', '--', '--minimal', 'codex'], {
+    input: readFileSync(join(project, 'install.sh')), cwd: f.dir, env, encoding: 'utf8',
+  });
+  const rejected = reason => {
+    const result = install();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, reason);
+    assert.equal(existsSync(home), false);
+    assert.equal(existsSync(join(f.bin, 'bean')), false);
+  };
+  pack('full');
+  rejected(/Expected a minimal/);
+  pack('minimal');
+  const valid = readFileSync(checksums, 'utf8');
+  writeFileSync(checksums, valid + valid);
+  rejected(/checksum mismatch/);
+  writeFileSync(checksums, valid.replace(/^[0-9a-f]{64}  coffee-bean-node-minimal/m, '0'.repeat(64) + '  coffee-bean-node-minimal'));
+  rejected(/checksum mismatch/);
+  writeFileSync(checksums, valid);
+  const result = install();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(execFileSync('bean', ['job', 'list'], { env, encoding: 'utf8' }).trim(), 'minimal jobs');
+  assert.equal(existsSync(join(env.CODEX_HOME, 'skills/one/SKILL.md')), true);
+  assert.equal(existsSync(env.CLAUDE_CONFIG_DIR), false);
+  assert.match(install().stderr, /already exists/);
+  assert.equal(existsSync(join(f.dir, 'unexpected')), false);
 });

@@ -1,5 +1,23 @@
-import type { DeliveryBackend } from "../lark/delivery-queue.ts";
-import type { Receipt } from "../lark/github.ts";
+export type { ChatTransport, Receipt, Ticket, TicketTracker } from "../shared/integration-types.ts";
+
+export type DeliveryResult = {
+  state: string;
+  runId?: string | null;
+  prUrl?: string | null;
+  reason?: string | null;
+};
+export type DeliveryBackend = {
+  repo: string;
+  advance: (job: {
+    root: string;
+    issueUrl: string;
+    request: string;
+    accepted: string;
+    blueprint: "delivery";
+    expectedRunId?: string;
+    verifyOnly?: true;
+  }) => DeliveryResult | Promise<DeliveryResult>;
+};
 
 export type PluginMessage = {
   id: string;
@@ -10,27 +28,6 @@ export type PluginMessage = {
   parent?: string;
   mention: boolean;
 };
-export type Ticket = {
-  id: string;
-  url: string;
-  title: string;
-  body: string;
-  state: string;
-  stateType?: string;
-  labels: string[];
-};
-export interface TicketTracker {
-  readonly kind: "github" | "linear";
-  readonly project: string;
-  find(marker: string): Promise<Ticket | null>;
-  create(title: string, body: string): Promise<Ticket>;
-  read(id: string): Promise<Ticket>;
-  findGithubLink?(ticket: Ticket, url: string, marker: string): Promise<boolean>;
-  linkGithub?(ticket: Ticket, url: string, marker: string): Promise<void>;
-}
-export interface ChatTransport {
-  send(root: string, event: string, text: string): Promise<Receipt>;
-}
 export type PluginSettings = {
   requester: string;
   namespace: string;

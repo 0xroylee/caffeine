@@ -1,11 +1,5 @@
-import { checkTarget, deliveryRuntime } from "../shared/runtime-selection.ts";
-import {
-  checkpointReview,
-  reportVerdict,
-  type ReviewPlan,
-  type ReviewResult,
-  type ScopeSetting,
-} from "./checkpoint-review.ts";
+import type { AuthorizedPublicationTarget, Plugin, PluginManifest } from "../shared/plugin-contract.ts";
+import { checkAcceptance, isGitOid, type GateInput } from "./checkpoint-review.ts";
 import { exec } from "../shared/process.ts";
 import { Data, Effect } from "effect";
 import { runLegacy } from "./compat.ts";
@@ -15,22 +9,9 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-type GateInput = {
-  tree?: string | undefined;
-  review?: string | undefined;
-  reviewPlan?: ReviewPlan | null | undefined;
-  required?:
-    | { runtime?: string; workflow_policy?: { delivery?: { target?: string } }; baseline_commit?: string; required_checks?: string[]; review_scopes?: ScopeSetting[] }
-    | undefined;
-  receipts?:
-    | Array<{
-        required_check: string;
-        baseline_commit: string;
-        candidate_tree: string;
-        status: string;
-      }>
-    | undefined;
-};
+// Preserve the existing helper API for callers outside the delivery controllers.
+export { checkAcceptance, checkEvidence } from "./checkpoint-review.ts";
+
 type PublicationInput = GateInput & {
   repo: string;
   base: string;
@@ -52,79 +33,6 @@ type Pull = {
   head: { ref: string; sha: string; repo?: { full_name?: string } };
 };
 type Api = (endpoint: string, payload?: Record<string, string | boolean>) => any;
-
-function isOid(value: unknown) {
-  return typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
-}
-
-export function checkAcceptance({
-  tree,
-  review,
-  reviewPlan,
-  required,
-  receipts,
-}: GateInput): ReviewResult {
-  const gap = (reason: string) => ({ verdict: "INSUFFICIENT_EVIDENCE" as const, reason });
-  try {
-    deliveryRuntime(required?.runtime);
-    checkTarget("delivery", required?.workflow_policy?.delivery?.target);
-  } catch (error) {
-    return gap((error as Error).message);
-  }
-  return checkEvidence({ tree, review, reviewPlan, required, receipts });
-}
-
-// The local controller can use the evidence rules without entering publication.
-export function checkEvidence({ tree, review, reviewPlan, required, receipts }: GateInput): ReviewResult {
-  const gap = (reason: string) => ({ verdict: "INSUFFICIENT_EVIDENCE" as const, reason });
-  if (!tree || !isOid(tree)) return gap("The final review must identify the current candidate tree.");
-  let result: ReviewResult;
-  if (reviewPlan !== undefined || required?.review_scopes !== undefined) {
-    if (!reviewPlan) return gap("Missing checkpoint review plan.");
-    result = checkpointReview(
-      reviewPlan,
-      tree,
-      required?.baseline_commit ?? "",
-      required?.review_scopes ?? [],
-      review,
-    );
-  } else {
-    const verdict = reportVerdict(tree, review);
-    if (!verdict) return gap("The final review must identify the current candidate tree.");
-    if (verdict === "NEEDS_CHANGES")
-      return { verdict, reason: "The final review has confirmed blockers." };
-    result =
-      verdict === "PASS" ? { verdict } : gap("The final review must end with VERDICT: PASS.");
-  }
-  if (result.verdict === "NEEDS_CHANGES") return result;
-  const ids = required?.required_checks;
-  if (
-    !isOid(required?.baseline_commit) ||
-    !Array.isArray(ids) ||
-    !ids.every((id) => typeof id === "string" && id.trim() && id === id.trim())
-  ) {
-    return gap("Supply the baseline and required check IDs from the confirmed brief.");
-  }
-  if (!Array.isArray(receipts)) return gap("Supply the project check receipts for the candidate.");
-
-  const failed: string[] = [];
-  const missing: string[] = [];
-  for (const id of new Set(ids)) {
-    const current = receipts.filter(
-      (r) =>
-        r?.required_check === id &&
-        r.baseline_commit === required!.baseline_commit &&
-        r.candidate_tree === tree,
-    );
-    if (current.some((r) => r.status === "FAIL")) failed.push(id);
-    else if (!current.length || !current.every((r) => r.status === "PASS")) missing.push(id);
-  }
-  if (failed.length)
-    return { verdict: "NEEDS_CHANGES", reason: "Required checks failed.", checks: failed };
-  if (missing.length)
-    return { ...gap("Rerun required checks for this candidate."), checks: missing };
-  return result;
-}
 
 export class PublicationError extends Data.TaggedError("PublicationError")<{
   message: string;
@@ -179,37 +87,33 @@ function hasHowToTest(body: string | null): boolean {
   return false;
 }
 
-export function openReviewedPrEffect(
-  {
-    repo,
-    base,
-    headRepo = repo,
-    head,
-    sha,
-    tree,
-    review,
-    reviewBytes,
-    reviewPlan,
-    required,
-    receipts,
-    title,
-    body,
-    draft,
-    validateEvidence,
-  }: PublicationInput,
-  api?: Api,
+type PublicationState = { stateDir?: string; reviewStateDir?: string };
+
+export const githubPublicationManifest = {
+  id: "github-publication",
+  version: "1.0.0",
+  apiVersion: 1,
+  capabilities: ["publication"],
+} as const satisfies PluginManifest;
+
+function prepareReviewedPublication(
+  input: PublicationInput,
   {
     stateDir = join(homedir(), ".local", "state", "coffee-bean", "pr-publication"),
     reviewStateDir = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "coffee-bean", "reviews"),
-  }: { stateDir?: string; reviewStateDir?: string } = {},
+  }: PublicationState,
 ) {
+  const {
+    repo, base, headRepo = repo, head, sha, tree,
+    review, reviewBytes, reviewPlan, required, receipts, title, body, draft, validateEvidence,
+  } = input;
   return Effect.gen(function* () {
     const repoName = /^[\w.-]+\/[\w.-]+$/;
     if (
       ![repo, headRepo].every((name) => typeof name === "string" && repoName.test(name)) ||
       !base ||
       !head ||
-      !isOid(sha) ||
+      !isGitOid(sha) ||
       !title ||
       !body
     ) {
@@ -242,10 +146,27 @@ export function openReviewedPrEffect(
     if (validateEvidence) {
       yield* Effect.try({ try: validateEvidence, catch: failure });
     }
-    const key = (name: string | undefined) => name?.toLowerCase();
-    if (key(repo) === key(headRepo) && base === head) {
+    if (repo.toLowerCase() === headRepo.toLowerCase() && base === head) {
       return yield* Effect.fail(failure(new Error("Use the unit’s own head branch.")));
     }
+    // The pin and evidence checks above are the only source of this type.
+    const target = { repo, base, headRepo, head, sha, tree } as AuthorizedPublicationTarget;
+    return {
+      target,
+      content: { review, reviewBytes, title, body, draft },
+      state: { stateDir, reviewStateDir },
+    };
+  });
+}
+
+function publishReviewedTarget(
+  { repo, base, headRepo, head, sha, tree }: AuthorizedPublicationTarget,
+  { review, reviewBytes, title, body, draft }: Pick<PublicationInput, "review" | "reviewBytes" | "title" | "body" | "draft">,
+  api: Api | undefined,
+  { stateDir, reviewStateDir }: Required<PublicationState>,
+) {
+  return Effect.gen(function* () {
+    const key = (name: string | undefined) => name?.toLowerCase();
     const call = (endpoint: string, payload?: Record<string, string | boolean>) => {
       if (api) {
         return Effect.try({
@@ -407,10 +328,37 @@ export function openReviewedPrEffect(
   });
 }
 
-export function openReviewedPr(
-  input: PublicationInput,
-  api?: Api,
-  options?: { stateDir?: string; reviewStateDir?: string },
-) {
-  return runLegacy(openReviewedPrEffect(input, api, options));
+export function openReviewedPrEffect(input: PublicationInput, api?: Api, options: PublicationState = {}) {
+  const prepared = prepareReviewedPublication(input, options);
+  return Effect.gen(function* () {
+    const { target, content, state } = yield* prepared;
+    const plugin = {
+      manifest: githubPublicationManifest,
+      implementations: {
+        publication: {
+          async publish(target) {
+            const prUrl = await Effect.runPromise(publishReviewedTarget(target, content, api, state));
+            return { prUrl };
+          },
+        },
+      },
+    } satisfies Plugin<typeof githubPublicationManifest>;
+    const { prUrl } = yield* Effect.tryPromise({
+      try: () => plugin.implementations.publication.publish(target),
+      catch: (error) => {
+        if (error instanceof PublicationError || error instanceof PublicationPending || error instanceof HeadMismatch)
+          return error;
+        throw error;
+      },
+    });
+    return prUrl;
+  });
+}
+
+export function openReviewedPr(input: PublicationInput, api?: Api, options: PublicationState = {}) {
+  return runLegacy(
+    prepareReviewedPublication(input, options).pipe(
+      Effect.flatMap(({ target, content, state }) => publishReviewedTarget(target, content, api, state)),
+    ),
+  );
 }

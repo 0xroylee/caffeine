@@ -4,6 +4,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const archive = 'coffee-bean-node.tar.gz';
+export const minimalArchive = 'coffee-bean-node-minimal.tar.gz';
+export const checksums = (full, minimal) => full + '  ' + archive + '\n' + minimal + '  ' + minimalArchive + '\n';
 export const manifestFile = 'release-manifest.json';
 export const versionPattern = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 export const shaPattern = /^[a-f0-9]{40}$/;
@@ -98,9 +100,10 @@ export function notes(cwd, previous, sha, migration = '') {
 
 export function savePreview(dir, info, text) {
   const sha256 = digest(readFileSync(join(dir, archive)));
-  const manifest = { ...info, sha256, notesSha256: digest(text) };
+  const minimalSha256 = digest(readFileSync(join(dir, minimalArchive)));
+  const manifest = { ...info, sha256, minimalSha256, notesSha256: digest(text) };
   writeFileSync(join(dir, 'notes.md'), text);
-  writeFileSync(join(dir, 'SHA256SUMS'), sha256 + '  ' + archive + '\n');
+  writeFileSync(join(dir, 'SHA256SUMS'), checksums(sha256, minimalSha256));
   writeFileSync(join(dir, manifestFile), JSON.stringify(manifest, null, 2) + '\n');
   return manifest;
 }

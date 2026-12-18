@@ -1,5 +1,8 @@
-import type { Sample } from "./store.ts";
+import { readSamples, type Sample } from "../performance/store.ts";
+import type { ReportingCapability } from "../shared/plugin-contract.ts";
 import { readManifests, type Manifest } from "./manifest.ts";
+
+export const readReportSamples: ReportingCapability["readSamples"] = readSamples;
 
 type Metric = { mean: number; count: number };
 export type Summary = {

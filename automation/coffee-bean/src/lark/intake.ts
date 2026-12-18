@@ -10,7 +10,7 @@ type QuestionRow = { requester: string; kind: string };
 class IntakeError extends Data.TaggedError("IntakeError")<{ message: string; cause: unknown }> {}
 const failure = (cause: unknown) => new IntakeError({ message: (cause as Error).message, cause });
 import { createGrillFlow } from "./grill-flow.ts";
-import { isCombinedConfirmation, isIssueConfirmation, issueTitle } from "./github.ts";
+import { isCombinedConfirmation, isIssueConfirmation, issueTitle } from "../plugins/github.ts";
 
 const goalQuestion =
   "你希望使用者看到什麼結果，才算這項需求完成？可以選一種方式回答：A.「使用者能完成……」 B.「遇到……時，使用者會看到……」。請在這個討論串 @我，補上具體例子。";

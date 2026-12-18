@@ -20,8 +20,8 @@ async function withWorker(script: string, check: (delivery: any) => Promise<void
     cpSync(join(root, defaults), join(dir, defaults));
     cpSync(join(root, "package.json"), join(dir, "package.json"));
     symlinkSync(join(root, "node_modules"), join(dir, "node_modules"), "dir");
-    writeFileSync(join(dir, "src/lark/delivery-worker-main.ts"), script);
-    const path = pathToFileURL(join(dir, "src/lark/paseo-delivery.ts")).href;
+    writeFileSync(join(dir, "src/plugins/delivery-worker-main.ts"), script);
+    const path = pathToFileURL(join(dir, "src/plugins/paseo-delivery.ts")).href;
     const module = await import(path);
     const delivery = module.createPaseoDelivery({ repo: "owner/repo", stateDir: dir });
     await check(delivery);

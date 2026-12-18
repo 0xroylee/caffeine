@@ -1,7 +1,6 @@
 import { isAbsolute } from "node:path";
-import { githubTicketTracker } from "./github.ts";
-import { linearTracker } from "./linear.ts";
-import type { Tracker } from "../lark/github.ts";
+import { createGithubPlugin, type Tracker } from "./github.ts";
+import { createLinearPlugin } from "./linear.ts";
 import type { PluginSettings, TicketTracker } from "./contracts.ts";
 
 export function selectTicketTracker(
@@ -11,9 +10,10 @@ export function selectTicketTracker(
   key: string | undefined,
   github: Tracker,
 ): TicketTracker {
-  return kind === "linear"
-    ? linearTracker({ teamId: teamId ?? "", apiKey: key ?? "" })
-    : githubTicketTracker(repo, github);
+  const plugin = kind === "linear"
+    ? createLinearPlugin({ teamId: teamId ?? "", apiKey: key ?? "" })
+    : createGithubPlugin(repo, github);
+  return plugin.implementations.tracker;
 }
 
 export type ChatConfig = Omit<PluginSettings, "namespace"> & {

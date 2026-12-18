@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createDeliveryQueue, type DeliveryResult } from "../../src/lark/delivery-queue.ts";
+import type { DeliveryResult } from "../../src/plugins/contracts.ts";
+import { createDeliveryQueue } from "../../src/plugins/delivery-queue.ts";
 
 for (const reason of [
   "Independent reviewer report could not be verified.",

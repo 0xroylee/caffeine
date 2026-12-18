@@ -1,5 +1,7 @@
 # Compare coding models and choose routes
 
+The default and core-only builds include reporting. A [minimal build](../CONTRIBUTING.md#build-from-source) still collects delivery samples. Restore reporting to import trials or read saved results.
+
 Use `bean board --view performance --snapshot` to inspect local results. Press **7** in the terminal board. Filter by `--source delivery|trial`, `--role`, `--category`, `--complexity`, `--status` and `--lookback DAYS`. The JSON report also supports `--suite NAME`.
 
 ```sh

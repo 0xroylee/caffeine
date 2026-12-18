@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { issueReference } from "./github.ts";
+import { issueReference } from "../plugins/github.ts";
 
 export type Cadence = "daily" | "weekly";
 const day = 24 * 60 * 60 * 1000;

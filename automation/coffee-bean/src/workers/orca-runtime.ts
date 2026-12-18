@@ -1,7 +1,8 @@
+import type { Plugin, PluginManifest } from "../shared/plugin-contract.ts";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import * as Schema from "effect/Schema";
-import { command, jobStatePath, json, Refused, workerAssets } from "./runtime.ts";
+import { command, DeferredBeforeDispatch, jobStatePath, json, orcaSlot, Refused, workerAssets } from "./runtime.ts";
 import { piHarness, SocketOffline, type HarnessAdapter } from "./pi-harness.ts";
 import {
   inventoryPanes,
@@ -10,7 +11,7 @@ import {
   type PiIdentity,
 } from "./orca-identity.ts";
 import { openJobs, type SavedJob } from "./store.ts";
-import type { Binding, RuntimeAdapter } from "./runtime.ts";
+import type { Binding, PiRuntimeAdapter } from "./runtime.ts";
 
 const inventorySchema = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -140,7 +141,7 @@ const realIO: OrcaIO = {
 
 // Only raised before create/submit. A terminal without a native identity
 // cannot safely be ignored, classified as advisory, or closed by Bean.
-export class OrcaInventoryBlocked extends Refused {}
+export class OrcaInventoryBlocked extends DeferredBeforeDispatch {}
 function requireKnownTerminals(list: OrcaInventory, rows: Awaited<ReturnType<typeof snapshot>>) {
   const known = new Set(rows.map((r) => r.identity!.pane));
   const extra = list.terminals.map((t) => t.tabId + ":" + t.leafId).filter((id) => !known.has(id));
@@ -204,8 +205,26 @@ async function current(job: SavedJob, io: OrcaIO) {
 }
 
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
-export function createOrcaRuntime(io: OrcaIO = realIO): RuntimeAdapter {
+export function createOrcaRuntime(io: OrcaIO = realIO): PiRuntimeAdapter {
   return {
+    delivery: {
+      title: "Local Orca delivery",
+      panePattern: orcaSlot,
+      fixedTarget: false,
+      observationRefusal: "stop",
+      // Each start inventories the entire checkout. Only one launch may change it at a time.
+      review: {
+        mode: "exclusive",
+        reason: "Orca reserves the dedicated profile for required reviewers.",
+      },
+      defaultPanes: (id) => ({ implementer: "build-" + id, reviewer: "review-" + id }),
+      defaultChecksFile({ orcaChecksFile }) {
+        if (typeof orcaChecksFile !== "string" || !isAbsolute(orcaChecksFile))
+          throw new Refused("Set backends.orca.checksFile to an absolute path in workers.yaml or pass --checks FILE.");
+        return orcaChecksFile;
+      },
+      readReply: piHarness.deliveryReply,
+    },
     async launch(job) {
       const { runtime, socket, session, token } = settings(job);
       piHarness.verifySavedSession(job, session);
@@ -409,3 +428,15 @@ export function createOrcaRuntime(io: OrcaIO = realIO): RuntimeAdapter {
   };
 }
 export const orcaRuntime = createOrcaRuntime();
+
+export const orcaManifest = {
+  id: "orca",
+  version: "1.0.0",
+  apiVersion: 1,
+  capabilities: ["runtime"],
+} as const satisfies PluginManifest;
+
+export const orcaPlugin = {
+  manifest: orcaManifest,
+  implementations: { runtime: orcaRuntime },
+} satisfies Plugin<typeof orcaManifest>;

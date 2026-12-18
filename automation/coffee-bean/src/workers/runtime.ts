@@ -4,7 +4,9 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import * as Schema from "effect/Schema";
 import { parse } from "yaml";
+import { packageRoot } from "../shared/paths.ts";
 import { selectRuntime } from "../shared/runtime-selection.ts";
+import type { HarnessAdapter } from "./pi-harness.ts";
 import type { SavedJob } from "./store.ts";
 
 const Paseo = Schema.Struct({
@@ -15,22 +17,26 @@ const Paseo = Schema.Struct({
   model: Schema.optionalKey(Schema.String),
   thinking: Schema.optionalKey(Schema.String),
 });
-const Herdr = Schema.Struct({
-  backend: Schema.Literal("herdr"),
-  enabled: Schema.Boolean,
-  session: Schema.String,
-  delivery: Schema.optionalKey(
-    Schema.Struct({
-      id: Schema.String,
-      run: Schema.String,
-      role: Schema.Literals(["implementer", "reviewer"]),
-    }),
-  ),
-  configRoot: Schema.String,
+const delivery = Schema.optionalKey(
+  Schema.Struct({
+    id: Schema.String,
+    run: Schema.String,
+    role: Schema.Literals(["implementer", "reviewer"]),
+  }),
+);
+const piFields = {
   provider: Schema.String,
   model: Schema.String,
   tools: Schema.Array(Schema.Literals(["read", "grep", "find", "ls", "bash", "edit", "write"])),
   startTimeoutMs: Schema.Number,
+};
+const Herdr = Schema.Struct({
+  backend: Schema.Literal("herdr"),
+  enabled: Schema.Boolean,
+  session: Schema.String,
+  delivery,
+  configRoot: Schema.String,
+  ...piFields,
 });
 const Orca = Schema.Struct({
   backend: Schema.Literal("orca"),
@@ -39,11 +45,8 @@ const Orca = Schema.Struct({
   userDataPath: Schema.String,
   statusExtension: Schema.String,
   thinking: Schema.optionalKey(Schema.Literals(["off", "minimal", "low", "medium", "high", "xhigh", "max"])),
-  delivery: Schema.optionalKey(Schema.Struct({ id: Schema.String, run: Schema.String, role: Schema.Literals(["implementer", "reviewer"]) })),
-  provider: Schema.String,
-  model: Schema.String,
-  tools: Schema.Array(Schema.Literals(["read", "grep", "find", "ls", "bash", "edit", "write"])),
-  startTimeoutMs: Schema.Number,
+  delivery,
+  ...piFields,
 });
 export const decodeRuntime = Schema.decodeUnknownSync(Schema.Union([Paseo, Herdr, Orca]));
 export type Runtime = ReturnType<typeof decodeRuntime>;
@@ -78,7 +81,43 @@ export type RuntimeAdapter = {
   finishedAfterExit?(job: SavedJob, binding: Binding): Promise<boolean>;
 };
 
+// Local Pi hosts have stronger constraints than the general job interface.
+// Only the resolved assignments and runtime profile belong in saved state.
+export type PiRuntimeAdapter = RuntimeAdapter & {
+  readonly delivery: {
+    title: string;
+    panePattern: RegExp;
+    fixedTarget: boolean;
+    observationRefusal: "record" | "stop";
+    review: { mode: "concurrent" } | { mode: "exclusive"; reason: string };
+    defaultPanes?(id: string): { implementer: string; reviewer: string };
+    defaultChecksFile?(host: ReturnType<typeof workerSettings>): string;
+    readReply: HarnessAdapter["deliveryReply"];
+  };
+};
+
 export class Refused extends Error {}
+// An adapter can release a durable intent only if no external call was made.
+export class DeferredBeforeDispatch extends Refused {}
+
+export const orcaSlot = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
+
+// Keep the persisted pane_key encoding stable. The read-only store must not
+// load live adapters (Orca itself reads the store to verify its inventory).
+export function jobPaneKey(runtime: Runtime, pane: string | undefined) {
+  switch (runtime.backend) {
+    case "paseo":
+      if (pane) throw new Refused("--pane applies to local Pi workers.");
+      return null;
+    case "herdr":
+      if (!pane) throw new Refused("Pass --pane for the configured Herdr session.");
+      return JSON.stringify([runtime.configRoot, runtime.session, pane]);
+    case "orca":
+      if (!pane || !orcaSlot.test(pane))
+        throw new Refused("Pass a valid dedicated Orca worker slot with --pane.");
+      return JSON.stringify(["orca", runtime.userDataPath, pane]);
+  }
+}
 
 export function jobStatePath() {
   const path =
@@ -162,7 +201,7 @@ export function workerSettings() {
 
 export type HerdrProfile = Extract<Runtime, { backend: "herdr" }>;
 export type PiProfile = Extract<Runtime, { backend: "herdr" | "orca" }>;
-export function localProfile(backend: "herdr" | "orca" = "herdr", settings = workerSettings()) {
+export function localProfile(backend: PiProfile["backend"] = "herdr", settings = workerSettings()) {
   const profile = settings[backend];
   if (!profile.enabled) throw new Refused(backend + " is disabled in workers.yaml.");
   if (!profile.tools.includes("read") || !profile.tools.some((t) => t === "edit" || t === "write"))
@@ -185,7 +224,7 @@ export const json = (name: string, args: string[], cwd: string, timeout?: number
   JSON.parse(command(name, args, cwd, timeout));
 
 export function workerAssets() {
-  return resolve(process.env.COFFEE_WORKER_ASSETS ?? import.meta.dirname);
+  return resolve(process.env.COFFEE_WORKER_ASSETS ?? join(packageRoot(import.meta.url), "workers"));
 }
 
 export const maxPromptBytes = 12_000;

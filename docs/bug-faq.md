@@ -1,16 +1,22 @@
 # Bug FAQ
 
+## Why did the performance CLI bundle grow to 197 KB?
+
+After Plugin Contract v1 adoption, `bean performance report` imported the entire reporting plugin. Bun included the checkpoint reader and 49 Effect modules in `performance/cli.mjs` even though the report uses only samples. The [performance command](../automation/coffee-bean/src/reporting/performance-main.ts) now imports the same typed sample reader as the board. The [saved group views](../automation/coffee-bean/src/lark/views.ts) use the progress reader without the sample store.
+
+Before code splitting, the fix reduced the bundle from 197,457 to 16,620 bytes with Bun 1.4.4. The entry file now imports shared chunks. From `automation/coffee-bean`, run `bun run build` and `bun run check:bundles` to check the [24 KiB limit including shared imports](../automation/coffee-bean/scripts/build.ts). Run `bun test test/core-only.test.ts` to [check the build inputs](../automation/coffee-bean/test/core-only.test.ts).
+
 ## Why did a local Orca delivery stay in preflight?
 
 Pi 1.10.0 selected `minimal` when a model could not use `off`. The worker refused the assignment, but discovery retried the refusal as a missing connection. The [adapter](../automation/coffee-bean/src/workers/orca-runtime.ts) now reports the expected and observed levels. Set a [supported thinking level](orca.md#switch-a-local-delivery) in the host profile for a new run. The [worker test](../automation/coffee-bean/test/workers/orca-runtime.test.ts) checks that a mismatch stops submission and a matching level works.
 
 ## Why did the board say Herdr on an Orca run?
 
-The shared progress writer used a fixed Herdr title. Run `bean board --run DIR --snapshot` on an Orca delivery. The [board](../automation/coffee-bean/src/board/board-view.ts) now uses the saved runtime to correct that old default without changing the record. The [snapshot test](../automation/coffee-bean/test/workers/delivery.test.ts) covers new progress, older snapshots, custom titles and Herdr labels.
+The shared progress writer used a fixed Herdr title. Run `bean board --run DIR --snapshot` on an Orca delivery. The [board](../automation/coffee-bean/src/reporting/board-view.ts) now uses the saved runtime to correct that old default without changing the record. The [snapshot test](../automation/coffee-bean/test/workers/delivery.test.ts) covers new progress, older snapshots, custom titles and Herdr labels.
 
 ## Why did Lark block a PR that passed review?
 
-In [issue #156](https://github.com/0xroylee/coffee-bean-factory/issues/156), Pi put matching begin and end markers around its findings. The saved report contained the same findings and review details without the markers. In [issue #161](https://github.com/0xroylee/coffee-bean-factory/issues/161), Pi wrapped the entire report instead. The [worker](../automation/coffee-bean/src/lark/paseo-delivery.ts) accepts one matching pair for the assigned attempt around the findings or the full report. The findings and review details must still match the saved text. The [worker tests](../automation/coffee-bean/test/lark/paseo-delivery.test.ts) change a marker, finding or verdict to check that the PR stays blocked.
+In [issue #156](https://github.com/0xroylee/coffee-bean-factory/issues/156), Pi put matching begin and end markers around its findings. The saved report contained the same findings and review details without the markers. In [issue #161](https://github.com/0xroylee/coffee-bean-factory/issues/161), Pi wrapped the entire report instead. The [worker](../automation/coffee-bean/src/plugins/paseo-delivery.ts) accepts one matching pair for the assigned attempt around the findings or the full report. The findings and review details must still match the saved text. The [worker tests](../automation/coffee-bean/test/lark/paseo-delivery.test.ts) change a marker, finding or verdict to check that the PR stays blocked.
 
 The same pilot used a worker title like `builder: Lark example`. The role check missed the colon after `builder`. This title form now requires a matching verification record for that worker and role. A wrong ID, workspace or route still blocks the link.
 
@@ -22,11 +28,11 @@ In the [handbook pilot](https://github.com/0xroylee/coffee-bean-factory/issues/1
 
 ## Why did Bean cut a GitHub issue title off mid-sentence?
 
-In [issue #148](https://github.com/0xroylee/coffee-bean-factory/issues/148), the old listener copied the first 180 characters of a multi-sentence request. The title ended in “and”. [The shared title helper](../automation/coffee-bean/src/lark/github.ts) now uses the first sentence and shortens long titles at a word or grapheme boundary. [Title tests](../automation/coffee-bean/test/plugins/issue-title.test.ts) replay the handbook request. The Lark and Linear intake tests check that the full request survives in the body.
+In [issue #148](https://github.com/0xroylee/coffee-bean-factory/issues/148), the old listener copied the first 180 characters of a multi-sentence request. The title ended in “and”. [The shared title helper](../automation/coffee-bean/src/plugins/github.ts) now uses the first sentence and shortens long titles at a word or grapheme boundary. [Title tests](../automation/coffee-bean/test/plugins/issue-title.test.ts) replay the handbook request. The Lark and Linear intake tests check that the full request survives in the body.
 
 ## Why did a queued delivery start after the ready label was removed?
 
-In the initial #146 candidate, fail the first backend call before it returns a run ID, remove the ready label and resume. The queue retried without checking the ticket. The [queue](../automation/coffee-bean/src/lark/delivery-queue.ts) now asks the [plugin](../automation/coffee-bean/src/plugins/flow.ts) to recheck approval before launch. The [retry tests](../automation/coffee-bean/test/plugins/flow.test.ts) hold closed, edited and unlabelled tickets and verify that a recorded run can still recover. They also switch Lark to its default listener and revoke readiness between reads. The queue persists the verification requirement, and the final ticket read checks both contents and readiness.
+In the initial #146 candidate, fail the first backend call before it returns a run ID, remove the ready label and resume. The queue retried without checking the ticket. The [queue](../automation/coffee-bean/src/plugins/delivery-queue.ts) now asks the [plugin](../automation/coffee-bean/src/plugins/flow.ts) to recheck approval before launch. The [retry tests](../automation/coffee-bean/test/plugins/flow.test.ts) hold closed, edited and unlabelled tickets and verify that a recorded run can still recover. They also switch Lark to its default listener and revoke readiness between reads. The queue persists the verification requirement, and the final ticket read checks both contents and readiness.
 
 ## Why could a changed Linear ticket get stuck after linking GitHub?
 
@@ -154,13 +160,13 @@ In the initial checkpoint implementation, let reviewer A pass on the project mod
 
 ## Why did an older Lark job demand a missing review plan on resume?
 
-Resume a claimed coordinator without either a route pin or an assignment file. The first checkpoint implementation asked for multiple pinned reviews even though the legacy claim forbids repinning. The [delivery worker](../automation/coffee-bean/src/lark/paseo-delivery.ts) keeps the original single-reviewer packet. The [state comparison](../automation/coffee-bean/test/lark/paseo-state-comparison.ts) verifies delivery without creating a route pin.
+Resume a claimed coordinator without either a route pin or an assignment file. The first checkpoint implementation asked for multiple pinned reviews even though the legacy claim forbids repinning. The [delivery worker](../automation/coffee-bean/src/plugins/paseo-delivery.ts) keeps the original single-reviewer packet. The [state comparison](../automation/coffee-bean/test/lark/paseo-state-comparison.ts) verifies delivery without creating a route pin.
 
 ## Why did Lark reject a reviewed PR when the coordinator wrote the change?
 
 At `6f6d518`, set `implementerRunId` to the recorded coordinator ID in a valid Lark release fixture. With a separate reviewer, a passing report on the exact tree and passing receipts, delivery still returned `blocked`. The verifier rejected the coordinator as a writer before checking the independent review.
 
-The [release verifier](../automation/coffee-bean/src/lark/paseo-delivery.ts) recognizes the claimed coordinator by ID and checks its workspace and pinned build settings. A separate builder still needs the build role. Run `bun test test/lark/paseo-delivery.test.ts` from `automation/coffee-bean`. The [release fixture](../automation/coffee-bean/test/lark/paseo-delivery.test.ts) accepts both writer routes and rejects a writer presented as the independent reviewer.
+The [release verifier](../automation/coffee-bean/src/plugins/paseo-delivery.ts) recognizes the claimed coordinator by ID and checks its workspace and pinned build settings. A separate builder still needs the build role. Run `bun test test/lark/paseo-delivery.test.ts` from `automation/coffee-bean`. The [release fixture](../automation/coffee-bean/test/lark/paseo-delivery.test.ts) accepts both writer routes and rejects a writer presented as the independent reviewer.
 
 ## Why did the coordinator spend the remaining space below a token cap?
 

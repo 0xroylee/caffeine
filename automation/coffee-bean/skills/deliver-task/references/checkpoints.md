@@ -1,13 +1,13 @@
 # Report checkpoint progress
 
-For reviewed implementation work, the coordinator maintains one local view of all units in the existing run directory. Give the requester the `bean board --run "$run"` command with the actual path. A snapshot describes the last recorded state. Only the [review evidence](review.md#assign-checkpoint-reviews) and [acceptance procedure](finish.md#accept-and-publish) determine whether the work can advance.
+For reviewed implementation work, the coordinator maintains one local view of all units in the existing run directory. Give the requester `bean board --run "$run"` with the actual path when reporting is installed. On a minimal build, give them `bean checkpoint show --run "$run"` instead. A snapshot describes the last recorded state. Only the [review evidence](review.md#assign-checkpoint-reviews) and [acceptance procedure](finish.md#accept-and-publish) determine whether the work can advance.
 
 Save the initial plan after acceptance, with each checkpoint pending. Save again when work starts, a review is dispatched or returns, a correction begins, work pauses or resumes, a checkpoint passes or the requester’s next action changes. Save final progress before `run-end.json`. Keep one writer across parallel units. Use short, shareable titles and reasons. Keep private logs and review evidence out of the board.
 
 ```sh
 bean checkpoint save --run "$run" --file "$run/progress-input.json"
 bean checkpoint show --run "$run"
-bean board --run "$run" --snapshot
+bean board --run "$run" --snapshot  # Optional reporting plugin
 ```
 
 Pass a complete JSON object by file or use `--file -` for stdin. This example shows a first snapshot for a run that already reached review.

@@ -1,6 +1,6 @@
 // Read-only entry for scoped CLI views. Never start the listener or connect to Lark.
 import { readBoard } from "./board-view.ts";
-import { parseBlueprint } from "../board/board-blueprint.ts";
+import { parseBlueprint } from "../reporting/board-blueprint.ts";
 import bundled from "../../lark/blueprint.yaml" with { type: "text" };
 export { readBoard, loadProgress } from "./board-view.ts";
 export { groupDirectory } from "./state-paths.ts";

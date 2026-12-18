@@ -27,8 +27,8 @@ import { allowedPath } from "../../workers/herdr-submit.ts";
 import { createWorkflow, step, recovery, saveWorkflow } from "../../src/workflow/engine.ts";
 import { resolveBlueprint } from "../../src/workflow/blueprint.ts";
 import { latestProgress, saveProgress } from "../../src/checkpoints.ts";
-import { emptyBoard, loadLocalProgress } from "../../src/board/board-view.ts";
-import { snapshot } from "../../src/board/board-layout.ts";
+import { emptyBoard, loadLocalProgress } from "../../src/reporting/board-view.ts";
+import { snapshot } from "../../src/reporting/board-layout.ts";
 
 const clean: string[] = [];
 afterEach(() => {
@@ -257,6 +257,19 @@ test("Orca retains both required reviewers while skipping a separate advisory sl
   expect(s.plan!.skipped?.style).toBe(
     "Orca reserves the dedicated profile for required reviewers.",
   );
+  const events: string[] = [];
+  await advance(s, async (plan, role, owner, _key, prompt) => {
+    const slot = plan.panes[role];
+    events.push("start " + slot);
+    await Promise.resolve();
+    events.push("end " + slot);
+    return {
+      actor: owner!,
+      reply: prompt.slice(prompt.indexOf("Review-assignment:")).replace("<decision>", "PASS"),
+    };
+  });
+  expect(events).toEqual(["start required1", "end required1", "start required2", "end required2"]);
+  expect(s.result?.verdict).toBe("PASS");
 });
 
 async function build(s: Delivery) {

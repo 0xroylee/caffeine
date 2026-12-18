@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Data, Effect, Fiber } from "effect";
-import type { Receipt, Send } from "./github.ts";
+import type { DeliveryBackend, Receipt } from "./contracts.ts";
 import { selectDelivery } from "../workflow/presets.ts";
 
 type Job = {
@@ -28,29 +28,11 @@ type Issue = {
   request: string;
   url: string | null;
 };
-export type DeliveryResult = {
-  state: string;
-  runId?: string | null;
-  prUrl?: string | null;
-  reason?: string | null;
-};
-export type DeliveryBackend = {
-  repo: string;
-  advance: (job: {
-    root: string;
-    issueUrl: string;
-    request: string;
-    accepted: string;
-    blueprint: "delivery";
-    expectedRunId?: string;
-    verifyOnly?: true;
-  }) => DeliveryResult | Promise<DeliveryResult>;
-};
 type QueueInput = {
   db: DatabaseSync;
   issues: { row: (root: string) => Issue | undefined; enabledFor: (user: string) => boolean };
   requester?: string | undefined;
-  send: Send;
+  send: (root: string, event: string, text: string) => Receipt | Promise<Receipt>;
   receipt: (root: string, event: string) => string | null;
   stateDir?: string | undefined;
   backend: DeliveryBackend;

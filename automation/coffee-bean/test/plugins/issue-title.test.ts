@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { issueTitle } from "../../src/lark/github.ts";
+import { issueTitle } from "../../src/plugins/github.ts";
 
 test("the live handbook request gets a concise title without losing file extensions or identifiers", () => {
   const subject = "Add a short Lark-to-reviewed-PR example to the delivery handbook";

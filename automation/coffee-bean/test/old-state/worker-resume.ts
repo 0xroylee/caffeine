@@ -7,7 +7,7 @@ import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { openBridge } from "../../src/lark/bridge.ts";
-import { createPaseoDelivery } from "../../src/lark/paseo-delivery.ts";
+import { createPaseoDelivery } from "../../src/plugins/paseo-delivery.ts";
 
 const fixture = fileURLToPath(new URL("./fixture", import.meta.url));
 const appId = "old-state-app", appSecret = "old-state-secret", chatId = "old-state-chat";

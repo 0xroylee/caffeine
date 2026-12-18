@@ -3,10 +3,12 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { Data, Effect } from "effect";
 import { runMain } from "../shared/cli.ts";
-import { checkAcceptance, openReviewedPrEffect } from "./open-reviewed-pr.ts";
+import { checkAcceptance } from "./checkpoint-review.ts";
+import { openReviewedPrEffect } from "./open-reviewed-pr.ts";
 import { validatePaseoPublication } from "../workflow/paseo.ts";
 
-export { checkAcceptance, openReviewedPr } from "./open-reviewed-pr.ts";
+export { checkAcceptance };
+export { openReviewedPr } from "./open-reviewed-pr.ts";
 function readGateFile(file: string | undefined, format?: "json"): any {
   if (!file) return;
   try {

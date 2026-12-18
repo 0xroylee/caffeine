@@ -1,17 +1,18 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { createDeliveryQueue, type DeliveryBackend } from "../lark/delivery-queue.ts";
+import { createDeliveryQueue } from "./delivery-queue.ts";
 import {
   isCombinedConfirmation,
   isIssueConfirmation,
   issueReference,
   issueTitle,
-  type Receipt,
   type Tracker,
-} from "../lark/github.ts";
+} from "./github.ts";
 import { openDeliveryClaims } from "./claims.ts";
 import type {
   ChatTransport,
+  DeliveryBackend,
+  Receipt,
   PluginMessage,
   PluginSettings,
   Ticket,

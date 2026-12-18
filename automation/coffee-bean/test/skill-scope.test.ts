@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  copyFileSync,
+  cpSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -246,10 +246,9 @@ for (const runtime of [process.execPath, "node"]) {
       policy.sources.pstack.revision = git("rev-parse", "HEAD");
       writeFileSync(path, "Unreviewed local edit.");
       mkdirSync(join(root, "references"));
-      mkdirSync(join(root, "scripts"));
+      cpSync(dirname(scope), join(root, "scripts"), { recursive: true });
       writeFileSync(join(root, "references/skill-policy.json"), JSON.stringify(policy));
       const script = join(root, "scripts/skill-scope.mjs");
-      copyFileSync(scope, script);
       const args = [
         script,
         "planner",

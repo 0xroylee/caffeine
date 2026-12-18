@@ -12,6 +12,19 @@ case "${2:-}" in ""|--backup-existing) ;; *) echo "Unknown option: $2" >&2; exit
 backup_existing=${2:-}
 repo=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 pkg=$repo/automation/coffee-bean
+profile=full
+if [ -f "$pkg/.node-runtime" ]; then
+    case $(sed -n '2p' "$pkg/.node-runtime") in
+        profile=minimal) profile=minimal ;;
+        profile=core-only) profile=core-only ;;
+        profile=full) ;;
+        profile=*) echo "Unknown Coffee Bean build profile. Rebuild the runtime." >&2; exit 1 ;;
+        *) # Legacy source builds listed paths only.
+            if grep -qxF workflow/board.mjs "$pkg/.node-runtime" && ! grep -qxF lark/cli.mjs "$pkg/.node-runtime"; then
+                profile=core-only
+            fi ;;
+    esac
+fi
 if [ "$update" = true ]; then
     if [ ! -e "$repo/.git" ] && [ -f "$pkg/.node-runtime" ]; then
         echo "Update this installation by extracting a newer Coffee Bean release package and running ./install there." >&2
@@ -29,12 +42,14 @@ runtime_ready() {
         IFS= read -r built_revision || return 1
         [ "$built_revision" = "$revision" ] || return 1
         while IFS= read -r bundle; do
+            [ "$bundle" != "profile=$profile" ] || continue
             [ -f "$pkg/$bundle" ] || return 1
         done
     } < "$pkg/.node-runtime"
 }
 
-if [ -f "$pkg/scripts/build-runtime.sh" ]; then
+# Prebuilt releases omit the source builder but still need a complete runtime.
+if [ -d "$pkg" ] || [ -f "$repo/.bean-version" ]; then
     if [ -e "$repo/.git" ]; then
         revision=$(git -C "$repo" rev-parse HEAD)
     elif [ -f "$pkg/.node-runtime" ]; then
@@ -43,11 +58,11 @@ if [ -f "$pkg/scripts/build-runtime.sh" ]; then
         revision=unversioned
     fi
     if ! runtime_ready; then
-        if [ ! -e "$repo/.git" ] && [ "$revision" != unversioned ]; then
+        if [ ! -f "$pkg/scripts/build-runtime.sh" ] || { [ ! -e "$repo/.git" ] && [ "$revision" != unversioned ]; }; then
             echo "The Node runtime is incomplete. Extract the full Coffee Bean release package." >&2
             exit 1
         fi
-        sh "$pkg/scripts/build-runtime.sh"
+        sh "$pkg/scripts/build-runtime.sh" "$profile"
     fi
 fi
 conflicts=0

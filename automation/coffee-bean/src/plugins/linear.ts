@@ -1,3 +1,4 @@
+import type { Plugin, PluginManifest } from "../shared/plugin-contract.ts";
 import type { Ticket, TicketTracker } from "./contracts.ts";
 
 type GraphResponse = { data?: Record<string, unknown>; errors?: unknown };
@@ -141,4 +142,18 @@ export function linearTracker(config: {
         throw new Error("Linear link failed.");
     },
   };
+}
+
+export const linearManifest = {
+  id: "linear",
+  version: "1.0.0",
+  apiVersion: 1,
+  capabilities: ["tracker"],
+} as const satisfies PluginManifest;
+
+export function createLinearPlugin(...args: Parameters<typeof linearTracker>) {
+  return {
+    manifest: linearManifest,
+    implementations: { tracker: linearTracker(...args) },
+  } satisfies Plugin<typeof linearManifest>;
 }

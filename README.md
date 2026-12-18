@@ -44,9 +44,9 @@ Each command should print a version. Check that Node reports `v24` or newer.
 
 ### 2. Install and verify Coffee Bean Factory
 
-The installer downloads Coffee Bean Factory to `~/.coffee-bean`. Keep this folder in place because both assistants link to its skills and worker profiles. The installer adds `bean` to `~/.local/bin`. If Bun is missing, npm downloads a temporary copy to build the commands.
+The default installer downloads Coffee Bean Factory to `~/.coffee-bean`. Keep this folder in place because both assistants link to its skills and worker profiles. The installer adds `bean` to `~/.local/bin`. If Bun is missing, npm downloads a temporary copy to build the commands.
 
-[Other install options](#install-options) include a single assistant, a clone, and a prebuilt release.
+[Other install options](#install-options) include a single assistant, a clone and prebuilt full or minimal releases.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean-factory/main/install.sh | sh
@@ -152,7 +152,7 @@ To start in a conversation, connect [Slack or Lark](docs/plugins.md) and choose 
 | **Models** | Models reason about the task. Claude runs through Claude Code, GPT through Codex or Pi, and DeepSeek or GLM through OpenCode. OpenCode route verification is tested on fixtures only. |
 | **Route** | The harness, model and reasoning effort for a role. A reviewer might use Pi with GPT. A pinned choice stays fixed when a run resumes. |
 | **Board** | With no configuration, `bean board` shows the default workflow. `bean board --run <run-directory>` reads a saved run. Both work without a chat service. |
-| **Plugin** | An optional connection to another service. The [Lark plugin](#optional-lark-plugin) brings requests in and posts progress and results back to the group. |
+| **Plugin** | The default install includes reporting and messaging. The [minimal install](#install-options) omits both. Use `bean checkpoint show --run <run-directory>` for progress on any build. |
 
 </details>
 
@@ -296,7 +296,20 @@ Run these commands from the project you want to change. Replace paths in angle b
 - **One assistant.** Append `-s -- codex` or `-s -- claude` after `sh` in the install command. Use the same name for updates, such as `bean update codex`.
 - **Custom location.** Replace the final `sh` with `COFFEE_BEAN_HOME=/path/to/folder sh`.
 - **From a clone.** Run `git clone https://github.com/0xroylee/coffee-bean-factory.git && cd coffee-bean-factory && ./install`. Keep the checkout in place.
-- **Stable archive.** Download `coffee-bean-node.tar.gz` and `SHA256SUMS` from [Releases](https://github.com/0xroylee/coffee-bean-factory/releases). Verify the archive with `shasum -a 256 -c SHA256SUMS`. Extract it into a permanent folder and run `./install` there with Node.js 24 or later. To upgrade or roll back, move the old installation aside, extract the verified version into the same path and rerun `./install`.
+- **Minimal release.** For a fresh install with Node.js 24+, curl and tar, use the command below once the [latest release](https://github.com/0xroylee/coffee-bean-factory/releases/latest) includes `coffee-bean-node-minimal.tar.gz`. It checks the download against the release checksum before extracting it. No source build is required. Append `codex` or `claude` to select one host. The minimal CLI keeps delivery, all three runtimes, jobs, checkpoints, Blueprint, Benchmark and Upgrade. Use `bean checkpoint show --run DIR` for progress. Choose the full release for the board, performance reports or chat plugins.
+
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean-factory/main/install.sh | sh -s -- --minimal
+  ```
+
+- **Manual archive install.** Download `coffee-bean-node.tar.gz` (full) or `coffee-bean-node-minimal.tar.gz` and the matching `SHA256SUMS` from [Releases](https://github.com/0xroylee/coffee-bean-factory/releases). Verify the selected archive, replacing the filename below for minimal. Extract it into a permanent folder and run `./install` there with Node.js 24 or later. Both archives include skills, worker profiles and guides. Links to omitted files open the matching GitHub revision. Use a clone for development.
+
+  ```sh
+  archive=coffee-bean-node.tar.gz
+  awk -v file="$archive" '$2 == file' SHA256SUMS | shasum -a 256 -c -
+  ```
+
+- **Upgrade or roll back a prebuilt install.** Move the old installation aside, extract the verified version into the same path and rerun `./install`.
 - **Earlier installations.** Run `skill-mono update` once to install `bean`.
 
 Run `bean --version` to see the installed version and short commit. Git installations show `dev` and track their branch through `bean update`. A published archive shows its release version, such as `v0.1.0`, and stays there until you replace it.

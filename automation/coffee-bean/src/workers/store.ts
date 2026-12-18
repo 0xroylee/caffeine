@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import * as Schema from "effect/Schema";
-import { decodeRuntime, Refused } from "./runtime.ts";
+import { decodeRuntime, jobPaneKey, Refused } from "./runtime.ts";
 import type { Binding, JobIdentity, Observation, Receipt, Runtime } from "./runtime.ts";
 
 const jobRow = Schema.decodeUnknownSync(
@@ -297,23 +297,9 @@ export function openJobs(state: string) {
         }
         if (!input.runtime.enabled)
           throw new Refused(input.runtime.backend + " is disabled in workers.yaml.");
-        if (input.runtime.backend === "herdr" && !input.pane)
-          throw new Refused("Pass --pane for the configured Herdr session.");
-        if (input.runtime.backend === "paseo" && input.pane)
-          throw new Refused("--pane applies to local Pi workers.");
+        const paneKey = jobPaneKey(input.runtime, input.pane);
         const id = "j-" + randomUUID().replaceAll("-", "");
-        if (
-          input.runtime.backend === "orca" &&
-          (!input.pane || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(input.pane))
-        )
-          throw new Refused("Pass a valid dedicated Orca worker slot with --pane.");
         const pi = input.runtime.backend !== "paseo";
-        const paneKey =
-          input.runtime.backend === "herdr"
-            ? JSON.stringify([input.runtime.configRoot, input.runtime.session, input.pane])
-            : input.runtime.backend === "orca"
-              ? JSON.stringify(["orca", input.runtime.userDataPath, input.pane])
-              : null;
         if (paneKey && db.prepare("SELECT id FROM jobs WHERE pane_key=?").get(paneKey))
           throw new Refused("Worker pane or slot is reserved by another job.");
         const socket = pi

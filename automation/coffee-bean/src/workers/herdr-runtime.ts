@@ -1,9 +1,10 @@
+import type { Plugin, PluginManifest } from "../shared/plugin-contract.ts";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import * as Schema from "effect/Schema";
 import { command, herdrConfigRoot, json, Refused, workerAssets } from "./runtime.ts";
-import type { Binding, RuntimeAdapter } from "./runtime.ts";
+import type { Binding, PiRuntimeAdapter } from "./runtime.ts";
 import type { Operation, SavedJob } from "./store.ts";
 import { piHarness, SocketOffline } from "./pi-harness.ts";
 
@@ -118,7 +119,15 @@ async function current(job: SavedJob) {
   }
 }
 
-export const herdrRuntime: RuntimeAdapter = {
+export const herdrRuntime: PiRuntimeAdapter = {
+  delivery: {
+    title: "Local Herdr delivery",
+    panePattern: /^w[1-9]\d*:p[1-9]\d*$/,
+    fixedTarget: true,
+    observationRefusal: "record",
+    review: { mode: "concurrent" },
+    readReply: deliveryReply,
+  },
   async launch(job) {
     const { runtime, pane, socket, session, token } = settings(job);
     piHarness.verifySavedSession(job, session);
@@ -224,3 +233,15 @@ export const herdrRuntime: RuntimeAdapter = {
   },
   receipt: piReceipt,
 };
+
+export const herdrManifest = {
+  id: "herdr",
+  version: "1.0.0",
+  apiVersion: 1,
+  capabilities: ["runtime"],
+} as const satisfies PluginManifest;
+
+export const herdrPlugin = {
+  manifest: herdrManifest,
+  implementations: { runtime: herdrRuntime },
+} satisfies Plugin<typeof herdrManifest>;

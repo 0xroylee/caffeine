@@ -43,7 +43,7 @@ jobs:
 
   core-isolation:
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.docs != 'true'
+    if: needs.changes.outputs.docs != 'true'
     uses: ./.github/workflows/core-isolation.yml
 
   test:
@@ -66,6 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: ${{ matrix.suite == 'parity' && 2 || 1 }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -78,7 +79,15 @@ jobs:
         run: |
           bun run lint
           bun run typecheck
+          bun test ./test/import-boundaries.test.ts
       - run: bun run build
+      - name: Compare runtime bundles and dependencies with the PR base
+        if: matrix.suite == 'parity' && github.event_name == 'pull_request'
+        run: |
+          base=$(mktemp -d)
+          git -C ../.. archive HEAD^1:automation/coffee-bean | tar -x -C "$base"
+          (cd "$base" && bun install --frozen-lockfile --ignore-scripts && bun scripts/build.ts)
+          node scripts/bundle-report.mjs "$base" >> "$GITHUB_STEP_SUMMARY"
       - if: matrix.shard
         run: bun test --shard=${{ matrix.shard }} --parallel=2 --timings=../../.github/bun-test-timings.json
       - if: matrix.suite == 'parity'
@@ -91,18 +100,22 @@ jobs:
         if: matrix.suite
         working-directory: .
         run: node --test tests/*.test.mjs
-      - name: Check the main archive
-        if: github.event_name == 'push' && matrix.suite == 'parity'
+      - name: Check release archive size and installation
+        if: matrix.suite == 'parity'
         working-directory: .
         run: |
           sh automation/coffee-bean/scripts/package-runtime.sh "$RUNNER_TEMP/coffee-bean-node.tar.gz"
           sh scripts/release/smoke.sh "$RUNNER_TEMP/coffee-bean-node.tar.gz"
+          sh automation/coffee-bean/scripts/package-runtime.sh --minimal "$RUNNER_TEMP/coffee-bean-node-minimal.tar.gz"
+          sh scripts/release/smoke.sh --minimal "$RUNNER_TEMP/coffee-bean-node-minimal.tar.gz"
 
   required:
-    needs: [changes, test]
+    needs: [changes, test, core-isolation]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - run: |
           test "${{ needs.changes.result }}" = success
-          test "${{ needs.test.result }}" = "${{ needs.changes.outputs.docs == 'true' && 'skipped' || 'success' }}"
+          expected="${{ needs.changes.outputs.docs == 'true' && 'skipped' || 'success' }}"
+          test "${{ needs.test.result }}" = "$expected"
+          test "${{ needs.core-isolation.result }}" = "$expected"

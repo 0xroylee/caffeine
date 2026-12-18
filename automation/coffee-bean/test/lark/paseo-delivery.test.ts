@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveRoutes } from "../../src/routes/resolve.ts";
 import { appendEvents } from "../../src/routes/pick.ts";
-import { createPaseoDelivery, matchesReviewerReport } from "../../src/lark/paseo-delivery.ts";
+import { createPaseoDelivery, matchesReviewerReport } from "../../src/plugins/paseo-delivery.ts";
 import { validatePaseoPublication } from "../../src/workflow/paseo.ts";
 
 test("reviewer report comparison accepts only the exact scoped frame", () => {

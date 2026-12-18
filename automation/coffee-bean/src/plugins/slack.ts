@@ -1,3 +1,4 @@
+import type { Plugin, PluginManifest } from "../shared/plugin-contract.ts";
 import { createHash } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -5,14 +6,12 @@ import { DatabaseSync } from "node:sqlite";
 import { Chat, type Message, type Thread } from "chat";
 import { createMemoryState } from "@chat-adapter/state-memory";
 import { createSlackAdapter, type SlackAdapterConfig } from "@chat-adapter/slack";
-import { githubTracker } from "./github.ts";
+import { githubTracker, type Tracker } from "./github.ts";
 import { createPaseoDelivery } from "./paseo-delivery.ts";
-import { createPluginFlow } from "../plugins/flow.ts";
-import { durableTransport } from "../plugins/outbound.ts";
-import { selectTicketTracker, slackConfig, type SlackConfig } from "../plugins/config.ts";
-import type { TicketTracker } from "../plugins/contracts.ts";
-import type { Tracker } from "./github.ts";
-import type { DeliveryBackend } from "./delivery-queue.ts";
+import { createPluginFlow } from "./flow.ts";
+import { durableTransport } from "./outbound.ts";
+import { selectTicketTracker, slackConfig, type SlackConfig } from "./config.ts";
+import type { DeliveryBackend, TicketTracker } from "./contracts.ts";
 
 export function openSlack(
   input: SlackConfig,
@@ -106,7 +105,7 @@ export function openSlack(
           github,
         ];
         const tracker = dependencies.ticket?.(...ticketArgs) ?? selectTicketTracker(...ticketArgs);
-        const transport = durableTransport(
+        const plugin = createSlackPlugin(
           db,
           dependencies.post ??
             (async (root, text) => {
@@ -137,6 +136,7 @@ export function openSlack(
                   }
                 }),
         );
+        const transport = plugin.implementations.messaging;
         const backend = config.deliveryStateDir
           ? (dependencies.backend?.(channel.githubRepo, config.deliveryStateDir) ??
               createPaseoDelivery({
@@ -249,4 +249,18 @@ export function openSlack(
       }
     },
   };
+}
+
+export const slackManifest = {
+  id: "slack",
+  version: "1.0.0",
+  apiVersion: 1,
+  capabilities: ["messaging"],
+} as const satisfies PluginManifest;
+
+export function createSlackPlugin(...args: Parameters<typeof durableTransport>) {
+  return {
+    manifest: slackManifest,
+    implementations: { messaging: durableTransport(...args) },
+  } satisfies Plugin<typeof slackManifest>;
 }

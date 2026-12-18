@@ -6,7 +6,7 @@ import type { createAttachments } from "./attachments.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { Data, Effect } from "effect";
 import { transaction } from "../shared/sqlite.ts";
-import { isIssueConfirmation } from "./github.ts";
+import { isIssueConfirmation } from "../plugins/github.ts";
 import type { Message, Send, createIssueFlow } from "./github.ts";
 
 const retry = "暫時無法整理需求。你的補充已保留。請在這個討論串 @我 回「重試」，或直接補充細節。";

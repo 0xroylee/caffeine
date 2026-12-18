@@ -3,14 +3,14 @@ import type { Key } from "node:readline";
 import { parseArgs } from "node:util";
 import { status as upgradeStatus } from "../upgrade/state.ts";
 import { resolveBaseline } from "../intake-task/repo-config.ts";
-import { readBlueprint } from "../board/board-blueprint.ts";
-import { readHerdrSessions } from "../board/board-herdr.ts";
-import { emptyBoard, loadLocalProgress } from "../board/board-view.ts";
-import { larkViews } from "./lark.ts";
-import { boardFrame, clean, pages, readBoardPolicy, snapshot } from "../board/board-layout.ts";
+import { readBlueprint } from "./board-blueprint.ts";
+import { readHerdrSessions } from "./board-herdr.ts";
+import { emptyBoard, loadLocalProgress, type ScopedBoardViews } from "./board-view.ts";
+import { larkViews } from "../cli/lark.ts";
+import { boardFrame, clean, pages, readBoardPolicy, snapshot } from "./board-layout.ts";
 import { jobStatePath } from "../workers/runtime.ts";
 import { readJobs } from "../workers/store.ts";
-import { readSamples } from "../performance/store.ts";
+import { reportingPlugin } from "./plugin.ts";
 
 const usage = [
   "Usage: bean board [--blueprint FILE] [--view NAME] [--herdr] [--snapshot]",
@@ -66,7 +66,11 @@ async function run() {
     throw new Error("Lookback must be a positive number of days.");
   const { COFFEE_LARK_STATE: state, LARK_APP_ID: app, COFFEE_LARK_CHAT_ID: chat } = process.env;
   let scope = values.scope;
-  const plugin = !values.run && (scope || (state && app && chat)) ? await larkViews() : undefined;
+  // The fixed Lark module satisfies ScopedBoardViews in the compile-only contract check.
+  const plugin =
+    !values.run && (scope || (state && app && chat))
+      ? (await larkViews()) as ScopedBoardViews
+      : undefined;
   if (!scope && plugin && state && app && chat) scope = plugin.groupDirectory(state, app, chat);
   const { stdin, stdout } = process;
   const printSnapshot = values.snapshot || !stdin.isTTY || !stdout.isTTY;
@@ -97,7 +101,7 @@ async function run() {
       const filters = [values.category && `category ${values.category}`, values.complexity && `complexity ${values.complexity}`, days !== undefined && `last ${days} days`, values.source && `source ${values.source}`, values.role && `role ${values.role}`, values.status && `status ${values.status}`].filter(Boolean).join(" · ") || "all samples";
       try {
         const cutoff = days === undefined ? undefined : Date.now() - days * 86400000;
-        const samples = readSamples().filter(s =>
+        const samples = reportingPlugin.implementations.reporting.readSamples().filter(s =>
           (!values.category || s.category === values.category) &&
           (!values.complexity || s.complexity === values.complexity) &&
           (!values.source || s.source === values.source) &&

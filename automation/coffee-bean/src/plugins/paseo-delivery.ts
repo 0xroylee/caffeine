@@ -1,7 +1,7 @@
 import { planningGuidance } from "../workflow/blueprint.ts";
 import { selectDelivery, ticketTask } from "../workflow/presets.ts";
 import { deliveryRuntime, IncompatibleRuntime } from "../shared/runtime-selection.ts";
-import { readReports, type ReviewPlan } from "../intake-task/checkpoint-review.ts";
+import { checkAcceptance, readReports, type ReviewPlan } from "../intake-task/checkpoint-review.ts";
 import { claudeEvidence } from "../routes/verify/claude.ts";
 import { matchesGitHubRepo } from "../shared/github-repo.ts";
 import { Data, Effect } from "effect";
@@ -24,7 +24,6 @@ import { runsRoot, runDirName } from "./run-paths.ts";
 import { REVIEW_UNVERIFIED, WORKER_UNVERIFIED } from "./delivery-queue.ts";
 export { runDirName } from "./run-paths.ts";
 import { join, resolve } from "node:path";
-import { checkAcceptance } from "../intake-task/open-reviewed-pr.ts";
 import { managedMarker, validatePaseoPublication } from "../workflow/paseo.ts";
 import { assignmentMessage } from "../intake-task/initial-delivery.ts";
 
@@ -1040,7 +1039,7 @@ export function createPaseoDelivery({ repo, stateDir, base }: Config) {
     async advance(job: Job) {
       selectDelivery(job.blueprint ?? "delivery", "ticket.ready");
       const path = process.versions.bun
-        ? resolve(root, "src/lark/delivery-worker-main.ts")
+        ? resolve(root, "src/plugins/delivery-worker-main.ts")
         : resolve(root, "lark/delivery-worker.mjs");
       const worker = runSpawn(process.execPath, [path], {
         env: env(),

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPluginFlow } from "../../src/plugins/flow.ts";
 import type { PluginMessage, Ticket, TicketTracker } from "../../src/plugins/contracts.ts";
-import type { Tracker } from "../../src/lark/github.ts";
+import type { Tracker } from "../../src/plugins/github.ts";
 
 function fixture(ready = false) {
   const stateDir = mkdtempSync(join(tmpdir(), "plugin-claims-"));
@@ -2018,7 +2018,7 @@ for (const mode of ["closed or unlabelled", "revoked on last read", "legacy list
       await flow.reconcile();
       expect(calls).toBe(1);
       if (mode === "legacy listener") {
-        const { createDeliveryQueue } = await import("../../src/lark/delivery-queue.ts");
+        const { createDeliveryQueue } = await import("../../src/plugins/delivery-queue.ts");
         const legacy = createDeliveryQueue({
           db: f.db,
           stateDir: f.stateDir,

@@ -117,6 +117,9 @@ test("Pi receipt and delivery evidence refuse duplicates, interrupted turns and 
       await expect(herdrRuntime.receipt(herdr, binding, "marker\n\ntask")).rejects.toThrow(
         /outside a Herdr pane/,
       );
+      await expect(herdrRuntime.delivery.readReply(herdr, operation)).rejects.toThrow(
+        /outside a Herdr pane/,
+      );
       expect(await piHarness.receipt(herdr, binding, "marker\n\ntask")).toEqual({
         input: "in",
         output: "out",

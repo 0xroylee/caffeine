@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { baseline, nextVersion, notes, readiness } from '../scripts/release/controller.mjs';
 
 test('versions start at 0.1.0, compare numerically and reset smaller components', () => {
@@ -54,4 +55,22 @@ test('readiness requires current main, a green push run and its required job', a
   await assert.rejects(readiness(api, sha), /required/);
   state.workflow_runs[0].conclusion = 'failure';
   await assert.rejects(readiness(api, sha), /CI/);
+});
+
+test('release smoke check limits downloads and expanded tar bytes independently', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bean-archive-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const archive = join(dir, 'coffee-bean-node.tar.gz');
+  for (const [data, reason, ...flags] of [
+    [Buffer.alloc(576 * 1024 + 1), /Compressed release archive .* over 576 KiB/, '--minimal'],
+    [gzipSync(Buffer.alloc(1920 * 1024 + 1)), /Expanded release archive .* over 1920 KiB/, '--minimal'],
+    [Buffer.alloc(768 * 1024 + 1), /Compressed release archive .* over 768 KiB/],
+    [gzipSync(Buffer.alloc(2560 * 1024 + 1)), /Expanded release archive .* over 2560 KiB/],
+  ]) {
+    writeFileSync(archive, data);
+    const result = spawnSync('sh', [join(import.meta.dirname, '../scripts/release/smoke.sh'), ...flags, archive],
+      { encoding: 'utf8', cwd: dir });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, reason);
+  }
 });

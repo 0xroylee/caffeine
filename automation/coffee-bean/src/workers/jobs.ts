@@ -1,23 +1,27 @@
 import { realpathSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
-import { herdrRuntime } from "./herdr-runtime.ts";
-import { paseoRuntime } from "./paseo-runtime.ts";
-import { orcaRuntime, OrcaInventoryBlocked } from "./orca-runtime.ts";
+import { herdrPlugin } from "./herdr-runtime.ts";
+import { paseoPlugin } from "./paseo-runtime.ts";
+import { orcaPlugin } from "./orca-runtime.ts";
 import {
+  DeferredBeforeDispatch,
   jobStatePath,
   maxPromptBytes,
   operationPrompt,
   Refused,
   workerSettings,
 } from "./runtime.ts";
-import type { Backend, Binding, PiProfile, RuntimeAdapter } from "./runtime.ts";
+import type { Backend, Binding, PiProfile, PiRuntimeAdapter, RuntimeAdapter } from "./runtime.ts";
 import { openJobs, readJobs } from "./store.ts";
 import type { Operation, SavedJob, Store } from "./store.ts";
 
+export const piRuntimes = {
+  [herdrPlugin.manifest.id]: herdrPlugin.implementations.runtime,
+  [orcaPlugin.manifest.id]: orcaPlugin.implementations.runtime,
+} satisfies Record<PiProfile["backend"], PiRuntimeAdapter>;
 const adapters: Record<Backend, RuntimeAdapter> = {
-  herdr: herdrRuntime,
-  paseo: paseoRuntime,
-  orca: orcaRuntime,
+  ...piRuntimes,
+  [paseoPlugin.manifest.id]: paseoPlugin.implementations.runtime,
 };
 const adapter = (job: SavedJob) => adapters[job.runtime.backend];
 
@@ -89,7 +93,12 @@ async function refresh(store: Store, job: SavedJob) {
     });
     // A bound worker can reject its pinned profile while READY is in flight.
     // Surface the refusal without losing or resubmitting the pending operation.
-    if (cause instanceof Refused && job.runtime.backend === "orca" && job.runtime.delivery)
+    if (
+      cause instanceof Refused &&
+      job.runtime.backend !== "paseo" &&
+      job.runtime.delivery &&
+      piRuntimes[job.runtime.backend].delivery.observationRefusal === "stop"
+    )
       throw cause;
   }
   if (op && receipt)
@@ -108,7 +117,7 @@ async function submitClaimed(store: Store, job: SavedJob, binding: Binding, op: 
   try {
     await adapter(job).submit(job, binding, prompt(op));
   } catch (cause) {
-    if (cause instanceof OrcaInventoryBlocked) {
+    if (cause instanceof DeferredBeforeDispatch) {
       store.deferBeforeDispatch(job.id, op.seq);
       throw cause;
     }
@@ -153,7 +162,7 @@ export async function startJob(input: {
       try {
         await adapter(job).launch(job);
       } catch (cause) {
-        if (cause instanceof OrcaInventoryBlocked) {
+        if (cause instanceof DeferredBeforeDispatch) {
           store.deferBeforeDispatch(job.id);
           throw cause;
         }
@@ -217,7 +226,7 @@ export async function resumeJob(id: string, owner?: string) {
     const prior = job.binding;
     if (job.runtime.backend === "paseo" || !prior)
       throw new Refused("Resume applies to a previously bound local Pi worker.");
-    const runtime = adapter(job);
+    const runtime = piRuntimes[job.runtime.backend];
     let next = await runtime.find(job);
     if (!next && prior.generation && store.pinResume(id, prior)) {
       try {
@@ -234,7 +243,7 @@ export async function resumeJob(id: string, owner?: string) {
     if (!next) return store.view(id);
     if (
       next.session !== prior.session ||
-      (job.runtime.backend === "herdr" && next.target !== prior.target)
+      (runtime.delivery.fixedTarget && next.target !== prior.target)
     )
       throw new Refused("The recorded Pi session was replaced.");
     if (next.generation !== prior.generation) {

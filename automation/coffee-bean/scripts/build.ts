@@ -1,71 +1,193 @@
 import { execFileSync } from "node:child_process";
 import { builtinModules } from "node:module";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
-const entries = [
-  ["src/cli/board-main.ts", "workflow/board.mjs"],
+const core = [
   ["src/cli/checkpoint-main.ts", "workflow/checkpoint.mjs"],
-  ["src/lark/views.ts", "lark/views.mjs"],
-  ["src/lark/cli-main.ts", "lark/cli.mjs"],
-  ["src/lark/slack-main.ts", "lark/slack.mjs"],
-  ["src/lark/board-main.ts", "lark/board.mjs"],
-  ["src/lark/checkpoint-main.ts", "lark/checkpoint.mjs"],
   ["src/workflow/blueprint-main.ts", "workflow/blueprint.mjs"],
   ["src/workflow/paseo-main.ts", "workflow/paseo.mjs"],
   ["src/cli/job-main.ts", "workers/job.mjs"],
   ["src/workers/delivery-main.ts", "workers/delivery.mjs"],
   ["src/workers/runtime-main.ts", "workers/runtime.mjs"],
-  ["src/lark/delivery-worker-main.ts", "lark/delivery-worker.mjs"],
-  ...["repo-config", "open-reviewed-pr", "skill-scope", "dispatch-once"].map(name => [`src/intake-task/${name}-main.ts`, `skills/intake-task/scripts/${name}.mjs`]),
-  ...["coordinator-route", "initial-delivery"].map(name => [`src/intake-task/${name}.ts`, `skills/intake-task/scripts/${name}.mjs`]),
-  ["src/routes/cli-main.ts", "skills/intake-task/scripts/routes.mjs"],
   ["src/bench/initial-delivery.ts", "bench/initial-delivery.mjs"],
   ["src/bench/cli-main.ts", "bench/cli.mjs"],
-  ["src/performance/cli-main.ts", "performance/cli.mjs"],
   ["src/score/cli-main.ts", "score/cli.mjs"],
 ] as const;
+const skillDir = "skills/intake-task/scripts";
+const intake = [
+  ...["repo-config", "open-reviewed-pr", "skill-scope", "dispatch-once"].map(
+    (name) => [`src/intake-task/${name}-main.ts`, `${skillDir}/${name}.mjs`] as const,
+  ),
+  ...["coordinator-route", "initial-delivery"].map(
+    (name) => [`src/intake-task/${name}.ts`, `${skillDir}/${name}.mjs`] as const,
+  ),
+  ["src/routes/cli-main.ts", `${skillDir}/routes.mjs`],
+] as const;
+const reporting = [
+  ["src/reporting/board-main.ts", "workflow/board.mjs"],
+  ["src/reporting/performance-main.ts", "performance/cli.mjs"],
+] as const;
+const messaging = [
+  ["src/lark/views.ts", "lark/views.mjs"],
+  ["src/lark/cli-main.ts", "lark/cli.mjs"],
+  ["src/plugins/slack-main.ts", "lark/slack.mjs"],
+  ["src/lark/board-main.ts", "lark/board.mjs"],
+  ["src/lark/checkpoint-main.ts", "lark/checkpoint.mjs"],
+  ["src/plugins/delivery-worker-main.ts", "lark/delivery-worker.mjs"],
+] as const;
+
 const check = process.argv.includes("--check");
-const manifest = resolve(root, ".node-runtime");
-if (!check) rmSync(manifest, { force: true });
-const stale: string[] = [];
+const minimal = process.argv.includes("--minimal");
 const coreOnly = process.argv.includes("--core-only");
-const outputs = entries.filter(([, name]) => !coreOnly || !name.startsWith("lark/"));
+if (minimal && coreOnly) throw new Error("Choose either --minimal or --core-only.");
+const profile = minimal ? "minimal" : coreOnly ? "core-only" : "full";
+const commands = [...core, ...(minimal ? [] : reporting), ...(profile === "full" ? messaging : [])];
+const outputs = [...commands, ...intake];
+const omitted = [...(minimal ? reporting : []), ...(profile === "full" ? [] : messaging)];
+const manifest = resolve(root, ".node-runtime");
+const stale: string[] = [];
 // Pi loads this extension from the installed worker directory at runtime.
 const assets = ["workers/herdr-submit.ts"];
-for (const asset of assets) if (!existsSync(resolve(root, asset))) throw new Error(`Missing worker asset: ${asset}`);
+for (const asset of assets)
+  if (!existsSync(resolve(root, asset))) throw new Error(`Missing worker asset: ${asset}`);
+// Intake can be copied or symlinked without the rest of Coffee Bean. Split its
+// scripts together so all their dependencies travel with the skill.
+function build(group: readonly (readonly [string, string])[], chunkDir: string) {
+  // Virtual entry points preserve the public command paths. Bun can then generate
+  // relative imports for both top-level commands and deeply nested skill scripts.
+  const files: Record<string, string> = {};
+  for (const [source, destination] of group) {
+    const input = resolve(root, source);
+    if (!existsSync(input)) throw new Error(`Missing build source: ${source}`);
+    const entry = resolve(root, destination);
+    // Bun resolves [dir] against the filesystem even for virtual entry points.
+    if (!check) mkdirSync(dirname(entry), { recursive: true });
+    files[entry] = `export * from ${JSON.stringify(relative(dirname(entry), input))};`;
+  }
+  return Bun.build({
+    root,
+    files,
+    entrypoints: Object.keys(files),
+    target: "node",
+    format: "esm",
+    splitting: true,
+    metafile: check,
+    minify: { syntax: true, whitespace: true, identifiers: true, keepNames: true },
+    naming: { entry: "[dir]/[name].mjs", chunk: chunkDir + "/bean-[hash].mjs" },
+    external: [
+      "chat",
+      "@chat-adapter/slack",
+      "@chat-adapter/state-memory",
+      "@larksuite/channel",
+      "@larksuite/vercel-chat-adapter",
+      "@vercel/board",
+      "@vercel/board/*",
+      ...builtinModules,
+      ...builtinModules.map((name) => `node:${name}`),
+    ],
+  });
+}
+const result = await build(commands, "chunks");
+const skill = await build(intake, skillDir);
+const bundles = new Map<string, string>();
+for (const output of [...result.outputs, ...skill.outputs]) {
+  bundles.set(relative(root, resolve(root, output.path)), await output.text());
+}
+const entries: string[] = outputs.map(([, path]) => path);
+const chunks = [...bundles.keys()].filter((path) => !entries.includes(path)).sort();
 for (const [source, destination] of outputs) {
-  if (!existsSync(resolve(root, source))) throw new Error(`Missing build source: ${source}`);
-  const result = await Bun.build({ entrypoints: [resolve(root, source)], target: "node", format: "esm", minify: false, splitting: false, sourcemap: "none", external: ["chat", "@chat-adapter/slack", "@chat-adapter/state-memory", "@larksuite/channel", "@larksuite/vercel-chat-adapter", "@vercel/board", "@vercel/board/*", ...builtinModules, ...builtinModules.map(name => `node:${name}`)] });
-  if (!result.success || !result.outputs[0]) throw new Error(`Build failed: ${source}: ${result.logs.join("\n")}`);
-  let contents = await result.outputs[0].text();
-  const old = existsSync(resolve(root, destination)) ? readFileSync(resolve(root, destination), "utf8") : "";
-  const shebang = old.startsWith("#!") ? old.slice(0, old.indexOf("\n") + 1) : "";
-  if (contents.startsWith("#!")) contents = contents.slice(contents.indexOf("\n") + 1);
-  contents = `${shebang}// Generated by automation/coffee-bean/scripts/build.ts from ${source}. Do not edit; run \`bun run build\`.\n${contents}`;
-  if (check) { if (old !== contents) stale.push(destination); }
-  else {
-    const path = resolve(root, destination);
+  const contents = bundles.get(destination);
+  if (contents === undefined) throw new Error(`Missing build output: ${destination}`);
+  bundles.set(
+    destination,
+    `// Generated by automation/coffee-bean/scripts/build.ts from ${source}. Do not edit; run \`bun run build\`.\n${contents}`,
+  );
+}
+if (check) {
+  const limitKiB = { minimal: 880, "core-only": 928, full: 1280 }[profile];
+  const bytes =
+    [...bundles.values()].reduce((n, text) => n + Buffer.byteLength(text), 0) +
+    assets.reduce((n, path) => n + statSync(resolve(root, path)).size, 0);
+  if (bytes > limitKiB * 1024)
+    throw new Error(`${profile} runtime is ${bytes} bytes, over ${limitKiB} KiB`);
+
+  // Measure the performance command with each reachable shared chunk counted once.
+  if (!minimal) {
+    if (!result.metafile) throw new Error("Missing bundle metadata");
+    const paths = new Set(["./performance/cli.mjs"]);
+    let size = 0;
+    for (const path of paths) {
+      const output = result.metafile.outputs[path];
+      if (!output) throw new Error(`Missing bundle metadata for ${path}`);
+      size += Buffer.byteLength(bundles.get(path.slice(2))!);
+      for (const dep of output.imports) if (dep.path.startsWith("./")) paths.add(dep.path);
+    }
+    if (size > 24 * 1024) throw new Error(`Performance CLI is ${size} bytes, over 24 KiB`);
+  }
+}
+
+// Publish chunks before their importers and retire the previous generation last.
+for (const destination of [...chunks, ...entries]) {
+  const path = resolve(root, destination);
+  const contents = bundles.get(destination)!;
+  if (check) {
+    if (!existsSync(path) || readFileSync(path, "utf8") !== contents) stale.push(destination);
+  } else {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, contents);
   }
 }
-if (stale.length) { console.error(`Stale bundles:\n${stale.join("\n")}`); process.exitCode = 1; }
+// Only remove known generated files. A previous full build may share this checkout.
+const obsolete = ["chunks", skillDir].flatMap((dir) => {
+  const path = resolve(root, dir);
+  return (existsSync(path) ? readdirSync(path) : [])
+    .filter((name) => /^bean-[a-z0-9]{8}\.mjs$/.test(name))
+    .map((name) => dir + "/" + name)
+    .filter((file) => !bundles.has(file));
+});
+for (const destination of [...omitted.map(([, path]) => path), ...obsolete]) {
+  const path = resolve(root, destination);
+  if (!check) rmSync(path, { force: true });
+  else if (existsSync(path)) stale.push(destination);
+}
+const inventory = [`profile=${profile}`, ...entries, ...chunks, ...assets];
+if (
+  check &&
+  (!existsSync(manifest) ||
+    readFileSync(manifest, "utf8").trimEnd().split("\n").slice(1).join("\n") !==
+      inventory.join("\n"))
+) {
+  stale.push(".node-runtime");
+}
+if (stale.length) {
+  console.error(`Stale bundles:\n${stale.join("\n")}`);
+  process.exitCode = 1;
+}
 
 if (!check) {
   let revision = "unversioned";
   try {
     if (existsSync(resolve(root, "../../.git"))) {
       revision = execFileSync("git", ["rev-parse", "HEAD"], {
-        cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+        cwd: root,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
       }).trim();
     }
   } catch {
     // The source archive can also be built outside Git.
   }
-  writeFileSync(
-    manifest,
-    [revision, ...outputs.map(([, destination]) => destination), ...assets].join("\n") + "\n",
-  );
+  writeFileSync(manifest + ".tmp", [revision, ...inventory].join("\n") + "\n");
+  renameSync(manifest + ".tmp", manifest);
 }

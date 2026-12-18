@@ -10,8 +10,9 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { isDeepStrictEqual } from "node:util";
-import { checkEvidence } from "../intake-task/open-reviewed-pr.ts";
 import {
+  checkEvidence,
+  isGitOid,
   validPlan,
   reportVerdict,
   readReports,
@@ -101,8 +102,6 @@ export type Decision = {
     cacheRead?: number;
   };
 };
-const oid = (value: unknown): value is string =>
-  typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
 const read = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 const stateFile = (run: string) => join(run, "paseo-state.json");
 const jsonCopy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -147,7 +146,7 @@ function validateSettings(settings: Settings) {
   if (settings.workflow_policy !== undefined)
     parseWorkflowPolicy(settings.workflow_policy, "workflow_policy");
   if (
-    !oid(settings?.baseline_commit) ||
+    !isGitOid(settings?.baseline_commit) ||
     !Array.isArray(settings.required_checks) ||
     settings.required_checks.some(
       (id) => typeof id !== "string" || !id.trim() || id !== id.trim(),
@@ -292,7 +291,7 @@ function apply(state: State, decision: Decision): State {
     )
       throw new Error("Invalid measured build metadata.");
   }
-  if (["build", "fix", "checks", "qa", "review", "deliver"].includes(action) && !oid(decision.tree))
+  if (["build", "fix", "checks", "qa", "review", "deliver"].includes(action) && !isGitOid(decision.tree))
     throw new Error("A full candidate tree is required.");
   if (["checks", "qa", "review", "deliver"].includes(action) && decision.tree !== state.tree)
     throw new Error("Evidence does not match the frozen candidate tree.");
@@ -942,7 +941,7 @@ export function validatePaseoPublication(
       throw new Error("Publication requires the original recovery route pin.");
     if (
       (state.flow.stage !== "end" && current(state.flow).action !== "deliver") ||
-      !oid(tree) ||
+      !isGitOid(tree) ||
       tree !== state.tree ||
       state.flow.index !== state.flow.checkpoints.length - 1
     )

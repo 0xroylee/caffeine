@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { recommend, summarize } from "../../src/performance/report.ts";
+import { recommend, summarize } from "../../src/reporting/report.ts";
 import type { Sample } from "../../src/performance/store.ts";
 
 const sample = (overrides: Partial<Sample> = {}): Sample => ({

@@ -18,7 +18,10 @@ node_modules/
 /skills/intake-task/scripts/coordinator-route.mjs
 /skills/intake-task/scripts/initial-delivery.mjs
 /bench/initial-delivery.mjs
+/chunks/bean-*.mjs
+/skills/intake-task/scripts/bean-*.mjs
 /.node-runtime
+/.node-runtime.tmp
 
 /bench/cli.mjs
 

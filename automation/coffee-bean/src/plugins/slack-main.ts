@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { openSlack } from "./slack.ts";
-import { slackConfig } from "../plugins/config.ts";
+import { slackConfig } from "./config.ts";
 
 async function main() {
   if (process.argv.slice(2).join(" ") !== "listen" || !process.env.COFFEE_SLACK_CONFIG)

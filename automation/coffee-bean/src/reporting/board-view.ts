@@ -1,8 +1,14 @@
 import { readWorkflow, type Workflow } from "../workflow/engine.ts";
 import { latestProgress } from "../checkpoints.ts";
+import type { ReportingCapability } from "../shared/plugin-contract.ts";
+import type { LarkViews } from "../cli/lark.ts";
+import type { Blueprint } from "./board-blueprint.ts";
 import type { HerdrView } from "./board-herdr.ts";
 import type { JobView } from "../workers/store.ts";
 import type { Sample } from "../performance/store.ts";
+export { piSessionPath } from "./board-herdr.ts";
+
+export const readProgress: ReportingCapability["readProgress"] = latestProgress;
 
 export type Thread = {
   root: string;
@@ -31,7 +37,7 @@ export type BoardView = {
   selected?: Thread;
   localRun?: boolean;
   workflow?: Workflow | undefined;
-  progress?: ReturnType<typeof latestProgress>;
+  progress?: ReturnType<typeof readProgress>;
   progressNotice?: string;
   events: Event[];
   workers: { role: string; id: string; details?: string }[];
@@ -41,6 +47,20 @@ export type BoardView = {
   notices: string[];
   performance?: { samples: Sample[]; recommendationSamples?: Sample[]; filters: string; notice?: string };
 };
+
+export interface ScopedBoardViews extends LarkViews {
+  readonly blueprint: Blueprint;
+  groupDirectory(state: string, app: string, chat: string): string;
+  readBoard(
+    scope: string,
+    root?: string,
+    deliveryDir?: string,
+    agentRoot?: string,
+    includeSessions?: boolean,
+  ): BoardView;
+  loadProgress(view: BoardView, run?: string, deliveryDir?: string): void;
+}
+
 export const emptyBoard = (): BoardView => ({
   threads: [],
   events: [],
@@ -60,7 +80,7 @@ export function stage(thread: Thread) {
 export function loadLocalProgress(view: BoardView, run: string) {
   view.localRun = true;
   try {
-    view.progress = latestProgress(run);
+    view.progress = readProgress(run);
     view.workflow = readWorkflow(run);
     // Older Orca controllers saved the Herdr default; keep snapshots immutable.
     if (view.workflow?.runtime === "orca" && view.progress?.data.title === "Local Herdr delivery")

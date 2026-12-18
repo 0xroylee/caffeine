@@ -1,9 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { assertFrozen } from "./delivery-git.ts";
-import { piHarness } from "./pi-harness.ts";
-import { orcaRuntime } from "./orca-runtime.ts";
-import { resumeJob, sendJob, startJob, statusJob } from "./jobs.ts";
-import { herdrConfigRoot, jobStatePath, localProfile, Refused, type PiProfile } from "./runtime.ts";
+import { piRuntimes, resumeJob, sendJob, startJob, statusJob } from "./jobs.ts";
+import { jobStatePath, localProfile, Refused, type PiProfile } from "./runtime.ts";
 import { openJobs, operationPrompt } from "./store.ts";
 
 export type Role = "implementer" | "reviewer";
@@ -44,6 +42,7 @@ export async function turn(
   | undefined
 > {
   const managed = profile(plan, role);
+  const runtime = piRuntimes[managed.backend];
   const store = openJobs(jobStatePath());
   try {
     let recovered: Awaited<ReturnType<typeof statusJob>> | undefined;
@@ -64,12 +63,12 @@ export async function turn(
       if (view.status.includes("differ") || view.status.includes("verify"))
         throw new Refused(view.status);
       if (
-        saved.runtime.backend === "orca" &&
+        runtime.finishedAfterExit &&
         saved.binding &&
         view.status === "unavailable" &&
         view.operation?.state === "completed" &&
         operationPrompt(jobStatePath(), owner.job, key) === prompt &&
-        (await orcaRuntime.finishedAfterExit?.(saved, saved.binding))
+        (await runtime.finishedAfterExit(saved, saved.binding))
       ) {
         recovered = view;
       } else if (["needs resume", "unavailable"].includes(view.status)) {
@@ -107,20 +106,14 @@ export async function turn(
     const current = store.byId(view.id);
     if (
       !current.binding?.session ||
-      (managed.backend === "herdr" && current.binding.target !== plan.panes[role]) ||
+      (runtime.delivery.fixedTarget && current.binding.target !== plan.panes[role]) ||
       (owner && current.binding.session !== owner.session) ||
       !isDeepStrictEqual(current.runtime, managed)
     )
       throw new Refused("Pi worker returned a different session or role.");
     const op = store.operation(view.id, view.operation.seq);
     if (op.prompt !== prompt) throw new Refused("Unexpected delivery operation.");
-    if (current.runtime.backend === "herdr") {
-      if (process.env.HERDR_SOCKET_PATH || process.env.HERDR_CLIENT_SOCKET_PATH)
-        throw new Refused("Run local job commands outside a Herdr pane.");
-      if (current.runtime.configRoot !== herdrConfigRoot())
-        throw new Refused("Use the Herdr config directory pinned for this job.");
-    }
-    const evidence = await piHarness.deliveryReply(current, op);
+    const evidence = await runtime.delivery.readReply(current, op);
     return {
       actor: { job: view.id, session: current.binding.session },
       ...evidence,

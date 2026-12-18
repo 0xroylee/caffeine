@@ -4,13 +4,14 @@ import { existsSync, realpathSync, mkdtempSync, mkdirSync, readFileSync, readdir
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createPaseoDelivery as candidate } from "../../src/lark/paseo-delivery.ts";
+import { createPaseoDelivery as candidate } from "../../src/plugins/paseo-delivery.ts";
 
 const baselineRoot = process.argv[2];
 if (!baselineRoot) throw new Error("Supply the baseline export directory");
 const legacy = resolve(baselineRoot, "automation/coffee-bean/lark/paseo-delivery.mjs");
-const baselineModule = await import(pathToFileURL(existsSync(legacy) ? legacy :
-  resolve(baselineRoot, "automation/coffee-bean/src/lark/paseo-delivery.ts")).href);
+const previous = resolve(baselineRoot, "automation/coffee-bean/src/lark/paseo-delivery.ts");
+const baselineModule = await import(pathToFileURL(existsSync(legacy) ? legacy : existsSync(previous) ? previous :
+  resolve(baselineRoot, "automation/coffee-bean/src/plugins/paseo-delivery.ts")).href);
 const baseline = baselineModule.createPaseoDelivery as typeof candidate;
 const scratch = mkdtempSync(join(tmpdir(), "coffee-delivery-compare-"));
 const saved = { PATH: process.env.PATH, HOME: process.env.HOME, PASEO_HOST: process.env.PASEO_HOST };

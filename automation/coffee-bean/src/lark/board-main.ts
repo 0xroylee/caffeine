@@ -1,2 +1,2 @@
 // Compatibility entry for existing source and release commands.
-import "../cli/board-main.ts";
+import "../reporting/board-main.ts";
