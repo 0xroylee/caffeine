@@ -1,6 +1,6 @@
 # Tool output trial
 
-Use this [matched comparison](../../../automation/caffeine/skills/deliver-task/references/compare-runs.md) to decide how much of a long log to show a verifier. The [trial findings](results.md) cover five synthetic cases. The runner uses live model calls and leaves installed skills and project settings alone.
+Use this [matched comparison](../../../skills/deliver-task/references/compare-runs.md) to decide how much of a long log to show a verifier. The [trial findings](results.md) cover five synthetic cases. The runner uses live model calls and leaves installed skills and project settings alone.
 
 ## Run the local Luna benchmark
 
@@ -24,7 +24,7 @@ The four tasks cover a failed build, staged whitespace, a SQLite restore and a p
 
 ## Try bounded output on one delivery
 
-Add “Use bounded output for this run” to the confirmed brief. The [workflow rule](../../../automation/caffeine/skills/deliver-task/SKILL.md#bounded-output) works with ordinary file reads and text search. The benchmark dependencies below are only for the three-way comparison.
+Add “Use bounded output for this run” to the confirmed brief. The [workflow rule](../../../skills/deliver-task/SKILL.md#bounded-output) works with ordinary file reads and text search. The benchmark dependencies below are only for the three-way comparison.
 
 The [live Paseo test](e2e.md) follows a local fix through dispatch, implementation and independent review, including a pending delivery receipt.
 

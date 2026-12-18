@@ -1,0 +1,20 @@
+{
+  "name": "@caffeine/lark",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@caffeine/core": "workspace:*",
+    "@caffeine/messaging": "workspace:*",
+    "@caffeine/plugin-contract": "workspace:*",
+    "@caffeine/reporting": "workspace:*",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@chat-adapter/state-memory": "4.45.0",
+    "@larksuite/channel": "0.7.1",
+    "@larksuite/vercel-chat-adapter": "0.3.0",
+    "@vercel/board": "0.57.0",
+    "chat": "4.45.0",
+    "postal-mime": "4.2.1"
+  }
+}

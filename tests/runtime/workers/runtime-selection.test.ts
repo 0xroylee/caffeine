@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "bun:test";
+import { checkAcceptance } from "../../../packages/core/src/intake-task/checkpoint-review.ts";
+import { createPaseoDelivery } from "../../../packages/messaging/src/paseo-delivery.ts";
+
+const caffeine = join(import.meta.dirname, "../../../scripts/caffeine");
+
+test("one delivery command switches from Paseo to Orca with trusted host checks", () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-runtime-switch-")));
+  const repo = join(home, "project"), state = join(home, "state");
+  const config = join(home, "workers.yaml"), task = join(home, "task.json");
+  const brief = join(home, "brief"), checks = join(home, "checks.json");
+  const commands = { test: ["node", "--test"] };
+  const orca = {
+    enabled: true, dedicated: true, userDataPath: home, statusExtension: join(home, "status.ts"),
+    provider: "test", model: "fixture", tools: ["read", "edit"], thinking: "minimal",
+  };
+  const configure = (checksFile?: string, thinking = "minimal") =>
+    writeFileSync(config, JSON.stringify({schemaVersion: 1, backends: {orca: {...orca, checksFile, thinking}}}));
+  const start = (name: string, ...args: string[]) => {
+    const result = spawnSync(caffeine, ["blueprint", "run", "delivery", "--repo", repo,
+      "--task", task, "--brief", brief, "--run", join(home, name), "--json", ...args], {
+      cwd: repo, encoding: "utf8", env: { HOME: home, PATH: process.env.PATH,
+        CAFFEINE_WORKER_CONFIG: config, CAFFEINE_WORKER_STATE: state },
+    });
+    return JSON.parse(result.stdout);
+  };
+  try {
+    mkdirSync(repo);
+    writeFileSync(brief, "Fix retry delay");
+    writeFileSync(checks, JSON.stringify(commands));
+    writeFileSync(join(repo, "untrusted.json"), JSON.stringify(commands));
+    const git = (...args: string[]) => execFileSync("git", args, {cwd: repo});
+    git("init", "-q");
+    git("add", ".");
+    git("-c", "user.name=test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture");
+    configure(checks);
+    const request = {runtime: "paseo", requiredChecks: ["test"]};
+    writeFileSync(task, JSON.stringify(request));
+    assert.equal(start("paseo").runtime, "paseo");
+    writeFileSync(task, JSON.stringify({...request, runtime: "orca"}));
+    // The isolated process has no ORCA_USER_DATA_PATH. Stop before any terminal launch.
+    for (const name of ["one", "two"]) {
+      assert.match(start(name).error, /ORCA_USER_DATA_PATH/);
+    }
+    const slots = new Set<string>();
+    for (const path of readdirSync(state).filter((file) => /^delivery-.*\.sqlite$/.test(file))) {
+      const db = new DatabaseSync(join(state, path), { readOnly: true });
+      try {
+        const record = JSON.parse(String(db.prepare("SELECT data FROM delivery").get()!.data));
+        assert.equal(record.profile.thinking, "minimal");
+        assert.deepEqual(record.checks, commands);
+        slots.add(record.panes.implementer);
+        slots.add(record.panes.reviewer);
+      } finally { db.close(); }
+    }
+    assert.equal(slots.size, 4);
+    assert.match(start("partial", "--implementer-pane", "build").error, /distinct/);
+    assert.match(start("duplicate", "--implementer-pane", "x", "--reviewer-pane", "x").error, /distinct/);
+    writeFileSync(checks, JSON.stringify({other: ["node", "--test"]}));
+    assert.match(start("mismatch").error, /required check/);
+    writeFileSync(checks, JSON.stringify(commands));
+    configure();
+    assert.match(start("missing").error, /checksFile/);
+    configure("checks.json");
+    assert.match(start("relative").error, /absolute/);
+    const alias = join(home, "alias");
+    symlinkSync(join(repo, "untrusted.json"), alias);
+    configure(alias);
+    assert.match(start("inside").error, /outside the checkout/);
+    assert.match(start("override", "--checks", checks, "--implementer-pane", "a", "--reviewer-pane", "b").error, /ORCA_USER_DATA_PATH/);
+    configure(checks, "unknown");
+    assert.match(start("invalid").error, /thinking/);
+    for (const name of ["partial", "duplicate", "mismatch", "missing", "relative", "inside", "invalid"])
+      assert.equal(existsSync(join(home, name)), false);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("runtime checks reflect local configuration without starting jobs or touching a host", () => {
+  const home = mkdtempSync(join(tmpdir(), "caffeine-runtimes-"));
+  try {
+    const config = join(home, "workers.yaml");
+    const run = (...args: string[]) =>
+      spawnSync(caffeine, ["runtime", "check", "--json", ...args], {
+        encoding: "utf8",
+        env: { HOME: home, PATH: process.env.PATH, CAFFEINE_WORKER_CONFIG: config },
+      });
+    assert.deepEqual(JSON.parse(run().stdout), {
+      runtime: "paseo",
+      purpose: "delivery",
+      compatible: true,
+    });
+    for (const name of ["herdr", "orca", "missing", "constructor", ""]) {
+      const result = run("--runtime", name);
+      assert.equal(result.status, 3);
+      assert.equal(JSON.parse(result.stdout).compatible, false);
+    }
+    writeFileSync(config, "schemaVersion: 1\n");
+    assert.equal(run("--for", "job", "--runtime", "herdr").status, 3);
+    assert.equal(run("--for", "job", "--runtime", "orca").status, 3);
+    writeFileSync(
+      config,
+      `schemaVersion: 1
+defaultBackend: herdr
+backends:
+  herdr: { enabled: true, provider: test, model: fixture }
+`,
+    );
+    assert.equal(JSON.parse(run("--for", "job").stdout).runtime, "herdr");
+    assert.equal(JSON.parse(run("--for", "job", "--runtime", "paseo").stdout).runtime, "paseo");
+    assert.equal(JSON.parse(run().stdout).runtime, "paseo");
+    assert.deepEqual(readdirSync(home), ["workers.yaml"]);
+    const pin = join(home, "settings.json");
+    writeFileSync(pin, JSON.stringify({ required_checks: [] }));
+    assert.equal(JSON.parse(run("--pin", pin).stdout).runtime, "paseo");
+    assert.notEqual(run("--pin", pin, "--runtime", "paseo").status, 0);
+    writeFileSync(pin, JSON.stringify({ runtime: "herdr", routes: {} }));
+    assert.equal(run("--pin", pin).status, 3);
+    assert.equal(run("--for", "local", "--pin", pin).status, 3);
+    writeFileSync(
+      config,
+      "schemaVersion: 1\nbackends:\n  herdr: {enabled: true, provider: test, model: fixture, tools: [read, edit]}\n",
+    );
+    assert.equal(run("--for", "local", "--pin", pin).status, 0);
+    assert.equal(run("--for", "local", "--runtime", "orca").status, 3);
+    assert.equal(run("--pin", pin).status, 3);
+    assert.notEqual(spawnSync(caffeine, ["route", "ls", "--pin", pin]).status, 0);
+    writeFileSync(config, `schemaVersion: 1\nbackends:\n  orca: {enabled: true, dedicated: true, userDataPath: ${home}, statusExtension: ${home}/status.ts, provider: test, model: fixture, tools: [read, edit]}\n`);
+    assert.equal(JSON.parse(run("--for", "local", "--runtime", "orca").stdout).runtime, "orca");
+    assert.equal(JSON.parse(run("--for", "job", "--runtime", "orca").stdout).runtime, "orca");
+    assert.equal(run("--runtime", "orca").status, 3);
+    writeFileSync(pin, "{}");
+    assert.notEqual(run("--pin", pin).status, 0);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Lark blocks unsupported or ambiguous delivery choices before provisioning", async () => {
+  const home = mkdtempSync(join(tmpdir(), "runtime-lark-"));
+  try {
+    const stateDir = join(home, "delivery");
+    const worker = createPaseoDelivery({ repo: "owner/repo", stateDir });
+    for (const choice of ["herdr", "orca", "unknown", "paseo\nDelivery runtime: herdr"]) {
+      const result = await worker.advance({
+        root: "thread",
+        issueUrl: "https://github.com/owner/repo/issues/7",
+        request: "Build",
+        accepted: "Build\nDelivery runtime: " + choice,
+      });
+      assert.equal(result.state, "blocked");
+      assert.match(result.reason, /runtime|Herdr|Orca/i);
+      assert.equal(existsSync(stateDir), false);
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a passing report cannot authorize an incompatible delivery pin", () => {
+  const tree = "a".repeat(40);
+  const required = { baseline_commit: "b".repeat(40), required_checks: [] };
+  const input = { tree, review: "Reviewed-tree: " + tree + "\nVERDICT: PASS", receipts: [] };
+  assert.equal(checkAcceptance({ ...input, required }).verdict, "PASS");
+  for (const runtime of ["herdr", "orca", "unsupported"]) {
+    assert.equal(
+      checkAcceptance({ ...input, required: { ...required, runtime } }).verdict,
+      "INSUFFICIENT_EVIDENCE",
+    );
+  }
+});
+
+for (const [preference, reason] of [
+  ["herdr", /Herdr/],
+  ["panther", /Unknown runtime/],
+] as const) {
+  test(`a committed ${preference} factory runtime blocks Lark before taking a coordinator claim`, async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "caffeine-runtime-factory-"));
+    try {
+      const dir = join(stateDir, "owner/repo/7");
+      const checkout = join(dir, "checkout");
+      const factory = join(checkout, ".caffeine");
+      mkdirSync(join(factory, "workers/coordinator-long"), { recursive: true });
+      writeFileSync(
+        join(factory, "factory.yaml"),
+        `schemaVersion: "0.1"
+name: fixture
+repositories: []
+workerDefaults: {model: auto}
+x-caffeine: {runtime: ${preference}}
+`,
+      );
+      writeFileSync(
+        join(factory, "workers/coordinator-long/worker.md"),
+        "---\nworkerRole: foreman\n---\n",
+      );
+      const git = (...args: string[]) =>
+        execFileSync("git", [
+          "-C",
+          checkout,
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.invalid",
+          "-c",
+          "commit.gpgSign=false",
+          "-c",
+          "core.hooksPath=/dev/null",
+          ...args,
+        ]);
+      git("init", "--quiet", "-b", "codex/caffeine-issue-7");
+      git("remote", "add", "origin", "https://github.com/owner/repo.git");
+      git("add", ".");
+      git("commit", "-qm", "fixture");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      const worker = createPaseoDelivery({ repo: "owner/repo", stateDir, base: "main" });
+      const result = await worker.advance({
+        root: "r",
+        issueUrl: "https://github.com/owner/repo/issues/7",
+        request: "r",
+        accepted: "confirmed",
+      });
+      assert.equal(result.state, "blocked");
+      assert.match(result.reason, reason);
+      for (const file of ["handoffs", "settings.json", "routes.json"])
+        assert.equal(existsSync(join(dir, file)), false);
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+}

@@ -11,9 +11,8 @@ while [ -L "$entry" ]; do
     esac
 done
 repo=$(CDPATH='' cd "$(dirname "$entry")/.." && pwd -P)
-pkg=$repo/automation/caffeine
 has_bundle() {
-    [ -f "$pkg/$1" ] && grep -qxF "$1" "$pkg/.node-runtime"
+    [ -f "$repo/$1" ] && grep -qxF "$1" "$repo/.node-runtime"
 }
 
 case ${1:-} in
@@ -22,7 +21,7 @@ case ${1:-} in
         if [ -e "$repo/.git" ]; then
             revision=$(unset GIT_DIR GIT_WORK_TREE; git -C "$repo" rev-parse HEAD)
         else
-            IFS= read -r revision < "$repo/automation/caffeine/.node-runtime"
+            IFS= read -r revision < "$repo/.node-runtime"
             if [ -f "$repo/.caffeine-version" ]; then
                 IFS= read -r version < "$repo/.caffeine-version"
             fi
@@ -30,15 +29,15 @@ case ${1:-} in
         printf 'Caffeine %s (%.7s)\n' "$version" "$revision"
         ;;
     update) shift; exec "$repo/install" --update "$@" ;;
-    route) shift; exec node "$repo/automation/caffeine/skills/intake-task/scripts/routes.mjs" "$@" ;;
+    route) shift; exec node "$repo/skills/intake-task/scripts/routes.mjs" "$@" ;;
     board|checkpoint|performance)
         command_name=$1
-        bundle=workflow/$command_name.mjs
-        if [ "$command_name" = performance ]; then bundle=performance/cli.mjs; fi
+        bundle=runtime/workflow/$command_name.mjs
+        if [ "$command_name" = performance ]; then bundle=runtime/performance/cli.mjs; fi
         if [ "$command_name" != checkpoint ] && ! has_bundle "$bundle"; then
             echo "Reporting is unavailable. For progress, run caffeine checkpoint show --run DIR." >&2
-            if [ -f "$pkg/scripts/build-runtime.sh" ]; then
-                echo "Restore reporting with sh \"$pkg/scripts/build-runtime.sh\" core-only or install the full release." >&2
+            if [ -f "$repo/scripts/build-runtime.sh" ]; then
+                echo "Restore reporting with sh \"$repo/scripts/build-runtime.sh\" core-only or install the full release." >&2
             else
                 echo "Restore reporting by installing the full caffeine-node.tar.gz release." >&2
             fi
@@ -49,14 +48,14 @@ case ${1:-} in
             echo "caffeine $command_name requires Node.js 24 or later." >&2
             exit 1
         fi
-        exec node "$pkg/$bundle" "$@"
+        exec node "$repo/$bundle" "$@"
         ;;
     blueprint|workflow)
         command_name=$1
         shift
         if [ "$command_name" = blueprint ] && [ "${1:-}" = run ] && [ "${2:-}" = delivery ]; then
             shift
-            exec node "$repo/automation/caffeine/workers/delivery.mjs" run "$@"
+            exec node "$repo/runtime/workers/delivery.mjs" run "$@"
         fi
         if [ "$command_name" = workflow ]; then
             if [ "${1:-}" != paseo ]; then
@@ -66,7 +65,7 @@ case ${1:-} in
             command_name=paseo
             shift
         fi
-        exec node "$repo/automation/caffeine/workflow/$command_name.mjs" "$@"
+        exec node "$repo/runtime/workflow/$command_name.mjs" "$@"
         ;;
     job|runtime|delivery)
         command_name=$1
@@ -75,7 +74,7 @@ case ${1:-} in
             echo "caffeine $command_name requires Node.js 24 or later." >&2
             exit 1
         fi
-        exec node "$repo/automation/caffeine/workers/$command_name.mjs" "$@"
+        exec node "$repo/runtime/workers/$command_name.mjs" "$@"
         ;;
     score)
         shift
@@ -83,7 +82,7 @@ case ${1:-} in
             echo "caffeine score requires Node.js 24 or later." >&2
             exit 1
         fi
-        exec node "$repo/automation/caffeine/score/cli.mjs" "$@"
+        exec node "$repo/runtime/score/cli.mjs" "$@"
         ;;
     plugin)
         shift
@@ -93,12 +92,12 @@ case ${1:-} in
             *) echo "Usage: caffeine plugin slack|lark listen" >&2; exit 2 ;;
         esac
         shift
-        bundle=lark/$listener.mjs
+        bundle=runtime/lark/$listener.mjs
         if ! has_bundle "$bundle"; then
             echo "Install the full runtime for messaging plugins." >&2
             exit 1
         fi
-        exec node "$pkg/$bundle" "$@"
+        exec node "$repo/$bundle" "$@"
         ;;
     benchmark|bench|upgrade)
         if [ "$1" = benchmark ]; then
@@ -111,7 +110,7 @@ case ${1:-} in
             echo "caffeine bench requires Node.js 24 or later." >&2
             exit 1
         fi
-        exec node "$repo/automation/caffeine/bench/cli.mjs" "$@"
+        exec node "$repo/runtime/bench/cli.mjs" "$@"
         ;;
     where) echo "$repo" ;;
     ''|-h|--help)

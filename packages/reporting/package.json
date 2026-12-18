@@ -1,0 +1,18 @@
+{
+  "name": "@caffeine/reporting",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@caffeine/core": "workspace:*",
+    "@caffeine/plugin-contract": "workspace:*",
+    "effect": "4.2.0",
+    "yaml": "2.9.1"
+  },
+  "optionalDependencies": {
+    "chalk": "5.6.2",
+    "string-width": "8.1.0"
+  }
+}

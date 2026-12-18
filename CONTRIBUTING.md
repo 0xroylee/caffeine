@@ -4,41 +4,43 @@ Agents working in this repo should start from [AGENTS.md](AGENTS.md). This page 
 
 ## Build from source
 
-Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. For changes under `automation/caffeine`, follow [its guide](automation/caffeine/AGENTS.md).
+Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. For changes to apps, packages or the runtime, follow the [development guide](apps/cli/AGENTS.md).
 
-The Bun package in `automation/caffeine` owns the dependencies and Bun lockfile. Root Bun scripts delegate to that package and run repository tests with Node. The optional listener has its own npm lockfile for prebuilt installations. The [benchmark runner example](examples/benchmarks/build-runner/README.md) can be copied separately. For a fresh development checkout, use Bun 1.4.4 and Node.js 24 or later. Run these commands from the repository root.
+The repository root owns the Bun workspace, lockfile, TypeScript, Oxlint and Biome. Apps and packages declare their own runtime dependencies. The optional listener has its own npm lockfile for prebuilt installations. The [benchmark runner example](examples/benchmarks/build-runner/README.md) can be copied separately. For a fresh development checkout, use Bun 1.4.4 and Node.js 24 or later. Run these commands from the repository root.
 
 ```sh
-(cd automation/caffeine && bun install --frozen-lockfile)
+bun install --frozen-lockfile
 bun run check
 ```
 
-Run `bun run build` for the full build, `bun run build:minimal` for the minimal build, or `bun run build --core-only` for the core-only build. The root build forwards flags to the package build. Run `bun run lint` or `bun run typecheck` for individual checks.
+When updating an older checkout, `caffeine update` reads the previous profile and rebuilds at the root. If the old publisher is still installed, the installer links missing skill references under `automation/caffeine/skills/` to their new locations. This keeps saved handoffs readable without changing their receipts. Update any listener service that points to the previous directory. The [listener guide](runtime/lark/README.md#install-the-listener) covers the new paths. Keep using the same environment file and state directory.
 
-The default install and full release include reporting and messaging. For a smaller source install, choose a profile in `automation/caffeine` before running `./install` from the repository root.
+Run `bun run build` for the full build, `bun run build:minimal` for the minimal build, or `bun run build --core-only` for the core-only build. Run `bun run lint` or `bun run typecheck` for individual checks.
 
-| Build | Included commands | Build from `automation/caffeine` |
+The default install and full release include reporting and messaging. For a smaller source install, choose a profile before running `./install` from the repository root.
+
+| Build | Included commands | Build from the repository root |
 | --- | --- | --- |
 | Full | All commands, including Slack and Lark | `sh scripts/build-runtime.sh` |
 | Core only | All local commands, including the board and performance reports | `sh scripts/build-runtime.sh core-only` |
 | Minimal | Delivery, checkpoints, jobs, all runtimes, routes, Blueprint, Benchmark, scoring and Upgrade | `sh scripts/build-runtime.sh minimal` |
 
-Each command installs the dependencies for its profile using Bun or npm’s temporary Bun. To verify a minimal build directly in a fresh checkout, run these commands in `automation/caffeine`.
+Each command installs the dependencies for its profile using Bun or npm’s temporary Bun. To verify a minimal build directly in a fresh checkout, run these commands in the repository root.
 
 ```sh
 bun install --production --omit=optional --frozen-lockfile
 bun run build --minimal
 bun run check:bundles --minimal
-node workflow/blueprint.mjs list --json
+node runtime/workflow/blueprint.mjs list --json
 ```
 
 For core only, omit `--omit=optional` and replace both `--minimal` flags with `--core-only`. The build records the profile and file list in `.node-runtime` and removes omitted bundles. `caffeine update` keeps the selected profile. After a production-only install, repeat the frozen development install above before running the root checks. Saved runs and performance samples survive profile changes.
 
-The [build script](automation/caffeine/scripts/build.ts) minifies Node entry points and shares code across commands. Package every path in `.node-runtime`, including the generated chunks. The `intake-task` scripts share their own chunks so the skill directory can still be copied separately.
+The [build script](scripts/build.ts) minifies Node entry points and shares code across commands. Package every path in `.node-runtime`, including the generated chunks. The `intake-task` scripts share their own chunks so the skill directory can still be copied separately.
 
-From the root, run `bun run --cwd automation/caffeine check:bundles` with the build’s profile flag to verify the manifest, file contents and uncompressed size. The limits are 880 KiB for minimal, 928 KiB for core only and 1,280 KiB for full. Each limit includes the Pi extension and counts each chunk once. The performance CLI's 24 KiB limit includes its shared imports.
+From the root, run `bun run check:bundles` with the build’s profile flag to verify the manifest, file contents and uncompressed size. The limits are 880 KiB for minimal, 928 KiB for core only and 1,280 KiB for full. Each limit includes the Pi extension and counts each chunk once. The performance CLI's 24 KiB limit includes its shared imports.
 
-The [Core isolation workflow](.github/workflows/core-isolation.yml) builds with required dependencies alone, then tests both reduced builds with their omitted source directories removed. The [isolation tests](automation/caffeine/test/core-only.test.ts) check the two required dependencies, reporting imports and the [24 KiB performance CLI limit](docs/bug-faq.md#why-did-the-performance-cli-bundle-grow-to-197-kb). The [live Lark regression check](automation/caffeine/lark/README.md#verify-saved-deliveries-against-lark) runs separately on a configured host.
+The [Core isolation workflow](.github/workflows/core-isolation.yml) builds with required dependencies alone, then tests both reduced builds with their omitted source directories removed. The [isolation tests](tests/runtime/core-only.test.ts) check the two required dependencies, reporting imports and the [24 KiB performance CLI limit](docs/bug-faq.md#why-did-the-performance-cli-bundle-grow-to-197-kb). The [live Lark regression check](runtime/lark/README.md#verify-saved-deliveries-against-lark) runs separately on a configured host.
 
 ## Check the README
 
@@ -53,25 +55,25 @@ Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24
 
 ## Check a change
 
-For a first-party integration, check its interfaces against [Plugin Contract v1](docs/plugin-contract.md). Run `bun run typecheck` from the root to check the declarations, then exercise the affected adapter through its existing tests. Run `bun test ./test/import-boundaries.test.ts` from `automation/caffeine` to check binding ownership and optional imports. Required CI runs this test with development dependencies.
+For a first-party integration, check its interfaces against [Plugin Contract v1](docs/plugin-contract.md). Run `bun run typecheck` from the root to check the declarations, then exercise the affected adapter through its existing tests. Run `bun test ./tests/runtime/import-boundaries.test.ts` from the repository root to check binding ownership and optional imports. Required CI runs this test with development dependencies.
 
 [CI](.github/workflows/ci.yml) runs only the README checks for pull requests limited to `examples/`, Markdown under `docs/`, `README.md` and `CONTRIBUTING.md`. Tests under `examples/` are manual. Changes to skills, scorers, code or workflows still get full CI, even alongside examples. A new commit cancels the previous CI run for that PR.
 
-Full CI splits the Ubuntu tests across three parallel jobs. A fourth Ubuntu job runs lint, type checks, bundle checks, runtime parity and installation tests. Its PR summary compares [bundle bytes and direct dependencies](automation/caffeine/scripts/bundle-report.mjs) against the PR base using the same Bun version. macOS checks installation and filesystem behavior. **CI / required** checks the README result on the short path and requires all five matrix jobs plus core isolation on the full path. The parity job [tests a clean installation](scripts/release/smoke.sh) from the release archive on full CI runs, including every push to `main`.
+Full CI splits the Ubuntu tests across three parallel jobs. A fourth Ubuntu job runs lint, type checks, bundle checks, runtime parity and installation tests. Its PR summary compares [bundle bytes and direct dependencies](scripts/bundle-report.mjs) against the PR base using the same Bun version. macOS checks installation and filesystem behavior. **CI / required** checks the README result on the short path and requires all five matrix jobs plus core isolation on the full path. The parity job [tests a clean installation](scripts/release/smoke.sh) from the release archive on full CI runs, including every push to `main`.
 
-From the root, `bun run test` builds the full runtime, runs the package’s Bun tests, then runs the repository’s Node tests. The [root command test](tests/root-commands.test.mjs) runs all six scripts against a temporary stub package and checks build flags, ordering and early exit on failure. `bun run check` runs lint, type checking, a full build, bundle validation and both test suites in that order. It stops at the first failure and uses the same full build for the remaining steps. For parity and other package-specific checks, see the [automation guide](automation/caffeine/AGENTS.md). To replay one shard from `automation/caffeine`, run `bun test --shard=1/3 --parallel=2 --timings=../../.github/bun-test-timings.json` with the shard number from CI. The [timing hints](.github/bun-test-timings.json) estimate slower files in milliseconds. Bun still discovers new tests automatically.
+From the root, `bun run test` builds the full runtime, runs the runtime’s Bun tests, then runs the repository’s Node tests. The [root command test](tests/root-commands.test.mjs) runs the main scripts with stubbed tools and checks build flags, ordering and early exit on failure. `bun run check` runs lint, type checking, a full build, both test suites and bundle validation in that order. It stops at the first failure and uses the same full build for the remaining steps. For parity and other package-specific checks, see the [automation guide](apps/cli/AGENTS.md). To replay one shard from the repository root, run `bun test ./tests/runtime --shard=1/3 --parallel=2 --timings=.github/bun-test-timings.json` with the shard number from CI. The [timing hints](.github/bun-test-timings.json) estimate slower files in milliseconds. Bun still discovers new tests automatically.
 
 ## Check the Node archive
 
-The [packager](automation/caffeine/scripts/package-runtime.sh) takes installation files, skills, profiles, guides and runtime resources from the release commit. Each profile builds in a temporary directory so packaging preserves the local build. The archive includes every file in its runtime manifest. The delivery benchmark still reads its dispatch fixture at runtime. The archive keeps that fixture and the README artwork. [Documentation links](scripts/release/archive-docs.mjs) to omitted files point to the same commit on GitHub.
+The [packager](scripts/package-runtime.sh) takes installation files, skills, profiles, guides and runtime resources from the release commit. Each profile builds in a temporary directory so packaging preserves the local build. The archive includes every file in its runtime manifest. The delivery benchmark still reads its dispatch fixture at runtime. The archive keeps that fixture and the README artwork. [Documentation links](scripts/release/archive-docs.mjs) to omitted files point to the same commit on GitHub.
 
 From a clean checkout, run the same checks as CI and release preview.
 
 ```sh
 out="$(mktemp -d)"
-sh automation/caffeine/scripts/package-runtime.sh "$out/caffeine-node.tar.gz"
+sh scripts/package-runtime.sh "$out/caffeine-node.tar.gz"
 sh scripts/release/smoke.sh "$out/caffeine-node.tar.gz"
-sh automation/caffeine/scripts/package-runtime.sh --minimal "$out/caffeine-node-minimal.tar.gz"
+sh scripts/package-runtime.sh --minimal "$out/caffeine-node-minimal.tar.gz"
 sh scripts/release/smoke.sh --minimal "$out/caffeine-node-minimal.tar.gz"
 ```
 
@@ -112,7 +114,7 @@ To exercise local delivery with real workers in a throwaway repo:
 /deliver-task Verify local delivery end to end in a disposable repo with a failing README check and a confirmed synthetic issue. Run plan, build, test and independent review. Save the original failure, passing checks, reviewed diff, verdict and any operator approvals.
 ```
 
-Scoring rules are in the [comparison procedure](automation/caffeine/skills/deliver-task/references/compare-runs.md).
+Scoring rules are in the [comparison procedure](skills/deliver-task/references/compare-runs.md).
 
 The [tool output trial](examples/benchmarks/tool-output/README.md) compares a full evidence read, a 2,000-token preview and local context-mode search on five fixed verification tasks.
 

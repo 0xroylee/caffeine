@@ -63,14 +63,14 @@ function forms(f) {
 }
 
 const entries = [
-  ['a checkout', f => checkout],
-  ['the installed link', f => 'caffeine'],
+  ['a checkout', () => checkout],
+  ['the installed link', () => 'caffeine'],
 ];
 
 for (const [setup, command] of entries) {
   test(`caffeine benchmark matches caffeine bench and adds one stderr notice through ${setup}`, t => {
     const f = fixture(t);
-    const entry = command(f);
+    const entry = command();
     for (const [name, args] of Object.entries(forms(f))) {
       const current = f.caffeine(entry, 'bench', ...args);
       const old = f.caffeine(entry, 'benchmark', ...args);

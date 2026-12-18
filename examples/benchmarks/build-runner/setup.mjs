@@ -23,7 +23,7 @@ const config = { node, codex, git: gitPath, bun, source, home: absolute(options.
   model: 'gpt-6.1-terra', effort: 'high', tokenCap: 150000, hardStopMs: 270000,
   cases: join(out, 'cases'), logs: join(out, 'logs'), ledger: join(out, 'calls.jsonl'),
   layout: options.layout ? JSON.parse(readFileSync(absolute(options.layout), 'utf8')) : {
-    cwd: 'automation/caffeine', setup: [[bun, 'install', '--offline', '--frozen-lockfile'], [bun, 'run', 'build']],
+    cwd: '.', legacyCwd: 'automation/caffeine', setup: [[bun, 'install', '--offline', '--frozen-lockfile'], [bun, 'run', 'build']],
     build: [[bun, 'run', 'build']], test: [bun, 'test', '--reporter=junit', '--reporter-outfile={xml}', '{files}'],
     exclude: ['automation/caffeine/dist'] } };
 if (options['spend-limit']) config.spendLimit = Number(options['spend-limit']);

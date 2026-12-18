@@ -1,0 +1,13 @@
+{
+  "name": "@caffeine/runtimes",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@caffeine/core": "workspace:*",
+    "@caffeine/plugin-contract": "workspace:*",
+    "effect": "4.2.0"
+  }
+}

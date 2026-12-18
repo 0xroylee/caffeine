@@ -6,7 +6,7 @@ This example runs one Codex builder session per trial and scores its changes wit
 
 On Apple silicon macOS, install Node 24, Bun 1.4.4 and Git, and sign in to Codex. Harvest a suite of merged Caffeine PRs, then run:
 
-Setup and every trial use `bun install --offline --frozen-lockfile`. First warm Bun's cache by running `bun install --frozen-lockfile` in `automation/caffeine` at each case's starting commit (or once for each distinct starting lockfile). A `setup command failed` rejection can mean the offline cache is missing packages; warm it for that commit and rerun setup.
+Setup and every trial use `bun install --offline --frozen-lockfile`. First warm Bun's cache by running `bun install --frozen-lockfile` at the workspace root (`automation/caffeine` for older revisions) at each case's starting commit (or once for each distinct starting lockfile). A `setup command failed` rejection can mean the offline cache is missing packages; warm it for that commit and rerun setup.
 
 ```sh
 node examples/benchmarks/build-runner/setup.mjs --suite-repo /absolute/path/to/suite-repo --suite own-fixes --source /absolute/path/to/caffeine --out /absolute/path/to/runner

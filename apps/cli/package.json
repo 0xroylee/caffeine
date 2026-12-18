@@ -1,0 +1,11 @@
+{
+  "name": "@caffeine/cli",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@caffeine/core": "workspace:*",
+    "@caffeine/delivery": "workspace:*",
+    "@caffeine/publication": "workspace:*",
+    "effect": "4.2.0"
+  }
+}

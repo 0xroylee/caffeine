@@ -49,7 +49,7 @@ if (lines.length !== 1 || lines[0] !== hash + "  " + name) {
 }
 NODE
     tar -xzf "$stage/$name" -C "$stage"
-    manifest="$stage/caffeine/automation/caffeine/.node-runtime"
+    manifest="$stage/caffeine/.node-runtime"
     [ "$(sed -n '2p' "$manifest")" = profile=minimal ] || fail "Expected a minimal Caffeine release."
     mv "$stage/caffeine" "$home"
 else

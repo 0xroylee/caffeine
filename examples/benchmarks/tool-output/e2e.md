@@ -1,6 +1,6 @@
 # Bounded output through live Paseo workers
 
-On December 13, 2026, a Claude Sonnet 5.5 High coordinator passed the [bounded output rule](../../../automation/caffeine/skills/deliver-task/SKILL.md#bounded-output) to a builder and a separate reviewer, both running GPT-6.2 Sol High in Pi. The local change passed independent review. **The managed assignment receipt remained pending** even though the coordinator received the exact assignment once.
+On December 13, 2026, a Claude Sonnet 5.5 High coordinator passed the [bounded output rule](../../../skills/deliver-task/SKILL.md#bounded-output) to a builder and a separate reviewer, both running GPT-6.2 Sol High in Pi. The local change passed independent review. **The managed assignment receipt remained pending** even though the coordinator received the exact assignment once.
 
 ## What ran
 
@@ -24,8 +24,8 @@ The reviewer searched for `FAIL`, read the matching row from both logs, counted 
 
 To reproduce, invoke the managed handoff from an agent-scoped Paseo CLI, verify the READY reply, send the pinned assignment once and run the same command with `--check-delivery`. Compare the stored assignment text against the coordinator's activity. In this run the original call, status check and repeat confirmation all reported `pending / message-not-observed`. Repeat confirmation returned the original coordinator ID.
 
-The [receipt matcher](../../../automation/caffeine/src/intake-task/initial-delivery.ts) checks `user_message` events. The live activity contained a completed `tool_call` named `agent_message`, with the exact packet in `agentMessage.text` and a `callId`. Replaying that event directly through the built helper reproduced the pending result. A control using the same text in a `user_message` with a message ID returned `received`. Shortened and duplicate control messages remained pending.
+The [receipt matcher](../../../packages/core/src/intake-task/initial-delivery.ts) checks `user_message` events. The live activity contained a completed `tool_call` named `agent_message`, with the exact packet in `agentMessage.text` and a `callId`. Replaying that event directly through the built helper reproduced the pending result. A control using the same text in a `user_message` with a message ID returned `received`. Shortened and duplicate control messages remained pending.
 
-The original 16 dispatch and initial-delivery tests passed despite the mismatch. The [new regression](../../../automation/caffeine/test/dispatch-once.test.ts) covers the live event shape and duplicate evidence across both message types.
+The original 16 dispatch and initial-delivery tests passed despite the mismatch. The [new regression](../../../tests/runtime/dispatch-once.test.ts) covers the live event shape and duplicate evidence across both message types.
 
 After rebuilding the helper, `--check-delivery` on the same archived run returned `received` and exit 0. The saved message ID matched the original call ID and the digest matched the pinned packet. Repeat confirmation returned the same receipt without resending the assignment.

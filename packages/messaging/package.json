@@ -1,0 +1,14 @@
+{
+  "name": "@caffeine/messaging",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@caffeine/core": "workspace:*",
+    "@caffeine/delivery": "workspace:*",
+    "@caffeine/plugin-contract": "workspace:*",
+    "effect": "4.2.0"
+  }
+}

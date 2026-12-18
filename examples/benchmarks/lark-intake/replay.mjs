@@ -4,8 +4,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { createGrill } from "../../../automation/caffeine/src/lark/grill-model.ts";
-import { createGrillFlow } from "../../../automation/caffeine/src/lark/grill-flow.ts";
+import { createGrill } from "../../../apps/lark/src/grill-model.ts";
+import { createGrillFlow } from "../../../apps/lark/src/grill-flow.ts";
 import { gradeBudgetAmount } from "./budget-amount.mjs";
 
 const fixture = JSON.parse(readFileSync(new URL("./cases.json", import.meta.url), "utf8"));
@@ -22,7 +22,7 @@ const root = "synthetic-thread";
 const dir = mkdtempSync(join(tmpdir(), "lark-interview-"));
 let db;
 try {
-  const config = JSON.parse(readFileSync(new URL("../../../automation/caffeine/lark/grill.example.json", import.meta.url), "utf8"));
+  const config = JSON.parse(readFileSync(new URL("../../../runtime/lark/grill.example.json", import.meta.url), "utf8"));
   if (name === "csv") {
     const checkout = join(dir, "warehouse-fixture");
     mkdirSync(join(checkout, "docs"), { recursive: true });

@@ -1,0 +1,12 @@
+{
+  "name": "@caffeine/plugin-contract",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts",
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@caffeine/core": "workspace:*"
+  }
+}

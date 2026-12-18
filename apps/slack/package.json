@@ -1,0 +1,15 @@
+{
+  "name": "@caffeine/slack",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@caffeine/core": "workspace:*",
+    "@caffeine/messaging": "workspace:*",
+    "@caffeine/plugin-contract": "workspace:*"
+  },
+  "devDependencies": {
+    "@chat-adapter/slack": "4.45.0",
+    "@chat-adapter/state-memory": "4.45.0",
+    "chat": "4.45.0"
+  }
+}
