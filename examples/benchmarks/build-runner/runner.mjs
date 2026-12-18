@@ -10,7 +10,7 @@ async function main() {
   const config = JSON.parse(readFileSync(configFile, 'utf8'));
   const { task, blueprint, sample } = JSON.parse(readFileSync(0, 'utf8'));
   const caseFile = join(config.cases, task.id + '.json'), item = JSON.parse(readFileSync(caseFile, 'utf8'));
-  const start = task.startingRepoRefs?.[0]?.split('@').at(-1), merged = task['x-coffee-bean']?.mergedCommit;
+  const start = task.startingRepoRefs?.[0]?.split('@').at(-1), merged = task['x-caffeine']?.mergedCommit;
   if (start !== item.start || merged !== item.merged) throw Error('case commits changed');
   const passedAtStart = new Set(item.passedAtStart), expectedTargets = item.total.filter(id => !passedAtStart.has(id));
   if (!Array.isArray(item.targets) || !item.targets.length || JSON.stringify(item.targets) !== JSON.stringify(expectedTargets)) throw Error('case targets missing or stale; rerun setup');

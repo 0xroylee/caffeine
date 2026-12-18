@@ -1,5 +1,0 @@
-{
-  "stdout": "{\"runId\":\"<UUID>\",\"title\":\"coffee-bean/<UUID>/coordinator/1\",\"token\":\"COORD1-<UUID>\",\"action\":\"resume\",\"delivery\":\"pending\",\"reason\":\"message-not-observed\"}\n",
-  "exitCode": 2,
-  "stderr": ""
-}

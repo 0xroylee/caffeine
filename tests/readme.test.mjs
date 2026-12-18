@@ -3,13 +3,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createWorkflow, step } from '../automation/coffee-bean/src/workflow/engine.ts';
+import { createWorkflow, step } from '../automation/caffeine/src/workflow/engine.ts';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
 const readme = read('README.md');
 const reference = read('docs/cli-reference.md');
-const repo = '0xroylee/coffee-bean-factory';
+const repo = '0xroylee/caffeine';
 
 test('README places fixture limit alongside supported models', () => {
   const line = readme.split('\n').find(row => row.startsWith('| **Models**'));
@@ -47,7 +47,7 @@ test('quick start and installer use the canonical repository', () => {
   const clone = `https://github.com/${repo}.git`;
   assert.ok(readme.includes(`curl -fsSL ${url} | sh`), 'Check the quick-start install URL');
   assert.ok(reference.includes(`curl -fsSL ${url} | sh`), 'Check the CLI reference install URL');
-  assert.ok(reference.includes(`git clone ${clone} && cd coffee-bean-factory`), 'Check clone instructions');
+  assert.ok(reference.includes(`git clone ${clone} && cd caffeine`), 'Check clone instructions');
   assert.ok(install.includes(`COFFEE_BEAN_REPO:-${clone}`), 'Check the installer default');
 });
 
@@ -63,31 +63,31 @@ test('the README and setup guide offer the same copyable chat prompt', () => {
   assert.equal(setupPrompt(readme), setupPrompt(read(path)));
 });
 
-test('README command names agree with bean help and the recovery script', () => {
+test('README command names agree with caffeine help and the recovery script', () => {
   // Read the help once. Never run snippets supplied by a Markdown file.
-  const help = execFileSync(fileURLToPath(new URL('scripts/bean', root)), ['--help'], { encoding: 'utf8' });
-  const commands = [...help.matchAll(/^\s*(?:Usage: )?bean (\w+) (.*)$/gm)];
-  for (const [, example] of [readme, reference].join('\n').matchAll(/(?:^|`)bean ([^`\n]+)(?=`|$)/gm)) {
+  const help = execFileSync(fileURLToPath(new URL('scripts/caffeine', root)), ['--help'], { encoding: 'utf8' });
+  const commands = [...help.matchAll(/^\s*(?:Usage: )?caffeine (\w+) (.*)$/gm)];
+  for (const [, example] of [readme, reference].join('\n').matchAll(/(?:^|`)caffeine ([^`\n]+)(?=`|$)/gm)) {
     if (example === '--help') continue;
     if (example === '--version') {
-      assert.match(help, /^\s*bean --version$/m);
+      assert.match(help, /^\s*caffeine --version$/m);
       continue;
     }
     const [command, ...args] = example.split(' ');
     const usage = commands.find(([, name]) => name === command)?.[2];
-    assert.ok(usage, `Unknown README command: bean ${command}`);
+    assert.ok(usage, `Unknown README command: caffeine ${command}`);
     if (['workflow', 'runtime', 'route', 'delivery', 'performance', 'blueprint', 'checkpoint'].includes(command)) {
       // Help lists both "ls|verify|pick" and "import FILE | report ...".
       const names = usage.split(' | ').flatMap(part => part.split(' ')[0].split('|'));
-      assert.ok(names.includes(args[0]), `Check README subcommand: bean ${example}`);
+      assert.ok(names.includes(args[0]), `Check README subcommand: caffeine ${example}`);
       if (command === 'workflow') {
-        assert.ok(usage.split(' ')[1].split('|').includes(args[1]), `Check workflow action: bean ${example}`);
-        for (const flag of ['--run', '--settings']) assert.ok(args.includes(flag), `Missing ${flag}: bean ${example}`);
+        assert.ok(usage.split(' ')[1].split('|').includes(args[1]), `Check workflow action: caffeine ${example}`);
+        for (const flag of ['--run', '--settings']) assert.ok(args.includes(flag), `Missing ${flag}: caffeine ${example}`);
       }
     }
   }
   assert.ok(readme.includes('`bun run test:recovery`'), 'Document the focused recovery command');
-  assert.ok(JSON.parse(read('automation/coffee-bean/package.json')).scripts['test:recovery']);
+  assert.ok(JSON.parse(read('automation/caffeine/package.json')).scripts['test:recovery']);
 });
 
 test('README delivery diagram follows the default blueprint and checkpoint loop', () => {

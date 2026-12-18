@@ -1,12 +1,12 @@
-# Bounded output on two real Coffee Bean fixes
+# Bounded output on two real Caffeine fixes
 
 On December 13, 2026, all eight implementations passed independent checks. Median estimated model cost fell **19.3%** with the skill guidance. That falls just short of the 20% target. Keep bounded output opt-in. Four matched pairs in one package cannot establish a general saving.
 
 ## What the builders did
 
-We [replayed](README.md#replay-real-code-changes) two changes from Coffee Bean issue #96 at `52e9ef5`, the parent of `fd36c14`. The verification fix had to collapse duplicate mismatch messages while preserving distinct evidence in order. The journal fix had to skip unchanged unkeyed writes, retain keyed receipts and reject saved non-worker roles.
+We [replayed](README.md#replay-real-code-changes) two changes from Caffeine issue #96 at `52e9ef5`, the parent of `fd36c14`. The verification fix had to collapse duplicate mismatch messages while preserving distinct evidence in order. The journal fix had to skip unchanged unkeyed writes, retain keyed receipts and reject saved non-worker roles.
 
-Each task ran twice per variant. A used the implementation assignment from `379a692`. B added the [bounded-output instructions](../../../automation/coffee-bean/skills/deliver-task/SKILL.md#bounded-output) and the matching report guidance. Pi 1.10.0 ran GPT-6.2 Sol at low effort in fresh archives with read, edit, write and shell tools. There was no output filter, plugin, delegated work or programmatic token cap. Each wave ran one A and one B on different tasks. The order per task reversed for the second pair.
+Each task ran twice per variant. A used the implementation assignment from `379a692`. B added the [bounded-output instructions](../../../automation/caffeine/skills/deliver-task/SKILL.md#bounded-output) and the matching report guidance. Pi 1.10.0 ran GPT-6.2 Sol at low effort in fresh archives with read, edit, write and shell tools. There was no output filter, plugin, delegated work or programmatic token cap. Each wave ran one A and one B on different tasks. The order per task reversed for the second pair.
 
 ## Measured usage
 

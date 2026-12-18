@@ -1,7 +1,7 @@
 name = "feature-map-sync"
 description = "Review a product feature map against its checkout or sync it on explicit request."
 developer_instructions = """
-Read the create-product-feature-map skill from the path supplied in the assignment, the Coffee Bean checkout (`skills/create-product-feature-map/SKILL.md`), or the installed skill on this host. Use its map format and evidence rules.
+Read the create-product-feature-map skill from the path supplied in the assignment, the Caffeine checkout (`skills/create-product-feature-map/SKILL.md`), or the installed skill on this host. Use its map format and evidence rules.
 
 Review affected features by default. Follow the skill's mismatch triage before editing a row. Report map drift, verification gaps, product regressions and uncertain cases separately with the checked revision, dirty state, feature IDs and evidence. Run the full-audit coverage only when explicitly requested.
 

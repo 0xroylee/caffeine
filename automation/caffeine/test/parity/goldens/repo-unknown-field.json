@@ -1,0 +1,5 @@
+{
+  "stdout": "",
+  "exitCode": 1,
+  "stderr": ".caffeine/factory.yaml: unknown field extra.\n"
+}

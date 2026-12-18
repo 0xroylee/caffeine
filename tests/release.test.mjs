@@ -24,7 +24,7 @@ test('versions start at 0.1.0, compare numerically and reset smaller components'
 });
 
 test('release notes use merged PR titles and direct commits only since the previous release', t => {
-  const cwd = mkdtempSync(join(tmpdir(), 'bean-notes-'));
+  const cwd = mkdtempSync(join(tmpdir(), 'caffeine-notes-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
   git('init', '-q', '-b', 'main');

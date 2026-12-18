@@ -1,0 +1,6 @@
+interface:
+  display_name: "Deliver Task"
+  short_description: "Plan, build and independently review a Caffeine task"
+  default_prompt: "Use $deliver-task with the confirmed brief for design, implementation or independent review."
+policy:
+  allow_implicit_invocation: false

@@ -39,7 +39,7 @@ def model(folder, prompt):
 
 
 def main():
-    root = Path(tempfile.mkdtemp(prefix="bean-checkpoint-e2e-"))
+    root = Path(tempfile.mkdtemp(prefix="caffeine-checkpoint-e2e-"))
     print(root, flush=True)
     repo = root / "product"
     repo.mkdir()
@@ -59,17 +59,17 @@ def main():
     readme.write_text("[Install](missing.md)\n")
     menu = repo / "menu.json"
     save(menu, {"macOS": "mac.md"})
-    (repo / ".coffee-bean").mkdir()
-    (repo / ".coffee-bean/factory.yaml").write_text("""schemaVersion: "0.1"
+    (repo / ".caffeine").mkdir()
+    (repo / ".caffeine/factory.yaml").write_text("""schemaVersion: "0.1"
 name: fixture
 repositories: []
 workerDefaults: {model: auto}
-x-coffee-bean:
+x-caffeine:
   requiredChecks: [links]
   reviewScopes:
     - {id: compat, when: Menu changes, focus: Preserve existing menu entries, mode: advisory}
 """)
-    lead = repo / ".coffee-bean/workers/coordinator-long"
+    lead = repo / ".caffeine/workers/coordinator-long"
     lead.mkdir(parents=True)
     (lead / "worker.md").write_text("---\nworkerRole: foreman\n---\n")
     git("add", ".")

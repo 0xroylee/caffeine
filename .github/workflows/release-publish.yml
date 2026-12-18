@@ -19,7 +19,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: coffee-bean-release
+  group: caffeine-release
   cancel-in-progress: false
 
 jobs:

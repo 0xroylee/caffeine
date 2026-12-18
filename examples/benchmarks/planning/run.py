@@ -9,7 +9,7 @@ import time
 
 
 HERE = Path(__file__).resolve().parent
-SKILL = Path("automation/coffee-bean/skills/deliver-task")
+SKILL = Path("automation/caffeine/skills/deliver-task")
 LEGACY_SKILL = Path("skills/run-paseo-workflow")
 MODEL = "claude-opus-5-5"
 INSTRUCTION = (

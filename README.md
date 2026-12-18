@@ -1,7 +1,7 @@
-<h1 align="center" id="coffee-bean-factory">
+<h1 align="center" id="caffeine">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="brand/logo/lockup-dark.svg">
-    <img src="brand/logo/lockup.svg" alt="Coffee Bean Factory" width="520">
+    <img src="brand/logo/lockup.svg" alt="Caffeine" width="340">
   </picture>
 </h1>
 
@@ -9,24 +9,16 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/delivery-handbook.md">First pull request</a> ·
   <a href="docs/cli-reference.md">CLI reference</a> ·
-  <a href="https://github.com/0xroylee/coffee-bean-factory/releases">Releases</a>
+  <a href="https://github.com/0xroylee/caffeine/releases">Releases</a>
 </p>
 
 <a id="what-you-get"></a>
 <a id="features"></a>
 <a id="why-coffee-bean"></a>
 <a id="why-coffee-bean-factory"></a>
+<a id="why-caffeine"></a>
 
-Coffee Bean Factory turns a request in Codex or Claude Code into a tested change. A second agent reviews the version that passed your checks. Keep the result locally or open a pull request.
-
-> Add Linux to the install menu. Make sure it opens the Linux guide.
-
-In a [local exercise](examples/benchmarks/planning/README.md#exercise-checkpoint-delivery-locally), the link check passed because the page existed. The reviewer caught that **Linux pointed to macOS**.
-
-```diff
-- "Linux": "mac.md"
-+ "Linux": "linux.md"
-```
+Describe a change in Codex or Claude Code. Caffeine turns it into a plan you can approve. Once you start delivery, a coding agent makes the change, runs your tests, and sends the result to an independent reviewer. Keep the change locally or open a pull request.
 
 <a id="on-demand-invocation"></a>
 <a id="install-on-a-paseo-host"></a>
@@ -37,12 +29,12 @@ In a [local exercise](examples/benchmarks/planning/README.md#exercise-checkpoint
 Open **Codex** or **Claude Code** in your project or an empty folder. Paste this into chat.
 
 ```text
-Set up Coffee Bean Factory for this assistant using this guide.
-https://github.com/0xroylee/coffee-bean-factory/raw/main/docs/install-workdesk.md
+Set up Caffeine for this assistant using this guide.
+https://github.com/0xroylee/caffeine/raw/main/docs/install-workdesk.md
 Ask before changing my project. Then suggest a first task in chat.
 ```
 
-Bean installs for that assistant. In an existing project, it reads your instructions and tests. In an empty folder, it asks what you want to build.
+Caffeine installs for that assistant. In an existing project, it reads your instructions and tests. In an empty folder, it asks what you want to build.
 
 **You choose what changes.** Reply `Apply all`, `Only 1 and 3`, or `Skip all`. Even if you skip every change, you get a first task and a way to check it in chat. [See example replies](docs/install-workdesk.md).
 
@@ -50,6 +42,7 @@ Bean installs for that assistant. In an existing project, it reads your instruct
 <a id="1-check-your-tools"></a>
 <a id="2-install-and-verify-coffee-bean"></a>
 <a id="2-install-and-verify-coffee-bean-factory"></a>
+<a id="2-install-and-verify-caffeine"></a>
 <a id="install-options"></a>
 
 <details>
@@ -58,10 +51,10 @@ Bean installs for that assistant. In an existing project, it reads your instruct
 The terminal installer sets up both assistants. You'll need a Unix shell, curl, Git, and Node.js 24 or later with npm. [Check prerequisites and install options](docs/cli-reference.md#install-from-a-terminal).
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/0xroylee/coffee-bean-factory/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/0xroylee/caffeine/main/install.sh | sh
 ```
 
-Run `bean where` to check the installation path. Then open a new chat in your project. [Install from a clone or release](docs/cli-reference.md#install-options) · [Troubleshoot installation](docs/cli-reference.md#troubleshooting)
+Run `caffeine where` to check the installation path. Then open a new chat in your project. [Install from a clone or release](docs/cli-reference.md#install-options) · [Troubleshoot installation](docs/cli-reference.md#troubleshooting)
 
 </details>
 
@@ -84,20 +77,24 @@ Tell me who it helps and how to test it. Keep it in chat.
 | --- | --- | --- |
 | Plan a change in chat | One signed-in assistant | [Chat setup](#set-up-from-chat) |
 | Keep a reviewed change in your project | A configured host with a builder, independent review, and a project check | [Paseo or Herdr](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) · [Orca](docs/orca.md#switch-a-local-delivery) |
-| Open a reviewed GitHub pull request (PR) | Paseo, the agents for each role, and GitHub write access | [Try a small issue](docs/delivery-handbook.md) · [See a real PR](https://github.com/0xroylee/coffee-bean-factory/pull/189) |
+| Open a reviewed GitHub pull request (PR) | Paseo, the agents for each role, and GitHub write access | [Try a small issue](docs/delivery-handbook.md) · [See a real PR](https://github.com/0xroylee/caffeine/pull/189) |
 | Start in a group conversation | A Slack or Lark connection and a delivery host | [Chat plugins](docs/plugins.md) |
 
-Before work starts, Bean summarizes the change and tests in a brief. Confirm the brief and specify whether Bean may create an issue, commit, push, or open a PR. [Delivery permissions](automation/coffee-bean/skills/deliver-task/references/safety-boundaries.md#1-authorization)
+Before work starts, Caffeine summarizes the change and tests in a brief. Confirm the brief and specify whether Caffeine may create an issue, commit, push, or open a PR. [Delivery permissions](automation/caffeine/skills/deliver-task/references/safety-boundaries.md#1-authorization)
 
 <a id="optional-lark-plugin"></a>
 
-For a [Lark group](automation/coffee-bean/lark/README.md#install-the-listener), reply `confirm and start` when offered. Follow progress in the same thread.
+For a [Lark group](automation/caffeine/lark/README.md#install-the-listener), reply `confirm and start` when offered. Follow progress in the same thread.
 
 <a id="default-delivery-path"></a>
 
 ## How it works
 
-Bean splits the work into checkpoints you can test. Each checkpoint must pass your project's checks and independent review. If a reviewer finds a blocker, Bean fixes it and checks the new version again. The last checkpoint verifies the combined change. [Delivery workflow](docs/executable-blueprints.md) · [Review decisions](automation/coffee-bean/skills/deliver-task/references/review.md#decide-and-act)
+Caffeine splits the work into checkpoints. Each checkpoint must pass your project's checks and independent review. If a reviewer finds a blocker, Caffeine fixes it and checks the new version again.
+
+In [issue #182](https://github.com/0xroylee/caffeine/issues/182), we wanted to shorten a command without breaking existing scripts. Reviewers found that a warning could stop the old command from running. After the fix, a reviewer checked both names with the same inputs. [PR #183](https://github.com/0xroylee/caffeine/pull/183) passed review and merged.
+
+[Delivery workflow](docs/executable-blueprints.md) · [Review decisions](automation/caffeine/skills/deliver-task/references/review.md#decide-and-act)
 
 <details>
 <summary>See the default delivery loop</summary>
@@ -153,13 +150,13 @@ The default Paseo workflow uses these accounts.
 | Build and fix when delegated | Codex | GPT-6.1 Terra, or GPT-6 Luna for mechanical edits | ChatGPT with Codex access |
 | Review independently | Pi | GPT-6.2 Sol through `openai-codex` | ChatGPT with Codex access, signed in through Pi |
 
-Check the [complete defaults and alternatives](automation/coffee-bean/skills/intake-task/references/routes.default.json) or [configure roles](automation/coffee-bean/skills/intake-task/references/routes.md). The Paseo coordinator requires Claude Code.
+Check the [complete defaults and alternatives](automation/caffeine/skills/intake-task/references/routes.default.json) or [configure roles](automation/caffeine/skills/intake-task/references/routes.md). The Paseo coordinator requires Claude Code.
 
 | What we tested | What the results cover |
 | --- | --- |
 | **Models** | Claude runs through Claude Code, GPT through Codex or Pi, and DeepSeek or GLM through OpenCode. OpenCode route verification is tested on fixtures only. |
-| Supervised delivery | [Issue #17 became PR #21](https://github.com/0xroylee/coffee-bean-factory/pull/21). A [Lark request became PR #41](https://github.com/0xroylee/coffee-bean-factory/pull/41) with one host recovery. |
-| Unattended delivery after confirmation | On December 18, 2026, [PR #189](https://github.com/0xroylee/coffee-bean-factory/pull/189) merged about five minutes after delivery started, with independent review and no intervention after dispatch. [PR #183](https://github.com/0xroylee/coffee-bean-factory/pull/183) and [PR #185](https://github.com/0xroylee/coffee-bean-factory/pull/185) also merged after review. PR #185 includes the first real Benchmark run. These examples all come from this repository. |
+| Supervised delivery | [Issue #17 became PR #21](https://github.com/0xroylee/caffeine/pull/21). A [Lark request became PR #41](https://github.com/0xroylee/caffeine/pull/41) with one host recovery. |
+| Unattended delivery after confirmation | On December 18, 2026, [PR #189](https://github.com/0xroylee/caffeine/pull/189) merged about five minutes after delivery started, with independent review and no intervention after dispatch. [PR #183](https://github.com/0xroylee/caffeine/pull/183) and [PR #185](https://github.com/0xroylee/caffeine/pull/185) also merged after review. PR #185 includes the first real Benchmark run. These examples all come from this repository. |
 | Local hosts | [Runtime tests](docs/runtime-adapter-plan.md#v1-support-targets) cover specific versions on Apple silicon macOS. Herdr used a simulated model. The [Orca exercise](docs/orca.md#evidence-and-recovery) used a local test model. |
 
 </details>
@@ -170,9 +167,9 @@ Check the [complete defaults and alternatives](automation/coffee-bean/skills/int
 
 | To do this | Run |
 | --- | --- |
-| Check what's installed | `bean --version` |
-| See the workflow and active jobs | `bean board` |
-| Inspect a saved run | `bean board --run <run-directory> --snapshot` |
+| Check what's installed | `caffeine --version` |
+| See the workflow and active jobs | `caffeine board` |
+| Inspect a saved run | `caffeine board --run <run-directory> --snapshot` |
 
 <a id="faq"></a>
 <a id="installation-and-cost"></a>
@@ -182,25 +179,25 @@ Check the [complete defaults and alternatives](automation/coffee-bean/skills/int
 
 [All commands](docs/cli-reference.md#commands) · [Accounts and costs](docs/cli-reference.md#installation-and-cost) · [Permissions](docs/cli-reference.md#usage-and-permissions) · [Recovery](docs/cli-reference.md#recovery) · [Troubleshooting](docs/cli-reference.md#troubleshooting)
 
-<a id="build-on-coffee-bean"></a>
+<a id="build-on-caffeine"></a>
 
 <a id="advanced-documentation"></a>
 
 ## Documentation
 
 - [Architecture and components](docs/architecture.md) · [Delivery handbook](docs/delivery-handbook.md) · [Release notes](docs/updates.md)
-- [Lark progress and reports](automation/coffee-bean/lark/README.md#check-progress-and-reports) · [Terminal board](#common-commands) · [Local jobs](docs/runtime-adapter-plan.md#run-local-jobs)
-- [Review decisions](automation/coffee-bean/skills/deliver-task/references/review.md#decide-and-act) · [Screenshots and recordings](automation/coffee-bean/skills/deliver-task/references/review.md#visible-ui-captures) · [Budgets](automation/coffee-bean/skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
-- [Project settings](automation/coffee-bean/skills/intake-task/references/repo-config.md) · [Feature map](docs/feature-map.md) · [Brand kit](brand/README.md)
+- [Lark progress and reports](automation/caffeine/lark/README.md#check-progress-and-reports) · [Terminal board](#common-commands) · [Local jobs](docs/runtime-adapter-plan.md#run-local-jobs)
+- [Review decisions](automation/caffeine/skills/deliver-task/references/review.md#decide-and-act) · [Screenshots and recordings](automation/caffeine/skills/deliver-task/references/review.md#visible-ui-captures) · [Budgets](automation/caffeine/skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
+- [Project settings](automation/caffeine/skills/intake-task/references/repo-config.md) · [Feature map](docs/feature-map.md) · [Brand kit](brand/README.md)
 
-For a confirmed brief, use `/deliver-task` in Claude Code, `$deliver-task` in Codex, or `/skill:deliver-task` in Pi. The [`run-paseo-workflow` alias](automation/coffee-bean/skills/run-paseo-workflow/SKILL.md) still works for saved handoffs.
+For a confirmed brief, use `/deliver-task` in Claude Code, `$deliver-task` in Codex, or `/skill:deliver-task` in Pi. The [`run-paseo-workflow` alias](automation/caffeine/skills/run-paseo-workflow/SKILL.md) still works for saved handoffs.
 
 <a id="set-up-a-product-project"></a>
 
 <details>
 <summary>Set up a project with the Codex script</summary>
 
-For scripted setup, run `node scripts/setup-project.mjs /path/to/project` from a persistent Coffee Bean Factory checkout with a signed-in Codex CLI. The [setup script](scripts/setup-project.mjs) installs for both assistants, creates or syncs the feature map with Codex, and offers to update `AGENTS.md` and `CLAUDE.md`.
+For scripted setup, run `node scripts/setup-project.mjs /path/to/project` from a persistent Caffeine checkout with a signed-in Codex CLI. The [setup script](scripts/setup-project.mjs) installs for both assistants, creates or syncs the feature map with Codex, and offers to update `AGENTS.md` and `CLAUDE.md`.
 
 For a choice of project changes or to use Claude Code alone, use [chat setup](#set-up-from-chat).
 
@@ -236,4 +233,4 @@ For a choice of project changes or to use Claude Code alone, use [chat setup](#s
 
 ## Contributing
 
-See the [contribution guide](CONTRIBUTING.md) for source builds, checks, and releases. For changes to recovery, run `bun run test:recovery` from `automation/coffee-bean` to test Paseo and Herdr.
+See the [contribution guide](CONTRIBUTING.md) for source builds, checks, and releases. For changes to recovery, run `bun run test:recovery` from `automation/caffeine` to test Paseo and Herdr.

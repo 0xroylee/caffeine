@@ -1,8 +1,8 @@
-# Coffee Bean Factory brand kit
+# Caffeine brand kit
 
-[Open the gallery](index.html) to compare logo sizes, meet the crew and download the artwork. Write **Coffee Bean Factory** in prose and **Bean** for the foreman. The command is `bean`.
+[Open the gallery](index.html) to compare logo sizes, meet the crew and download the artwork. Write **Caffeine** in prose and **Bean** for the foreman. The command is `caffeine`.
 
-![Coffee Bean Factory. Requests in. Reviewed pull requests out.](social/readme-hero.svg)
+![Caffeine. Requests in. Reviewed pull requests out.](social/readme-hero.svg)
 
 ## Choose an asset
 
@@ -17,7 +17,7 @@
 | README, 1280 × 440 | [Light](social/readme-hero.svg) · [Dark](social/readme-hero-dark.svg) |
 | Repository social preview, 1200 × 630 | [PNG for upload](png/og-card.png) · [SVG](social/og-card.svg) |
 
-Use the square avatar as supplied. It leaves room for a circular crop. At sizes below 32px, use the single coffee bean. Keep the lettering proportional and leave at least half a capital letter’s height clear on every side. The first O carries the bean crease.
+Use the square avatar as supplied. It leaves room for a circular crop. At sizes below 32px, use the single coffee bean. Keep the lettering proportional and leave at least half a capital letter’s height clear on every side.
 
 ## Meet the crew
 

@@ -1,0 +1,5 @@
+{
+  "stdout": "{\n  \"schemaVersion\": 2,\n  \"baseline_commit\": \"4afac0666a19a92fa49aa5d5952b1ee99e96cf61\",\n  \"settings_tree\": \"fbfba5ce21cda8daab86388284b0196cc3a62f2a\",\n  \"required_checks\": [\n    \"unit\",\n    \"docs\"\n  ],\n  \"models\": {\n    \"build\": {\n      \"effort\": \"high\"\n    }\n  }\n}\n",
+  "exitCode": 0,
+  "stderr": ""
+}

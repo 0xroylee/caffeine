@@ -7,10 +7,10 @@ import test from 'node:test';
 import { archive, digest, github, savePreview } from '../scripts/release/controller.mjs';
 import { download, publish } from '../scripts/release/publish.mjs';
 
-const approval = { repo: 'example/bean', runId: '31', sha: 'a'.repeat(40), version: 'v0.1.0' };
+const approval = { repo: 'example/caffeine', runId: '31', sha: 'a'.repeat(40), version: 'v0.1.0' };
 
 function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'bean-release-'));
+  const dir = mkdtempSync(join(tmpdir(), 'caffeine-release-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, archive), 'test archive');
   savePreview(dir, { ...approval, current: null, bump: 'patch' }, '# Notes\n');
@@ -20,7 +20,7 @@ function fixture(t) {
   const state = {
     preview: { repository, head_repository: repository, path: '.github/workflows/release-preview.yml',
       event: 'workflow_dispatch', head_branch: 'main', head_sha: approval.sha, run_attempt: 1, conclusion: 'success' },
-    item: { id: 12, name: 'coffee-bean-preview', digest: 'sha256:' + digest(zip),
+    item: { id: 12, name: 'caffeine-preview', digest: 'sha256:' + digest(zip),
       expires_at: new Date(Date.now() + 3600000), created_at: new Date() },
     head: approval.sha, releases: [], tags: [], assets: new Map(), writes: [],
   };
@@ -134,12 +134,12 @@ test('artifact redirects and release asset downloads use their respective API me
     requests.push([new URL(url).pathname, headers.Accept]);
     return new Response(bytes);
   });
-  const api = github('example/bean', 'fixture');
+  const api = github('example/caffeine', 'fixture');
   for (const path of ['actions/artifacts/12/zip', 'releases/assets/9']) {
     assert.deepEqual(await api(path, { binary: true }), bytes);
   }
   assert.deepEqual(requests, [
-    ['/repos/example/bean/actions/artifacts/12/zip', 'application/vnd.github+json'],
-    ['/repos/example/bean/releases/assets/9', 'application/octet-stream'],
+    ['/repos/example/caffeine/actions/artifacts/12/zip', 'application/vnd.github+json'],
+    ['/repos/example/caffeine/releases/assets/9', 'application/octet-stream'],
   ]);
 });

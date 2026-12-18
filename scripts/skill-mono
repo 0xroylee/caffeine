@@ -1,6 +1,6 @@
 #!/bin/sh
 # Deprecated name kept so installs from before the rename keep working.
-# Run `bean update` once; it installs the `bean` command.
+# Run `caffeine update` once; it installs the `caffeine` command.
 set -eu
 entry=$0
 while [ -L "$entry" ]; do
@@ -10,5 +10,5 @@ while [ -L "$entry" ]; do
         *) entry=$(dirname "$entry")/$target ;;
     esac
 done
-echo "skill-mono is now called bean. This alias will be removed in a later release." >&2
-exec "$(dirname "$entry")/bean" "$@"
+echo "skill-mono is now called caffeine. This alias will be removed in a later release." >&2
+exec "$(dirname "$entry")/caffeine" "$@"
