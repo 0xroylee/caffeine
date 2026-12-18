@@ -1,0 +1,3 @@
+---
+workerRole: foreman
+---
