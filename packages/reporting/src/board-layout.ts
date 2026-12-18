@@ -20,6 +20,8 @@ export const pages = [
   "Performance",
 ] as const;
 export type Page = (typeof pages)[number];
+export const colorEnabled = (env: NodeJS.ProcessEnv, depth: number) =>
+  !env.NO_COLOR && env.TERM !== "dumb" && depth > 1;
 export const clean = (s: string) =>
   stripVTControlCharacters(s)
     .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
@@ -40,13 +42,31 @@ function clip(text: string, width: number) {
   return out + "…";
 }
 
-function wrap(text: string, width: number): string[] {
+function wrap(text: string, width: number, cell = false): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of text.trim().split(/\s+/u)) {
     const next = line ? line + " " + word : word;
     if (stringWidth(next) <= width) {
       line = next;
+      continue;
+    }
+    if (cell && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word)) {
+      const units: string[] = [];
+      const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+      for (const { segment } of segments.segment(word)) {
+        if (!cjk.test(segment) && units.length && !cjk.test(units[units.length - 1]!)) units[units.length - 1] += segment;
+        else units.push(segment);
+      }
+      if (line) {
+        if (stringWidth(line) < width) line += " ";
+        else { lines.push(line); line = ""; }
+      }
+      for (const unit of units) {
+        const part = clip(unit, width);
+        if (line && stringWidth(line) + stringWidth(part) > width) { lines.push(line.trimEnd()); line = ""; }
+        line += part;
+      }
       continue;
     }
     // CJK can break between graphemes. Keep Latin words and paths together
@@ -56,6 +76,10 @@ function wrap(text: string, width: number): string[] {
     } else {
       if (line) lines.push(line);
       line = "";
+    }
+    if (cell && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(word) && stringWidth(word) > width) {
+      lines.push(clip(word, width));
+      continue;
     }
     let used = stringWidth(line);
     for (const { segment } of segments.segment(word)) {
@@ -75,24 +99,22 @@ function wrap(text: string, width: number): string[] {
 
 // Use the terminal's own palette so light and dark profiles can choose readable colors.
 const chalk = new Chalk({ level: 1 });
-const styles = {
-  normal: (s: string) => s,
-  title: chalk.bold,
-  accent: chalk.cyan.bold,
+export const tokens = {
+  text: (s: string) => s,
+  muted: chalk.gray,
   dim: chalk.dim,
-  active: chalk.bold,
-  tab: chalk.bgCyan.black.bold,
-  running: chalk.blue.bold,
-  waiting: chalk.yellow.bold,
-  blocked: chalk.red.bold,
-  ready: chalk.green.bold,
-  review: chalk.magenta.bold,
+  accent: chalk.cyan,
+  success: chalk.green,
+  warning: chalk.yellow,
+  error: chalk.red,
+  selected: chalk.bgBlue,
+  title: chalk.bold,
 };
-type Tone = keyof typeof styles;
+type Tone = keyof typeof tokens;
 type Span = { text: string; tone: Tone };
-type Line = Span & { spans?: Span[] };
-const line = (text: string, tone: Tone = "normal"): Line => ({ text: clean(text), tone });
-function rich(spans: Span[], tone: Tone = "normal"): Line {
+type Line = Span & { spans?: Span[]; heading?: boolean };
+const line = (text: string, tone: Tone = "text"): Line => ({ text: clean(text), tone });
+function rich(spans: Span[], tone: Tone = "text"): Line {
   return {
     text: spans
       .map((s) => s.text)
@@ -104,13 +126,14 @@ function rich(spans: Span[], tone: Tone = "normal"): Line {
 }
 const graphLabel = (text: string) => clean(text).replace(/\s+/gu, " ").trim();
 const graphLine = (row: { spans: { text: string; tone?: Tone | undefined }[] }) =>
-  rich(row.spans.map((span) => ({ text: span.text, tone: span.tone ?? "normal" })));
-const divider = (width: number) => line("─".repeat(width), "dim");
+  rich(row.spans.map((span) => ({ text: span.text, tone: span.tone ?? "text" })));
+const divider = (width: number) => line("─".repeat(width), "muted");
+const section = (label: string): Line => ({ ...line("[" + label + "]", "accent"), heading: true });
 
 function paint(item: Line, width: number, color: boolean) {
   const fitted = clip(item.text, width);
   if (!color) return fitted;
-  if (!item.spans) return styles[item.tone](fitted);
+  if (!item.spans) return tokens[item.tone](fitted);
   // The layout owns the boundaries. Apply ANSI only after clipping whole graphemes.
   const truncated = fitted !== item.text;
   let remaining = fitted.length - (truncated ? 1 : 0);
@@ -118,30 +141,30 @@ function paint(item: Line, width: number, color: boolean) {
   for (const part of item.spans) {
     if (remaining <= 0) break;
     const value = part.text.slice(0, remaining);
-    output += styles[part.tone](value);
+    output += tokens[part.tone](value);
     remaining -= value.length;
   }
-  return styles[item.tone](output + (truncated ? "…" : ""));
+  return tokens[item.tone](output + (truncated ? "…" : ""));
 }
 
 function stateTone(state: string): Tone {
   switch (state) {
     case "blocked":
     case "failed":
-      return "blocked";
+      return "error";
     case "queued":
     case "issue filing pending":
     case "awaiting confirmation":
-      return "waiting";
+      return "warning";
     case "running":
     case "started":
-      return "running";
+      return "accent";
     case "review-ready":
     case "brief saved on Board":
     case "ready for kickoff":
-      return "ready";
+      return "success";
     default:
-      return "normal";
+      return "text";
   }
 }
 
@@ -169,6 +192,10 @@ export function readBoardPolicy(): PolicyView {
 
 type TableRow = { cells: string[]; tones?: Tone[]; selected?: boolean };
 const row = (...cells: string[]): TableRow => ({ cells });
+function append<T>(target: T[], ...sources: T[][]): T[] {
+  for (const source of sources) for (const item of source) target.push(item);
+  return target;
+}
 function table(width: number, labels: string[], sizes: number[], rows: TableRow[], single = false) {
   const gap = "  ";
   const flexible = Math.max(
@@ -179,9 +206,9 @@ function table(width: number, labels: string[], sizes: number[], rows: TableRow[
   function format(record: TableRow, truncate: boolean, tone: Tone): Line[] {
     const columns = record.cells.map((value, i) => {
       const text = clean(value);
-      return truncate ? [clip(text, cols[i]!)] : wrap(text, cols[i]!);
+      return truncate ? [clip(text, cols[i]!)] : wrap(text, cols[i]!, true);
     });
-    const count = Math.max(...columns.map((c) => c.length));
+    const count = columns.reduce((largest, column) => Math.max(largest, column.length), 0);
     return Array.from({ length: count }, (_, index) => {
       const spans: Span[] = [];
       for (const [i, column] of columns.entries()) {
@@ -193,11 +220,36 @@ function table(width: number, labels: string[], sizes: number[], rows: TableRow[
       return rich(spans, tone);
     });
   }
-  const lines = [...format({ cells: labels }, true, "accent"), divider(width)];
+  const lines = format({ cells: labels }, true, "muted");
   for (const record of rows)
-    lines.push(...format(record, single, record.selected ? "active" : "normal"));
+    for (const item of format(record, single, record.selected ? "selected" : "text")) lines.push(item);
   return lines;
 }
+
+function catalog(width: number, label: string, rows: TableRow[]) {
+  let size = 1;
+  for (const record of rows) size = Math.max(size, stringWidth(clean(record.cells[0] ?? "")));
+  size = Math.min(size, width);
+  const lines = [section(label)];
+  for (const record of rows) {
+    const key = clean(record.cells[0] ?? "");
+    const value = clean(record.cells[1] ?? "");
+    let widest = 0;
+    for (const word of value.split(/\s+/u)) widest = Math.max(widest, stringWidth(word));
+    if (!value.trim()) lines.push(line(clip(key, width), record.tones?.[0]));
+    else if (size + 2 + widest <= width) {
+      const formatted = table(width, ["", ""], [size, 0], [record]);
+      for (const item of formatted.slice(1)) lines.push(item);
+    } else {
+      lines.push(line(clip(key, width), record.tones?.[0]));
+      for (const part of wrap(value, Math.max(1, width - 2), true))
+        lines.push(line("  " + part, record.tones?.[1]));
+    }
+  }
+  return lines;
+}
+
+const previewTones = { accent: "accent", running: "accent", waiting: "warning", blocked: "error", ready: "success", review: "accent" } as const;
 
 function issueNumber(url: string | null) {
   const id = url?.match(/\/(?:issues|pull)\/(\d+)$/)?.[1];
@@ -218,47 +270,47 @@ function body(
   const budget=flow && recovery(flow);
   const reviewStopped = flow && budget?.reviewRoundsRemaining===0 &&
     flow.blueprint.stages[flow.stage]?.action==="fix";
-  const workflowHeader = flow ? [
+  const workflowHeader = flow ? append([
     line(clean(flow.runtime + " → " + flow.target + " · " + flow.checkpoints[flow.index] +
       " · Round " + (reviewStopped ? flow.round-1 : flow.round) + " · " +
       (reviewStopped ? "Blocked" : flow.stage === "end" ? "Completed" : flow.blueprint.stages[flow.stage]!.label)), "accent"),
-    ...(budget && flow.stage!=="end" && budget.remaining!==null?note("Attempts remaining "+budget.remaining+
+    ], (budget && flow.stage!=="end" && budget.remaining!==null?note("Attempts remaining "+budget.remaining+
       (budget.remaining>0 && budget.reviewRoundsRemaining!==0 && budget.investigate && flow.blueprint.stages[flow.stage]?.action==="fix" ? " · Investigate and replan":"")):[]),
-    ...(budget?.reviewRoundsRemaining!==undefined && flow.stage!=="end" && flow.blueprint.stages[flow.stage]?.action!=="deliver"
+    (budget?.reviewRoundsRemaining!==undefined && flow.stage!=="end" && flow.blueprint.stages[flow.stage]?.action!=="deliver"
       ? note(budget.reviewRoundsRemaining===0?"Review round limit reached · Keep frozen evidence":"Review rounds remaining "+budget.reviewRoundsRemaining):[]),
-    ...note("Blueprint " + flow.blueprint.digest.slice(0,12) + " · " + flow.history.length + " transitions" +
-      (flow.tree ? " · Tree " + flow.tree.slice(0,12) : "")),
-  ] : [];
+    note("Blueprint " + flow.blueprint.digest.slice(0,12) + " · " + flow.history.length + " transitions" +
+      (flow.tree ? " · Tree " + flow.tree.slice(0,12) : ""))) : [];
   if (page === "Performance") {
     const data = view.performance;
     if (!data) return note("Performance records not loaded. Refresh to view them.");
-    const lines = [...note("Filters: " + data.filters)];
-    if (data.notice) lines.push(...note(data.notice));
-    if (!data.samples.length) return [...lines, ...note("No performance samples match these filters.")];
+    const lines = note("Filters: " + data.filters);
+    if (data.notice) append(lines, note(data.notice));
+    if (!data.samples.length) return append(lines, note("No performance samples match these filters."));
     const groups = summarize(data.samples);
     const format = (m: { mean: number; count: number } | undefined, suffix = "") =>
       m ? `${Number(m.mean.toFixed(1))}${suffix} (${m.count})` : "—";
     for (const group of groups) {
-      lines.push(line(""), ...note(`${group.source}${group.suite ? " · suite " + group.suite : ""} · ${group.runtime} · ${group.role} · ${group.category} · ${group.complexity} · ${group.provider}${group.effort ? " · " + group.effort : ""}`));
+      lines.push(line(""));
+      append(lines, note(`${group.source}${group.suite ? " · suite " + group.suite : ""} · ${group.runtime} · ${group.role} · ${group.category} · ${group.complexity} · ${group.provider}${group.effort ? " · " + group.effort : ""}`));
       const values = [group.model, String(group.count), format(group.firstPass && { mean: group.firstPass.mean * 100, count: group.firstPass.count }, "%"), format(group.defects), format(group.retries), format(group.freshTokens), format(group.durationMs && { mean: group.durationMs.mean / 1000, count: group.durationMs.count }, "s")];
       if (width < 75) {
-        lines.push(...note(`Model ${values[0]} · Count ${values[1]} · First pass ${values[2]} · Defects ${values[3]} · Retries ${values[4]} · Fresh ${values[5]} · Time ${values[6]}`));
+        append(lines, note(`Model ${values[0]} · Count ${values[1]} · First pass ${values[2]} · Defects ${values[3]} · Retries ${values[4]} · Fresh ${values[5]} · Time ${values[6]}`));
       } else {
-        lines.push(...table(width, ["MODEL", "COUNT", "FIRST PASS", "DEFECTS", "RETRIES", "FRESH", "TIME"], [0, 5, 13, 10, 10, 12, 10], [row(...values)], true));
+        append(lines, table(width, ["MODEL", "COUNT", "FIRST PASS", "DEFECTS", "RETRIES", "FRESH", "TIME"], [0, 5, 13, 10, 10, 12, 10], [row(...values)], true));
       }
       const more = [group.score && "Score "+format(group.score), group.cacheRead && "Cache reads "+format(group.cacheRead), group.interruptions && "Interruptions "+format(group.interruptions), group.regressions && "Regressions "+format(group.regressions)].filter(Boolean);
-      if(more.length)lines.push(...note(more.join(" · ")));
+      if(more.length) append(lines, note(more.join(" · ")));
     }
-    lines.push(line(""), line("Recommendations", "title"));
+    lines.push(line(""), section("Recommendations"));
     const suggestions = recommend(data.recommendationSamples ?? data.samples);
-    lines.push(...(suggestions.length ? suggestions.flatMap(note) : note("No recommendation: insufficient complete matched evidence or no qualifying efficiency advantage.")));
-    lines.push(...note("Averages include only reported values. Parentheses show sample counts. Recommendations include all dates and statuses for visible trial suites. Trial and delivery samples are separate."));
+    append(lines, suggestions.length ? suggestions.flatMap(note) : note("No recommendation: insufficient complete matched evidence or no qualifying efficiency advantage."));
+    append(lines, note("Averages include only reported values. Parentheses show sample counts. Recommendations include all dates and statuses for visible trial suites. Trial and delivery samples are separate."));
     return lines;
   }
   if (page === "Checkpoints") {
     if (flow && !view.progress)
-      return [...workflowHeader, ...flow.checkpoints.map((id,index) =>
-        line(clean((flow.stage==="end" || index < flow.index ? "✓ " : index===flow.index ? "● " : "○ ") + id)))];
+      return append(workflowHeader, flow.checkpoints.map((id,index) =>
+        line(clean((flow.stage==="end" || index < flow.index ? "✓ " : index===flow.index ? "● " : "○ ") + id))));
     if (!view.progress)
       return note(
         view.progressNotice ??
@@ -274,30 +326,30 @@ function body(
       for (const part of wrap(clean(text), Math.max(1, width - indent.length)))
         rows.push(line(indent + part, tone));
     };
-    rows.push(...workflowHeader);
-    add(data.title, "title");
+    append(rows, workflowHeader);
+    add(data.title, "text");
     if (view.localRun && data.issue) add(data.issue, "dim");
     add(
       passed + "/" + items.length + " passed  ·  Revision " + data.revision + "  ·  " + savedAt,
       "accent",
     );
-    add("User action  " + (data.action ?? "None"), data.action ? "waiting" : "normal");
+    add("User action  " + (data.action ?? "None"), data.action ? "warning" : "text");
     for (const unit of data.units) {
       rows.push(line(""));
       const tokens = unit.freshTokens;
       const usage = tokens
         ? `${tokens.used}/${tokens.limit} (${Math.floor((100 * tokens.used) / tokens.limit)}%)`
         : "unreported";
-      add(unit.id + "  ·  Fresh tokens  " + usage, "title");
+      add(unit.id + "  ·  Fresh tokens  " + usage, "text");
       for (const c of unit.checkpoints) {
         const [symbol, tone] = (
           {
-            passed: ["✓", "ready"],
+            passed: ["✓", "success"],
             pending: ["○", "dim"],
-            reviewing: ["●", "review"],
-            building: ["●", "running"],
-            blocked: ["!", "blocked"],
-            correcting: ["↻", "waiting"],
+            reviewing: ["●", "accent"],
+            building: ["●", "accent"],
+            blocked: ["!", "error"],
+            correcting: ["↻", "warning"],
           } as const
         )[c.state];
         const round = c.round ? " · Round " + c.round : "";
@@ -308,10 +360,10 @@ function body(
             r.mode === "advisory"
               ? "dim"
               : r.status === "PASS"
-                ? "ready"
+                ? "success"
                 : r.status === "IN_PROGRESS"
-                  ? "review"
-                  : "blocked";
+                  ? "accent"
+                  : "error";
           add(r.scope + "  ·  " + r.mode + "  ·  " + r.status, color, "    ");
         }
       }
@@ -324,7 +376,7 @@ function body(
     if (flow) {
       let id = flow.blueprint.start;
       while (id !== "end") { ids.push(id); id = stages![id]!.next.pass!; }
-      ids.push(...Object.keys(stages!).filter(key => !ids.includes(key)));
+      append(ids, Object.keys(stages!).filter(key => !ids.includes(key)));
     }
     const items = ids.map(key => {
       const running = stages?.[key];
@@ -334,44 +386,38 @@ function body(
       const transitions = running
         ? Object.entries(running.next).map(([label, target]) => ({ target, label }))
         : Object.entries(preview!.next ?? {}).map(([target, label]) => ({ target, label }));
-      const detail = [running ? running.check : preview?.summary, ...transitions.map(edge =>
-        edge.label + " → " + (flow ? stages?.[edge.target]?.label ?? "End" : blueprint.stages[edge.target]!.label))].filter(Boolean).join(" · ");
+      const detail = [running ? running.check : preview?.summary].concat(transitions.map(edge =>
+        edge.label + " → " + (flow ? stages?.[edge.target]?.label ?? "End" : blueprint.stages[edge.target]!.label))).filter(Boolean).join(" · ");
       const last = flow?.history.findLast(event => event.stage === key && event.checkpoint === flow.checkpoints[flow.index]);
-      const [prefix, tone] = flow?.stage === key ? ["● ", "running"] as const : last?.outcome === "pass" ? ["✓ ", "ready"] as const : last?.outcome === "fail" ? ["! ", "blocked"] as const : ["", flow ? "normal" : preview?.tone ?? "normal"] as const;
+      const [prefix, tone] = flow?.stage === key ? ["● ", "accent"] as const : last?.outcome === "pass" ? ["✓ ", "success"] as const : last?.outcome === "fail" ? ["! ", "error"] as const : ["", flow || !preview?.tone ? "text" : previewTones[preview.tone]] as const;
       return { label, owner, detail, transitions, prefix, tone };
     });
-    const graphIds = items.some(item => item.transitions.some(edge => edge.target === "end")) && flow ? [...ids, "end"] : ids;
-    const nodes: GraphNode[] = items.map(item => ({ text: graphLabel(item.prefix + item.label), ...(item.tone === "normal" ? {} : { tone: item.tone }) }));
+    const graphIds = items.some(item => item.transitions.some(edge => edge.target === "end")) && flow ? ids.concat("end") : ids;
+    const nodes: GraphNode[] = items.map(item => ({ text: graphLabel(item.prefix + item.label), ...(item.tone === "text" ? {} : { tone: item.tone }) }));
     if (graphIds.length > ids.length) nodes.push({ text: "End" });
     const edges: GraphEdge[] = items.flatMap((item, from) => item.transitions.map(edge => ({ from, to: graphIds.indexOf(edge.target), label: graphLabel(edge.label) })));
     const art = renderGraph(nodes, edges, width);
-    const graph = art ? [...art.map(graphLine), line(""), ...items.flatMap(item => legend(item.label, item.owner, item.detail))] : table(
+    const graph = art ? append(art.map(graphLine), [line("")], items.flatMap(item => legend(item.label, item.owner, item.detail))) : table(
       width,
       compact ? ["STAGE", "OWNER / HANDOFF"] : ["STAGE", "OWNER", "HANDOFF"],
       compact ? [flow ? 16 : 9, 0] : [flow ? 20 : 9, flow ? 20 : 21, 0],
       items.map((item): TableRow => ({
         cells: compact ? [item.prefix + item.label, item.detail ? item.owner + " · " + item.detail : item.owner] : [item.prefix + item.label, item.owner, item.detail],
-        // The table keeps its baseline tones; only the graph colours a failed stage.
-        tones: [flow && item.tone === "blocked" ? "normal" : item.tone],
+        tones: [item.tone],
       })),
     );
-    if (flow) return [...workflowHeader, ...graph];
+    if (flow) return append(workflowHeader, graph);
     const t = view.selected;
     if (t)
-      graph.push(
-        line(""),
-        line("Selected thread", "title"),
-        ...table(
-          width,
-          ["FIELD", "VALUE"],
-          [8, 0],
+      append(graph, [line("")], catalog(
+          width - 2,
+          "Selected thread",
           [
             row("Root", t.root),
             ...(t.issue ? [row("Issue", t.issue)] : []),
             ...(t.pr ? [row("PR", t.pr)] : []),
           ],
-        ),
-      );
+        ));
     return graph;
   }
   if (page === "Threads") {
@@ -385,16 +431,16 @@ function body(
           ...(compact ? [] : [issueNumber(t.issue)]),
         ],
         selected: t.root === view.selected?.root,
-        tones: ["tab", "normal", stateTone(stage(t)), "accent"],
+        tones: ["accent", "text", stateTone(stage(t)), "accent"],
       }),
     );
-    return table(
+    return append([section("Threads")], table(
       width,
       compact ? ["", "THREAD", "STATE"] : ["", "THREAD", "STATE", "ISSUE"],
       compact ? [1, 0, Math.min(18, Math.floor(width / 3))] : [1, 0, 20, 7],
       rows,
       true,
-    );
+    ));
   }
   if (page === "Activity") {
     if (!view.events.length) return note("No recorded activity.");
@@ -407,126 +453,109 @@ function body(
         ? d.toISOString().slice(0, 19).replace("T", " ")
         : "?";
       if (compact && day !== stamp.slice(0, 10)) {
-        if (rows.length) lines.push(...table(width, ["UTC", "EVENT"], [8, 0], rows), line(""));
+        if (rows.length) append(lines, table(width, ["UTC", "EVENT"], [8, 0], rows), [line("")]);
         rows.length = 0;
         day = stamp.slice(0, 10);
-        lines.push(line(day, "title"));
+        lines.push(section(day));
       }
-      const eventTone = e.source === "Delivery" ? stateTone(e.text) : "normal";
+      const eventTone = e.source === "Delivery" ? stateTone(e.text) : "text";
       rows.push(
         compact
           ? { cells: [stamp.slice(11), e.source + " · " + e.text], tones: ["dim", eventTone] }
           : {
               cells: [stamp, e.source, e.text],
-              tones: ["dim", e.source === "Board" ? "accent" : "review", eventTone],
+              tones: ["dim", "accent", eventTone],
             },
       );
     }
-    return [
-      ...lines,
-      ...table(
+    return append(lines, table(
         width,
         compact ? ["UTC", "EVENT"] : ["UTC", "SOURCE", "EVENT"],
         compact ? [8, 0] : [19, 8, 0],
         rows,
-      ),
-    ];
+      ));
   }
   if (page === "Workers") {
-    const local = (view.localJobs ?? []).flatMap((job) => [
+    const local = (view.localJobs ?? []).flatMap((job) => append([
       line(`${job.id} · ${job.owner} · ${job.delivery ? job.delivery.role+" · " : ""}${job.status}`, stateTone(job.status)),
-      ...note([
+      ], note([
         job.target,
         job.operation ? `op ${job.operation.seq} ${job.operation.state}` : null,
         job.operation?.input ? `receipt ${job.operation.input}` : null,
         job.observedAt ? `observed ${job.observedAt}` : null,
         job.lastObservation ? `last saved ${job.lastObservation.status} ${job.lastObservation.at}` : null,
         `actions ${job.actions.join(", ")}`,
-      ].filter(Boolean).join(" · ")),
-    ]);
-    const configured = table(
+      ].filter(Boolean).join(" · "))));
+    const configured = catalog(
       width,
-      ["ROLE KEY", "BLUEPRINT ROLE"],
-      [13, 0],
+      "Roles",
       flow ? Object.entries(flow.blueprint.stages).map(([id,stage])=>row(id,stage.worker)) :
         Object.entries(blueprint.roles).map(([id, label]) => row(id, label)),
     );
     const roles = view.workers.map(
       (w): TableRow => ({
         cells: [w.role, w.details ? w.id + " · " + w.details : w.id],
-        tones: [w.role === "Reviewer" ? "review" : w.role === "Implementer" ? "running" : "accent"],
+        tones: ["accent"],
       }),
     );
-    const result = [
-      ...workflowHeader,
-      ...(local.length ? [line("Local jobs", "title"), ...local, line("")] : []),
-      ...configured,
-      line(""),
-      ...(roles.length
-        ? table(width, ["DELIVERY ROLE", "RECORDED AGENT ID"], [14, 0], roles)
-        : note("No agent IDs recorded for this thread.")),
-    ];
+    const result = workflowHeader;
+    if (local.length) append(result, [section("Local jobs")], local, [line("")]);
+    append(result, configured, [line(""), section("Agents")], roles.length
+      ? table(width, ["DELIVERY ROLE", "RECORDED AGENT ID"], [14, 0], roles)
+      : note("No agent IDs recorded for this thread."));
     if (view.selected?.runId && roles.length === 1)
-      result.push(...note("Implementer and reviewer IDs unavailable in the release evidence."));
+      append(result, note("Implementer and reviewer IDs unavailable in the release evidence."));
     if (view.herdr) {
-      result.push(line(""), line("Open Pi sessions in Herdr", "title"));
-      if (view.herdr.note) result.push(...note(view.herdr.note));
+      result.push(line(""), section("Open Pi sessions in Herdr"));
+      if (view.herdr.note) append(result, note(view.herdr.note));
       else
-        result.push(
-          ...table(
+        append(result, table(
             width,
             ["ROLE", "PANE", "STATUS"],
             [Math.min(25, Math.floor(width / 3)), 0, 9],
             view.herdr.panes.map((p) => row(p.role, p.pane, p.status)),
-          ),
-        );
+          ));
     }
-    result.push(
-      line(""),
-      line("Issue workspace", "title"),
-      ...note("Saved statuses include earlier attempts."),
-    );
-    if (!view.agents.length) return [...result, ...note("No matching local Paseo agent records.")];
+    append(result, [line(""), section("Issue workspace")], note("Saved statuses include earlier attempts."));
+    if (!view.agents.length) return append(result, note("No matching local Paseo agent records."));
     const rows = view.agents.map((a) =>
       compact
         ? row(a.title + " · " + a.provider + " · " + a.status, a.id)
         : row(a.title, a.provider, a.status, a.id),
     );
-    return [
-      ...result,
-      ...table(
+    return append(result, table(
         width,
         compact ? ["AGENT / STATUS", "ID"] : ["AGENT", "PROVIDER", "STATUS", "ID"],
         compact
           ? [Math.max(12, Math.floor(width / 2)), 0]
           : [0, 10, 10, Math.min(36, Math.floor(width / 3))],
         rows,
-      ),
-    ];
+      ));
   }
   const localPath = relative(process.cwd(), policy.file);
   const policyPath =
     isAbsolute(policy.file) && !localPath.startsWith(".." + sep) ? localPath : policy.file;
-  const result = [
-    line("Skill allowlist", "title"),
-    ...wrap(clean(policyPath), width).map((s) => line(s)),
-    ...note(
-      "Edit defaults for skills loaded at role entry. Use onDemand for task-specific skills.",
-    ),
-    line(""),
-  ];
-  if (!policy.defaults) return [...result, ...note("Cannot read role defaults from this file.")];
-  return [
-    ...result,
-    ...table(
+  const result = append([section("Skill allowlist")], wrap(clean(policyPath), width).map((s) => line(s)),
+    note("Edit defaults for skills loaded at role entry. Use onDemand for task-specific skills."), [line("")]);
+  if (!policy.defaults) return append(result, note("Cannot read role defaults from this file."));
+  return append(result, catalog(
       width,
-      ["ROLE", "DEFAULT SKILLS"],
-      [13, 0],
+      "Roles",
       Object.entries(policy.defaults).map(([role, skills]) => row(role, skills.join(", ") || "—")),
-    ),
-    line(""),
-    ...note("Task-specific MCP starts at zero by policy. Effective tools depend on the launcher."),
-  ];
+    ), [line("")], note("Task-specific MCP starts at zero by policy. Effective tools depend on the launcher."));
+}
+
+// Reserve the section indentation before wrapping or sizing any columns.
+function bodyLines(page: Page, view: BoardView, width: number, policy: PolicyView, blueprint: Blueprint) {
+  let inside = false;
+  return body(page, view, Math.max(1, width - (page === "Blueprint" ? 0 : 2)), policy, blueprint).map(item => {
+    if (item.heading) {
+      inside = true;
+      return item;
+    }
+    if (!inside || !item.text) return item;
+    return { ...item, text: "  " + item.text, ...(item.spans ? { spans: [line("  ")].concat(item.spans) } : {}) };
+  });
 }
 
 export function snapshot(
@@ -546,13 +575,14 @@ export function snapshot(
     ["Reason", t?.reason],
   ])
     if (value) out.push(key + "  " + value);
-  out.push(...view.notices);
+  append(out, view.notices);
   const visiblePages = selectedPage
     ? [selectedPage]
     : pages.filter((page) => page !== "Threads" || !singleThread);
   const snapshotView = singleThread && t ? { ...view, threads: [t] } : view;
   for (const page of visiblePages) {
-    out.push("", page, ...body(page, snapshotView, 112, policy, blueprint).map((l) => l.text));
+    out.push("", `[${page}]`);
+    for (const item of bodyLines(page, snapshotView, 110, policy, blueprint)) out.push(item.text ? "  " + item.text : "");
   }
   return out.map(clean).join("\n");
 }
@@ -567,35 +597,21 @@ export function boardFrame(
   color: boolean,
   error = "",
   blueprint = defaultBlueprint,
+  refreshedAt?: Date,
 ) {
   const margin = columns >= 42 ? "  " : "";
   const width = Math.max(1, columns - 1 - margin.length * 2);
   const t = view.selected;
   const count = t ? view.threads.indexOf(t) + 1 + "/" + view.threads.length : "";
-  const brand = "CAFFEINE";
-  const group = view.localRun
-    ? "Local run"
-    : width < 44
-      ? count
-      : (view.sourceLabel ?? "Workflow") + (count ? "  ·  " + count : "");
-  const header = [
-    line(
-      brand + " ".repeat(Math.max(1, width - brand.length - stringWidth(group))) + group,
-      "accent",
-    ),
-  ];
-  const tabs = pages.map((p, i) => (p === page ? "[" + (i + 1) + " " + p + "]" : i + 1 + " " + p));
-  header.push(
-    stringWidth(tabs.join("  ")) > width
-      ? line(pages.indexOf(page) + 1 + "/" + pages.length + "  " + page, "tab")
-      : rich(
-          tabs.flatMap((tab, i) => [
-            line(i ? "  " : ""),
-            line(tab, pages[i] === page ? "tab" : "dim"),
-          ]),
-        ),
-    divider(width),
-  );
+  const source = view.statusSource ?? (view.localRun ? "Local run" : "default blueprint");
+  const label = view.localRun ? "Local run" : (view.sourceLabel ?? "Workflow");
+  const countSuffix = !view.localRun && count ? " · " + count : "";
+  const group = view.localRun ? label : count && width < 44 ? count : clip(label, Math.max(1, width - 9 - stringWidth(countSuffix))) + countSuffix;
+  const tabs = pages.map(p => p === page ? "[" + p + "]" : p);
+  const tabText = tabs.join("  ");
+  const header = stringWidth("caffeine  " + tabText + "  " + group) <= width
+    ? [rich([line("caffeine", "title"), line("  "), ...tabs.flatMap((tab, i) => [line(i ? "  " : ""), line(tab, pages[i] === page ? "accent" : "muted")]), line(" ".repeat(width - stringWidth("caffeine  " + tabText + group))), line(group, "muted")])]
+    : [rich([line("caffeine", "title"), line(" ".repeat(Math.max(1, width - 8 - stringWidth(group)))), line(group, "muted")]), line(pages.indexOf(page) + 1 + "/" + pages.length + "  " + page, "accent")];
   if (t && page !== "Skills" && page !== "Threads") {
     header.push(line(t.title || t.root, "title"));
     header.push(
@@ -610,19 +626,21 @@ export function boardFrame(
         stateTone(stage(t)),
       ),
     );
-    if (t.reason) header.push(...wrap(clean(t.reason), width).map((s) => line(s, "blocked")));
+    if (t.reason) append(header, wrap(clean(t.reason), width).map((s) => line(s, "error")));
   }
   for (const message of view.notices) header.push(line(message, "dim"));
   const top = header.slice(0, Math.max(1, height - 5));
   if (height >= 15) top.push(line(""));
-  const available = Math.max(0, height - top.length - 1);
-  const rows = body(page, view, width, policy, blueprint);
+  const available = Math.max(0, height - top.length - 3);
+  const rows = bodyLines(page, view, width, policy, blueprint);
   if (page === "Threads") {
-    const selected = rows.findIndex((l) => l.tone === "active");
-    if (selected >= 0) offset = Math.min(selected, Math.max(offset, selected - available + 1));
+    const selected = rows.findIndex((l) => l.tone === "selected");
+    if (selected >= 0) offset = Math.min(Math.max(0, selected - 1), Math.max(offset, selected - available + 1));
   }
   offset = Math.max(0, Math.min(offset, Math.max(0, rows.length - available)));
+  if (page === "Threads" && rows.length > available && rows[0]?.text === "[Threads]") rows[0] = section(`Threads (${count})`);
   const visible = rows.slice(offset, offset + available);
+  if (page === "Threads" && offset > 0 && rows.length > available && visible.length) visible[0] = section(`Threads (${count})`);
   while (visible.length < available) visible.push(line(""));
   const keys =
     width < 40
@@ -632,7 +650,15 @@ export function boardFrame(
         : "1–7 views    ← → thread    ↑ ↓ browse    r refresh    q quit";
   const status =
     rows.length > available && width >= 75 ? "    " + (offset + 1) + "/" + rows.length : "";
-  const lines = [...top, ...visible, line(error || keys + status, error ? "blocked" : "dim")].slice(
+  const position = `${pages.indexOf(page) + 1}/${pages.length} ${page}`;
+  const room = Math.max(1, width - stringWidth(position) - 1);
+  const time = refreshedAt ? refreshedAt.toTimeString().slice(0, 5) : "";
+  const fullTime = time ? " · refreshed " + time : "";
+  const shortTime = time ? " · " + time : "";
+  const suffix = stringWidth(source + fullTime) <= room ? fullTime : room >= 8 + stringWidth(shortTime) ? shortTime : "";
+  const statusLeft = clip(source, room - stringWidth(suffix)) + suffix;
+  const footer = statusLeft + " ".repeat(Math.max(1, width - stringWidth(statusLeft) - stringWidth(position))) + position;
+  const lines = append(top, visible, [divider(width), line(footer, "muted"), line(error || keys + status, error ? "error" : "muted")]).slice(
     0,
     height,
   );

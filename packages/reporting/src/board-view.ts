@@ -33,6 +33,7 @@ export type Agent = {
 type Event = { time: number; text: string; source: string };
 export type BoardView = {
   sourceLabel?: string;
+  statusSource?: string;
   threads: Thread[];
   selected?: Thread;
   localRun?: boolean;

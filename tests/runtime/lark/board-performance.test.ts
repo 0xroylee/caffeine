@@ -5,24 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boardFrame, snapshot } from "@caffeine/reporting/board-layout";
 import { emptyBoard } from "@caffeine/reporting/board-view";
-import type { Sample } from "@caffeine/core/performance/store";
 
-const sample = (overrides: Partial<Sample> = {}): Sample => ({
-  version: 1,
-  id: "sample",
-  at: new Date().toISOString(),
-  source: "delivery",
-  runtime: "paseo",
-  role: "builder",
-  model: "model-a",
-  provider: "provider",
-  category: "code",
-  complexity: "small",
-  status: "passed",
-  retries: 0,
-  firstPass: true,
-  ...overrides,
-});
+import type { Sample } from "@caffeine/core/performance/store";
+import { sample } from "./board-fixtures.ts";
 
 test("performance page presents metrics, missing values, and uncertainty at narrow widths", () => {
   const view = emptyBoard();
