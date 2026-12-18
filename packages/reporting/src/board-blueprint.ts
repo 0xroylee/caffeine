@@ -24,7 +24,7 @@ const decode = Schema.decodeUnknownSync(Config, { onExcessProperty: "error" });
 export function parseBlueprint(text: string, source: string) {
   try {
     const document = parseDocument(text, { stringKeys: true, prettyErrors: false });
-    const [error] = [...document.errors, ...document.warnings];
+    const error = document.errors[0] ?? document.warnings[0];
     if (error) throw error;
     const config = decode(document.toJS());
     if (!Object.keys(config.stages).length) throw new Error("Declare at least one stage.");

@@ -8,7 +8,7 @@ import { readBlueprint } from "./board-blueprint.ts";
 import { readHerdrSessions } from "./board-herdr.ts";
 import { emptyBoard, loadLocalProgress, type ScopedBoardViews } from "./board-view.ts";
 import { larkViews } from "@caffeine/core/shared/lark-views";
-import { boardFrame, clean, pages, readBoardPolicy, snapshot } from "./board-layout.ts";
+import { boardFrame, clean, colorEnabled, pages, readBoardPolicy, snapshot } from "./board-layout.ts";
 import { jobStatePath } from "@caffeine/core/jobs/runtime";
 import { readJobs } from "@caffeine/core/jobs/store";
 import { reportingPlugin } from "./plugin.ts";
@@ -85,9 +85,10 @@ async function run() {
     const view = scope && plugin
       ? plugin.readBoard(scope, root, setting("DELIVERY_STATE"), undefined, showHerdr)
       : emptyBoard();
-    if (values.run) loadLocalProgress(view, values.run);
+    if (values.run) { loadLocalProgress(view, values.run); view.statusSource = values.run; }
     else if (plugin && (["Checkpoints","Blueprint","Workers"].includes(pages[page]!) || (printSnapshot && !selectedPage)))
       plugin.loadProgress(view, undefined, setting("DELIVERY_STATE"));
+    if (scope) view.statusSource = scope;
     if (view.progressNotice && (values.run || pages[page] === "Blueprint")) view.notices.push(view.progressNotice);
     if (view.workflow && blueprintPath) view.notices.push("Showing the pinned run. The display-only blueprint applies to standalone previews.");
     if (!scope && !values.run && pages[page] !== "Performance")
@@ -124,7 +125,7 @@ async function run() {
         view.localJobs = values.run && view.workflow
           ? jobs.filter(job => job.delivery && job.delivery.id === view.progress?.data.coordinatorId)
           : jobs;
-        view.notices.push(...notices);
+        for (const notice of notices) view.notices.push(notice);
       } catch {
         view.localJobs = [];
         view.notices.push("Local job records unavailable. Saved data was retained.");
@@ -133,6 +134,7 @@ async function run() {
     return view;
   };
   let view = load();
+  let refreshedAt = new Date();
   root = view.selected?.root;
   let policy = readBoardPolicy();
   let blueprint = readBlueprint(view.workflow ? undefined : blueprintPath, plugin?.blueprint);
@@ -151,9 +153,10 @@ async function run() {
       stdout.columns,
       stdout.rows,
       scroll,
-      !process.env.NO_COLOR && process.env.TERM !== "dumb" && stdout.getColorDepth() > 1,
+      colorEnabled(process.env, stdout.getColorDepth()),
       error,
       blueprint,
+      refreshedAt,
     );
     scroll = frame.offset;
     stdout.write("\x1b[H" + frame.lines.map((text) => text + "\x1b[K").join("\r\n"));
@@ -165,6 +168,7 @@ async function run() {
       root = view.selected?.root;
       blueprint = readBlueprint(view.workflow ? undefined : blueprintPath, plugin?.blueprint);
       error = "";
+      refreshedAt = new Date();
     } catch (cause) {
       error = "Refresh failed · " + String(cause);
     }

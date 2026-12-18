@@ -12,33 +12,7 @@ import { boardFrame } from "@caffeine/reporting/board-layout";
 import { emptyBoard, issuePath, loadProgress } from "@caffeine/lark/board-view";
 
 const caffeine = join(import.meta.dirname, "../../../scripts/caffeine");
-const issue = "https://github.com/User/Product/issues/7";
-const correctness = { scope: "correctness", mode: "required", status: "PASS" };
-const cp = { id: "CP1", title: "Validate", state: "passed", round: 1, reviews: [correctness] };
-const unit = {
-  id: "checkout",
-  freshTokens: { used: 420, limit: 1000 },
-  checkpoints: [
-    cp,
-    {
-      ...cp,
-      id: "CP2",
-      title: "Checkout UI",
-      state: "reviewing",
-      round: 2,
-      reviews: [correctness, { scope: "ux", mode: "advisory", status: "INTERRUPTED" }],
-    },
-  ],
-};
-const data = {
-  schemaVersion: 1,
-  revision: 1,
-  coordinatorId: "lead",
-  title: "Coupons\x1b[2J",
-  issue,
-  action: null,
-  units: [unit],
-};
+import { issue, data, unit, cp, correctness } from "./board-fixtures.ts";
 function temp() {
   const path = mkdtempSync(join(tmpdir(), "caffeine-checkpoints-"));
   return { path, [Symbol.dispose]: () => rmSync(path, { recursive: true, force: true }) };

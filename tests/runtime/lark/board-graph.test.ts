@@ -18,7 +18,7 @@ test("Blueprint graph preserves all default labels", () => {
   const output = snapshot(emptyBoard(), { file: "x" }, false, undefined, "Blueprint");
   assert.doesNotMatch(output, /STAGE\s+OWNER/);
   for (const label of ["Plan", "Build", "Checks", "Review", "Fix", "Deliver", "Final pass", "missing", "Next checkpoint"]) assert.ok(output.includes(label), label);
-  const drawing = output.split("\n\nPlan · Planner")[0]!;
+  const drawing = output.split("\n\n  Plan · Planner")[0]!;
   assert.equal((drawing.match(/\bpass\b/g) ?? []).length, 5);
   assert.equal((drawing.match(/\bfail\b/g) ?? []).length, 1);
   assert.ok(output.includes("Plan · Planner"));
@@ -81,10 +81,10 @@ test("Blueprint run marks only the active stage and current checkpoint history",
   assert.ok(!output.includes("● Review · review"));
   const palette = new Chalk({ level: 1 });
   const color = boardFrame(view, { file: "x" }, "Blueprint", 200, 60, 0, true).lines.join("\n");
-  for (const [label, style] of [["● Review", palette.blue.bold], ["✓ Plan", palette.green.bold], ["✓ Build", palette.green.bold], ["✓ Checks", palette.green.bold], ["! Fix", palette.red.bold]] as const) {
+  for (const [label, style] of [["● Review", palette.cyan], ["✓ Plan", palette.green], ["✓ Build", palette.green], ["✓ Checks", palette.green], ["! Fix", palette.red]] as const) {
     assert.ok(color.includes(style(label)), label);
   }
-  assert.ok(!color.includes(palette.blue.bold("Deliver")) && !color.includes(palette.green.bold("End")));
+  assert.ok(!color.includes(palette.cyan("Deliver")) && !color.includes(palette.green("End")));
   assert.ok(!boardFrame(view, { file: "x" }, "Blueprint", 200, 60, 0, false).lines.join("\n").includes("\x1b"));
   const narrow = boardFrame(view, { file: "x" }, "Blueprint", 20, 100, 0, false).lines.join("\n");
   assert.match(narrow, /STAGE/);
@@ -94,7 +94,7 @@ test("Blueprint run marks only the active stage and current checkpoint history",
   assert.doesNotMatch(snapshot(view, { file: "x" }, false, undefined, "Blueprint"), /●/);
 });
 
-test("the saved-run table fallback keeps baseline colours while the graph colours a failed stage", () => {
+test("the saved-run table and graph colour failed stages", () => {
   const view = emptyBoard();
   const flow = createWorkflow({ checkpoints: ["one"], requiredChecks: [], runtime: "paseo", target: "local" });
   flow.stage = "fix";
@@ -104,14 +104,13 @@ test("the saved-run table fallback keeps baseline colours while the graph colour
   const palette = new Chalk({ level: 1 });
   const table = boardFrame(view, { file: "x" }, "Blueprint", 30, 80, 0, true).lines.join("\n");
   assert.match(table, /STAGE/);
-  // Baseline table tones: active running, passed ready, a failed stage unstyled.
-  assert.ok(table.includes(palette.blue.bold("● Fix")), "active");
-  assert.ok(table.includes(palette.green.bold("✓ Plan")) && table.includes(palette.green.bold("✓ Build")), "passed");
-  assert.ok(table.includes("! Checks") && !table.includes(palette.red.bold("! Checks")), "failed stays unstyled");
-  assert.ok(!table.includes(palette.red.bold("!")));
+  // Active, passed and failed stages use the shared palette.
+  assert.ok(table.includes(palette.cyan("● Fix")), "active");
+  assert.ok(table.includes(palette.green("✓ Plan")) && table.includes(palette.green("✓ Build")), "passed");
+  assert.ok(table.includes(palette.red("! Checks")), "failed");
   const graph = boardFrame(view, { file: "x" }, "Blueprint", 200, 80, 0, true).lines.join("\n");
   assert.doesNotMatch(graph, /STAGE/);
-  assert.ok(graph.includes(palette.red.bold("! Checks")) && graph.includes(palette.blue.bold("● Fix")));
+  assert.ok(graph.includes(palette.red("! Checks")) && graph.includes(palette.cyan("● Fix")));
 });
 
 test("frames retain the existing table at narrow widths and fit the graph at 120", () => {
@@ -126,7 +125,7 @@ test("frames retain the existing table at narrow widths and fit the graph at 120
     assert.ok(lines.every(line => stringWidth(line) <= width));
     if (columns !== 120) {
       const start = lines.findIndex(line => line.startsWith("STAGE"));
-      assert.deepEqual([lines[start], ...lines.slice(start + 2, start + 1 + expected[columns]!.length)], expected[columns]);
+      assert.deepEqual([lines[start], ...lines.slice(start + 1, start + expected[columns]!.length)], expected[columns]);
       assert.ok(!lines.includes("Plan · Planner"));
     } else {
       const text = lines.join("\n");
@@ -176,7 +175,7 @@ stages:
   for (const label of ["Build", "Ready", "done"]) assert.ok(output.includes(label));
   assert.ok(output.includes("Build · Owner · Caller blueprint · done → Ready"));
   const color = boardFrame(view, { file: "x" }, "Blueprint", 120, 30, 0, true, "", blueprint).lines.join("\n");
-  assert.ok(color.includes("\x1b[34m"));
+  assert.ok(color.includes("\x1b[36m"));
   assert.ok(color.includes(new Chalk({ level: 1 }).dim("Build · Owner · Caller blueprint · done → Ready")));
 });
 
@@ -241,4 +240,20 @@ test("piped blueprint entry point honors the environment and command line", () =
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("graph state colours labels while borders stay muted", () => {
+  const blueprint = parseBlueprint(`schemaVersion: 1
+roles: { owner: Owner }
+stages:
+  graph: { label: Started, roles: [owner], tone: running, next: { end: done } }
+  end: { label: Passed, roles: [owner], tone: ready }
+`, "fixture");
+  const output = boardFrame(emptyBoard(), { file: "x" }, "Blueprint", 120, 40, 0, true, "", blueprint).lines.join("\n");
+  const palette = new Chalk({ level: 1 });
+  assert.ok(output.includes(palette.cyan("Started")));
+  assert.ok(output.includes(palette.green("Passed")));
+  const esc = String.fromCharCode(27);
+  assert.doesNotMatch(output, new RegExp(esc + "\\[(?:36|32)m[^" + esc + "]*[┌─┐│└┘]"));
+  assert.ok(output.includes(esc + "[90m"));
 });

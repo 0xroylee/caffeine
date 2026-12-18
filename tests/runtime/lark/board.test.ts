@@ -166,12 +166,12 @@ test("terminal joins only the selected Board thread, delivery and issue workspac
       assert.match(workers.stdout, /Thread  om_first/);
       assert.match(workers.stdout, /Reviewer +reviewer/);
       assert.match(workers.stdout, /reviewer +pi +idle/);
-      assert.doesNotMatch(workers.stdout, /^(Blueprint|Activity|Threads|Skills)$/m);
-      const workerRows = result.stdout.split("\nWorkers\n")[1]!.split("\nSkills\n")[0]!.trimEnd();
-      assert.equal(workers.stdout.split("\nWorkers\n")[1]!.trimEnd(), workerRows);
+      assert.doesNotMatch(workers.stdout, /^\[(Blueprint|Activity|Threads|Skills)\]$/m);
+      const workerRows = result.stdout.split("\n[Workers]\n")[1]!.split("\n[Skills]\n")[0]!.trimEnd();
+      assert.equal(workers.stdout.split("\n[Workers]\n")[1]!.trimEnd(), workerRows);
       const threads = run("--thread", "om_first", "--view", "threads");
       assert.equal(threads.status, 0, threads.stderr);
-      assert.match(threads.stdout, /^Threads$/m);
+      assert.match(threads.stdout, /^\[Threads\]$/m);
       assert.doesNotMatch(threads.stdout, /Unrelated conversation/);
       const invalid = run("--view", "missing");
       assert.notEqual(invalid.status, 0);

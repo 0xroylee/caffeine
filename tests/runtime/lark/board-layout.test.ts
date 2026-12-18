@@ -71,7 +71,7 @@ stages:
       assert.equal(custom.status, 0, custom.stderr);
       assert.match(custom.stdout, /Checks passed/);
       assert.match(custom.stdout, /Ready/);
-      assert.match(custom.stdout, /ROLE KEY +BLUEPRINT ROLE\n[^\n]+\nowner +Release owner/);
+      assert.match(custom.stdout, /\[Roles\]\n +owner +Release owner/);
       assert.equal(snapshot([], { CAFFEINE_BOARD_BLUEPRINT: path }).stdout, custom.stdout);
       assert.equal(
         snapshot(["--blueprint", path], { CAFFEINE_BOARD_BLUEPRINT: join(root, "missing.yaml") })
@@ -114,17 +114,17 @@ test("terminal columns align across CJK, combining marks and emoji in wide and c
   };
   const palette = new Chalk({ level: 1 });
   for (const [state, paint] of [
-    ["blocked", palette.red.bold],
-    ["running", palette.blue.bold],
-    ["queued", palette.yellow.bold],
-    ["review-ready", palette.green.bold],
+    ["blocked", palette.red],
+    ["running", palette.cyan],
+    ["queued", palette.yellow],
+    ["review-ready", palette.green],
   ] as const) {
     thread.state = state;
     const list = boardFrame(v, policy, "Threads", 100, 24, 0, true).lines;
     const coloredState = paint(state);
     const throughLabel = coloredState.slice(0, coloredState.indexOf(state) + state.length);
     assert.ok(list.some((s) => s.includes(throughLabel)), state);
-    assert.ok(list.some((s) => s.includes(palette.bgCyan.black.bold("[2 Threads]"))));
+    assert.ok(list.some((s) => s.includes(palette.cyan("[Threads]"))));
   }
   thread.state = "running";
   for (const columns of [32, 48, 64, 80, 100, 132]) {
