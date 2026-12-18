@@ -96,7 +96,7 @@ for (const profile of ["minimal", "core-only"]) {
       }
       assert.deepEqual(
         [...deps].sort(),
-        minimal ? ["effect", "yaml"] : ["chalk", "effect", "string-width", "yaml"],
+        minimal ? ["effect", "yaml"] : ["chalk", "effect", "lovely-mermaid", "string-width", "yaml"],
       );
       for (const dep of deps) {
         symlinkSync(join(root, "node_modules", dep), join(dir, "node_modules", dep), "dir");

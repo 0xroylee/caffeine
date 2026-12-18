@@ -43,7 +43,7 @@ const larkImports = new Set([
   "packages/reporting/src/board-blueprint",
   "packages/reporting/src/board-view",
 ]);
-const reportingPackages = new Set(["chalk", "string-width"]);
+const reportingPackages = new Set(["chalk", "string-width", "lovely-mermaid"]);
 const messagingPackages = new Set([
   "@chat-adapter/slack",
   "@chat-adapter/state-memory",

@@ -69,7 +69,8 @@ stages:
       writeFileSync(path, fixture);
       const custom = snapshot(["--blueprint", path]);
       assert.equal(custom.status, 0, custom.stderr);
-      assert.match(custom.stdout, /Checks passed → Ready/);
+      assert.match(custom.stdout, /Checks passed/);
+      assert.match(custom.stdout, /Ready/);
       assert.match(custom.stdout, /ROLE KEY +BLUEPRINT ROLE\n[^\n]+\nowner +Release owner/);
       assert.equal(snapshot([], { CAFFEINE_BOARD_BLUEPRINT: path }).stdout, custom.stdout);
       assert.equal(

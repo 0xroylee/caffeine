@@ -6,6 +6,7 @@ import { Chalk } from "chalk";
 import stringWidth from "string-width";
 import { intakeSkillDir } from "@caffeine/core/intake-task/resources";
 import { defaultBlueprint, type Blueprint } from "./board-blueprint.ts";
+import { renderGraph, type GraphNode, type GraphEdge } from "./board-graph.ts";
 import { stage, type BoardView } from "./board-view.ts";
 import { recommend, summarize } from "./report.ts";
 
@@ -101,6 +102,9 @@ function rich(spans: Span[], tone: Tone = "normal"): Line {
     spans,
   };
 }
+const graphLabel = (text: string) => clean(text).replace(/\s+/gu, " ").trim();
+const graphLine = (row: { spans: { text: string; tone?: Tone | undefined }[] }) =>
+  rich(row.spans.map((span) => ({ text: span.text, tone: span.tone ?? "normal" })));
 const divider = (width: number) => line("─".repeat(width), "dim");
 
 function paint(item: Line, width: number, color: boolean) {
@@ -208,6 +212,8 @@ function body(
 ) {
   const compact = width < 72;
   const note = (text: string) => wrap(clean(text), width).map((s) => line(s, "dim"));
+  const legend = (label: string, owner: string, detail?: string) =>
+    note(label + " · " + owner + (detail ? " · " + detail : ""));
   const flow = view.workflow;
   const budget=flow && recovery(flow);
   const reviewStopped = flow && budget?.reviewRoundsRemaining===0 &&
@@ -313,43 +319,43 @@ function body(
     return rows;
   }
   if (page === "Blueprint") {
+    const stages = flow?.blueprint.stages;
+    const ids = flow ? [] : Object.keys(blueprint.stages);
     if (flow) {
-      const stages=flow.blueprint.stages;
-      const ids:string[]=[];
-      let id=flow.blueprint.start;
-      while(id!=="end"){ids.push(id); id=stages[id]!.next.pass!;}
-      ids.push(...Object.keys(stages).filter(key=>!ids.includes(key)));
-      const rows=ids.map((key):TableRow=>{
-        const stage=stages[key]!;
-        const active=flow.stage===key;
-        const last=flow.history.findLast(event=>event.stage===key && event.checkpoint===flow.checkpoints[flow.index]);
-        const seen=last?.outcome==="pass";
-        const label=(active?"● ":seen?"✓ ":last?.outcome==="fail"?"! ":"")+stage.label;
-        const edges=Object.entries(stage.next).map(([condition,target])=>condition+" → "+(stages[target]?.label??"End"));
-        const detail=[stage.check,...edges].filter(Boolean).join(" · ");
-        return {cells:compact?[label,stage.worker+" · "+detail]:[label,stage.worker,detail],tones:[active?"running":seen?"ready":"normal"]};
-      });
-      return [...workflowHeader, ...table(width, compact?["STAGE","OWNER / HANDOFF"]:["STAGE","OWNER","HANDOFF"],compact?[16,0]:[20,20,0],rows)];
+      let id = flow.blueprint.start;
+      while (id !== "end") { ids.push(id); id = stages![id]!.next.pass!; }
+      ids.push(...Object.keys(stages!).filter(key => !ids.includes(key)));
     }
-    const rows = Object.values(blueprint.stages).map((step): TableRow => {
-      const owners = step.roles.map((role) => blueprint.roles[role]).join(" / ");
-      const next = Object.entries(step.next ?? {}).map(
-        ([target, when]) => when + " → " + blueprint.stages[target]!.label,
-      );
-      const detail = [step.summary, ...next].filter(Boolean).join(" · ");
-      return {
-        cells: compact
-          ? [step.label, detail ? owners + " · " + detail : owners]
-          : [step.label, owners, detail],
-        tones: [step.tone ?? "normal"],
-      };
+    const items = ids.map(key => {
+      const running = stages?.[key];
+      const preview = blueprint.stages[key];
+      const label = running?.label ?? preview!.label;
+      const owner = running?.worker ?? preview!.roles.map(role => blueprint.roles[role]).join(" / ");
+      const transitions = running
+        ? Object.entries(running.next).map(([label, target]) => ({ target, label }))
+        : Object.entries(preview!.next ?? {}).map(([target, label]) => ({ target, label }));
+      const detail = [running ? running.check : preview?.summary, ...transitions.map(edge =>
+        edge.label + " → " + (flow ? stages?.[edge.target]?.label ?? "End" : blueprint.stages[edge.target]!.label))].filter(Boolean).join(" · ");
+      const last = flow?.history.findLast(event => event.stage === key && event.checkpoint === flow.checkpoints[flow.index]);
+      const [prefix, tone] = flow?.stage === key ? ["● ", "running"] as const : last?.outcome === "pass" ? ["✓ ", "ready"] as const : last?.outcome === "fail" ? ["! ", "blocked"] as const : ["", flow ? "normal" : preview?.tone ?? "normal"] as const;
+      return { label, owner, detail, transitions, prefix, tone };
     });
-    const graph = table(
+    const graphIds = items.some(item => item.transitions.some(edge => edge.target === "end")) && flow ? [...ids, "end"] : ids;
+    const nodes: GraphNode[] = items.map(item => ({ text: graphLabel(item.prefix + item.label), ...(item.tone === "normal" ? {} : { tone: item.tone }) }));
+    if (graphIds.length > ids.length) nodes.push({ text: "End" });
+    const edges: GraphEdge[] = items.flatMap((item, from) => item.transitions.map(edge => ({ from, to: graphIds.indexOf(edge.target), label: graphLabel(edge.label) })));
+    const art = renderGraph(nodes, edges, width);
+    const graph = art ? [...art.map(graphLine), line(""), ...items.flatMap(item => legend(item.label, item.owner, item.detail))] : table(
       width,
       compact ? ["STAGE", "OWNER / HANDOFF"] : ["STAGE", "OWNER", "HANDOFF"],
-      compact ? [9, 0] : [9, 21, 0],
-      rows,
+      compact ? [flow ? 16 : 9, 0] : [flow ? 20 : 9, flow ? 20 : 21, 0],
+      items.map((item): TableRow => ({
+        cells: compact ? [item.prefix + item.label, item.detail ? item.owner + " · " + item.detail : item.owner] : [item.prefix + item.label, item.owner, item.detail],
+        // The table keeps its baseline tones; only the graph colours a failed stage.
+        tones: [flow && item.tone === "blocked" ? "normal" : item.tone],
+      })),
     );
+    if (flow) return [...workflowHeader, ...graph];
     const t = view.selected;
     if (t)
       graph.push(
