@@ -218,7 +218,7 @@ export function execute(
           "publish-stderr-no-newline-failure": "printf 'fixture error' >&2; exit 7",
           "publish-stderr-enobufs": "exec /usr/bin/head -c 2097152 /dev/zero >&2",
           "publish-signal-failure": "kill -TERM $$",
-          "publish-timeout": "exec /bin/sleep 65",
+          "publish-timeout": record ? "exec /bin/sleep 65" : "exec /bin/sleep 5",
         };
         const failure = failures[scenario.id];
         if (failure) {
@@ -261,7 +261,7 @@ export function execute(
         if (scenario.id === "dispatch-timeout") {
           writeFileSync(
             join(bin, "paseo"),
-            "#!/bin/sh\n[ \"$1\" = run ] && exit 7\nexec /bin/sleep 35\n",
+            `#!/bin/sh\n[ "$1" = run ] && exit 7\nexec /bin/sleep ${record ? 35 : 5}\n`,
             { mode: 0o700 },
           );
         }
@@ -456,13 +456,19 @@ export function execute(
     const invocation = scenario.id === "dispatch-concurrent"
       ? ["-e", concurrent, join(root, scenario.entry), ...args]
       : [entryPath, ...args];
+    if (!record && (scenario.id === "publish-timeout" || scenario.id === "dispatch-timeout")) {
+      const publish = scenario.id === "publish-timeout";
+      env.TEST_TIMEOUT_COMMAND = publish ? "gh" : "paseo";
+      env.TEST_TIMEOUT_MS = publish ? "60000" : "30000";
+      invocation.unshift("--import", join(packageRoot, "tests/runtime/fixtures/short-timeout.mjs"));
+    }
     const result = spawnSync(process.execPath, invocation, {
       cwd: dir,
       env,
       encoding: "utf8",
       maxBuffer: 8 * 1024 * 1024,
-      timeout: scenario.id === "publish-timeout" ? 70000 :
-        scenario.id === "dispatch-timeout" ? 40000 : 10000,
+      timeout: record && scenario.id === "publish-timeout" ? 70000 :
+        record && scenario.id === "dispatch-timeout" ? 40000 : 10000,
     });
     if (result.error) throw result.error;
     if (["publish-existing", "publish-create", "publish-fork"].includes(scenario.id) && result.status === 0 &&
