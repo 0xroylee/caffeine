@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Data, Effect, Fiber } from "effect";
-import type { Receipt, Send } from "./github.ts";
+import type { Receipt, Send } from "../lark/github.ts";
 import { selectDelivery } from "../workflow/presets.ts";
 
 type Job = {

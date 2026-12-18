@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { createDeliveryQueue, type DeliveryBackend } from "../lark/delivery-queue.ts";
+import { createDeliveryQueue, type DeliveryBackend } from "./delivery-queue.ts";
 import {
   isCombinedConfirmation,
   isIssueConfirmation,

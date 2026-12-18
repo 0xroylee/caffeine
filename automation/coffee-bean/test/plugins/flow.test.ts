@@ -2018,7 +2018,7 @@ for (const mode of ["closed or unlabelled", "revoked on last read", "legacy list
       await flow.reconcile();
       expect(calls).toBe(1);
       if (mode === "legacy listener") {
-        const { createDeliveryQueue } = await import("../../src/lark/delivery-queue.ts");
+        const { createDeliveryQueue } = await import("../../src/plugins/delivery-queue.ts");
         const legacy = createDeliveryQueue({
           db: f.db,
           stateDir: f.stateDir,

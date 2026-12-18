@@ -1,4 +1,4 @@
-import type { DeliveryBackend } from "../lark/delivery-queue.ts";
+import type { DeliveryBackend } from "./delivery-queue.ts";
 import type { Receipt } from "../lark/github.ts";
 
 export type PluginMessage = {
