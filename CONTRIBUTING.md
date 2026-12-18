@@ -21,7 +21,14 @@ The [Core isolation workflow](.github/workflows/core-isolation.yml) runs on pull
 
 ## Check the README
 
-Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24. The pull request workflow checks local links, heading anchors, artwork, installation URLs, command names and the default workflow diagram. It runs offline and does not execute examples from Markdown. Check external links and rendered diagrams separately.
+To update the [project README](README.md), use [update-readme](skills/update-readme/SKILL.md) in the checkout. For example, paste this into Codex. In Claude Code, start with `/update-readme`.
+
+```text
+$update-readme Check the quick start against the installer and setup guide.
+Fix outdated steps and keep the chat prompt copyable.
+```
+
+Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24. The pull request workflow compares the chat prompt with the setup guide and checks links and anchors in the README, setup guide, and [CLI reference](docs/cli-reference.md). It also checks artwork, installation URLs, command names, and the default workflow diagram. It runs offline and does not execute examples from Markdown. Check external links and rendered diagrams separately.
 
 ## Check a change
 
@@ -41,7 +48,7 @@ The preview compares published versions with Git tags, lists merged changes and 
 
 Run [Publish release](.github/workflows/release-publish.yml) on `main` only after reviewing the preview. Copy its numeric run ID, proposed version including `v` and full commit SHA into the three fields. Submitting the run approves publication. The workflow checks the preview’s origin, digest, version and current CI, uploads the exact tested files to a draft, verifies the downloads and publishes it with its tag. Check the release link in the summary. Pushing a tag alone does not publish.
 
-If a transfer fails, rerun with the same inputs while the preview is current. The controller resumes a matching draft and verifies a matching published release without replacing its files. If main or the previous release changes, start a fresh preview. Inspect any conflicting draft or orphan tag before retrying. Remove an obsolete unpublished draft only after confirming its contents and owner. Leave published versions intact and ship corrections as a new patch. See [installation and rollback](README.md#install-options).
+If a transfer fails, rerun with the same inputs while the preview is current. The controller resumes a matching draft and verifies a matching published release without replacing its files. If main or the previous release changes, start a fresh preview. Inspect any conflicting draft or orphan tag before retrying. Remove an obsolete unpublished draft only after confirming its contents and owner. Leave published versions intact and ship corrections as a new patch. See [installation and rollback](docs/cli-reference.md#install-options).
 
 To configure `main` after a successful PR, require pull requests, select the GitHub Actions check named `required` under CI, and require branches to be up to date. The workflow itself does not edit branch protection.
 

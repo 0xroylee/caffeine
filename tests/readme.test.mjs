@@ -8,6 +8,7 @@ import { createWorkflow, step } from '../automation/coffee-bean/src/workflow/eng
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
 const readme = read('README.md');
+const reference = read('docs/cli-reference.md');
 const repo = '0xroylee/coffee-bean-factory';
 
 test('README places fixture limit alongside supported models', () => {
@@ -18,37 +19,55 @@ test('README places fixture limit alongside supported models', () => {
   assert.equal(cells[3]?.trim(), '');
 });
 
-test('README local links, heading anchors and artwork resolve', () => {
-  const links = readme.matchAll(/\]\(([^)\s]+)\)|\b(?:src|srcset|href)="([^"]+)"/g);
+for (const path of ['README.md', 'docs/cli-reference.md', 'docs/install-workdesk.md']) {
+  test(`${path} links, heading anchors and artwork resolve`, () => checkLinks(path));
+}
+
+function checkLinks(path) {
+  const page = new URL(path, root);
+  const links = read(path).matchAll(/\]\(([^)\s]+)\)|\b(?:src|srcset|href)="([^"]+)"/g);
   for (const [, markdown, html] of links) {
     const target = markdown ?? html;
     if (/^(?:https?:|mailto:)/.test(target)) continue;
-    const [path, fragment] = target.split('#');
-    const file = path || 'README.md';
-    assert.ok(existsSync(new URL(file, root)), `Missing README target: ${target}`);
+    const [relative, fragment] = target.split('#');
+    const file = new URL(relative, page);
+    assert.ok(existsSync(file), `Missing target: ${target}`);
     if (!fragment) continue;
-    const source = read(file);
+    const source = readFileSync(file, 'utf8');
     if (source.includes(`id="${fragment}"`)) continue;
     const headings = [...source.matchAll(/^#{1,6} +(.+)$/gm)].map(([, title]) =>
       title.trim().toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replaceAll(' ', '-'));
     assert.ok(headings.includes(decodeURIComponent(fragment)), `Missing README anchor: ${target}`);
   }
-});
+}
 
 test('quick start and installer use the canonical repository', () => {
   const install = read('install.sh');
   const url = `https://raw.githubusercontent.com/${repo}/main/install.sh`;
   const clone = `https://github.com/${repo}.git`;
   assert.ok(readme.includes(`curl -fsSL ${url} | sh`), 'Check the quick-start install URL');
-  assert.ok(readme.includes(`git clone ${clone} && cd coffee-bean-factory`), 'Check clone instructions');
+  assert.ok(reference.includes(`curl -fsSL ${url} | sh`), 'Check the CLI reference install URL');
+  assert.ok(reference.includes(`git clone ${clone} && cd coffee-bean-factory`), 'Check clone instructions');
   assert.ok(install.includes(`COFFEE_BEAN_REPO:-${clone}`), 'Check the installer default');
+});
+
+test('the README and setup guide offer the same copyable chat prompt', () => {
+  const path = 'docs/install-workdesk.md';
+  const url = `https://github.com/${repo}/raw/main/${path}`;
+  function setupPrompt(source) {
+    const blocks = [...source.matchAll(/^```text\r?\n([\s\S]*?)^```/gm)];
+    const prompts = blocks.map(([, body]) => body.trim()).filter(body => body.includes(url));
+    assert.equal(prompts.length, 1, `Expected one text block with ${url}`);
+    return prompts[0];
+  }
+  assert.equal(setupPrompt(readme), setupPrompt(read(path)));
 });
 
 test('README command names agree with bean help and the recovery script', () => {
   // Read the help once. Never run snippets supplied by a Markdown file.
   const help = execFileSync(fileURLToPath(new URL('scripts/bean', root)), ['--help'], { encoding: 'utf8' });
   const commands = [...help.matchAll(/^\s*(?:Usage: )?bean (\w+) (.*)$/gm)];
-  for (const [, example] of readme.matchAll(/(?:^|`)bean ([^`\n]+)(?=`|$)/gm)) {
+  for (const [, example] of [readme, reference].join('\n').matchAll(/(?:^|`)bean ([^`\n]+)(?=`|$)/gm)) {
     if (example === '--help') continue;
     if (example === '--version') {
       assert.match(help, /^\s*bean --version$/m);

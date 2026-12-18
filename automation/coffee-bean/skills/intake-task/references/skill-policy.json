@@ -13,6 +13,7 @@
       "installed": true,
       "files": {
         "author-skill": "skills/author-skill/SKILL.md",
+        "update-readme": "skills/update-readme/SKILL.md",
         "label-pr-by-area": "skills/label-pr-by-area/SKILL.md",
         "intake-task": "automation/coffee-bean/skills/intake-task/SKILL.md",
         "deliver-task": "automation/coffee-bean/skills/deliver-task/SKILL.md",
@@ -67,6 +68,10 @@
     "author-skill": {
       "roles": ["builder", "fixer"],
       "when": "The assignment creates a bundled agent skill or changes its triggers, instructions or resources."
+    },
+    "update-readme": {
+      "roles": ["builder", "fixer"],
+      "when": "The assignment updates a product README to explain what changed, how to start, or how to check the first result."
     },
     "grilling": {
       "roles": ["intake"],

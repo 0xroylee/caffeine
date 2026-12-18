@@ -1,0 +1,4 @@
+interface:
+  display_name: "Update a README"
+  short_description: "Show what the project does and how to try it"
+  default_prompt: "Use $update-readme to refresh this project's README with a working first example, setup steps, and a way to check the result."
