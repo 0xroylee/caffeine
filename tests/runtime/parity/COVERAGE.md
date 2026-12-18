@@ -2,6 +2,8 @@
 
 The bench harvest parity scenario uses a read-only fake GitHub executable and compares both command output and generated task bytes between Bun and Node.
 
+The [timeout fixture](../fixtures/short-timeout.mjs) records the production deadline and lets Node or Bun terminate a real child after 500 ms. The fixture fails if the expected deadline is absent or changes. This covers dispatch (30 s), publication, delivery and tracking (60 s), and skill selection (10 s). Baseline recording uses the original deadlines.
+
 The CLI cells name baseline-recorded scenarios. Library cells name cases in the indicated test.
 `N/A — masked` means Pi returns the same refusal; `G:nonzero` verifies that refusal and state.
 

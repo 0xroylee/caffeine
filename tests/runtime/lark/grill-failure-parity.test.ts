@@ -105,9 +105,14 @@ async function observe(kind: Failure, baselineRoot?: string) {
     : process.execPath;
   try {
     const result = await new Promise<{ code: number | null; out: string; err: string }>(resolve => {
-      const child = spawn(runtime, ["--input-type=module", "-e", code, config, join(dir, "term")], {
-        env: { ...process.env, HOME: dir, PATH: bin },
-      });
+      const args = ["--input-type=module", "-e", code, config, join(dir, "term")];
+      const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir, PATH: bin };
+      if (kind === "selector-timeout" && !baselineRoot) {
+        args.unshift("--import", join(import.meta.dirname, "../fixtures/short-timeout.mjs"));
+        env.TEST_TIMEOUT_COMMAND = runtime;
+        env.TEST_TIMEOUT_MS = "10000";
+      }
+      const child = spawn(runtime, args, { env });
       let out = "", err = "";
       child.stdout.on("data", chunk => { out += chunk; });
       child.stderr.on("data", chunk => { err += chunk; });

@@ -28,8 +28,26 @@ for (const id of ids) {
     const file = resolve(root, "tests/runtime/parity/goldens", `${id}.json`);
     const expected = JSON.parse(readFileSync(file, "utf8"));
     expect(execute(scenario, root, false, true)).toEqual(expected);
-  }, id === "dispatch-timeout" ? 45000 : 10000);
+  }, 10000);
 }
+
+test("a changed timeout fails even when the caller handles the subprocess error", () => {
+  const preload = join(import.meta.dir, "fixtures/short-timeout.mjs");
+  const code = `
+    import { execFileSync } from "node:child_process";
+    try { execFileSync("/bin/sh", ["-c", "exit 7"], { timeout: 30001 }); }
+    catch { console.log("handled"); }
+  `;
+  for (const host of ["node", process.execPath]) {
+    const result = spawnSync(host, ["--import", preload, "--input-type=module", "-e", code], {
+      env: { ...process.env, TEST_TIMEOUT_COMMAND: "/bin/sh", TEST_TIMEOUT_MS: "30000" },
+      encoding: "utf8",
+    });
+    expect(result.stdout).toBe("handled\n");
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("Expected /bin/sh with a 30000ms timeout");
+  }
+});
 
 test("dispatch preserves Node diagnostics for unterminated stderr and signals", () => {
   const node = execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim();
