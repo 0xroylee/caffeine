@@ -1,0 +1,9 @@
+schemaVersion: "0.1"
+name: caffeine
+repositories: [{owner: 0xroylee, name: caffeine}]
+workerDefaults: {model: auto}
+x-caffeine:
+  requiredChecks: []
+  workflowPolicy:
+    review: {maxReviewers: 1}
+    recovery: {maxReviewRounds: 2}
