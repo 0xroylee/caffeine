@@ -65,4 +65,5 @@ node "$repo/scripts/release/archive-docs.mjs" "$release" "$revision"
 if [ -n "$version" ]; then
     printf '%s\n' "$version" > "$release/.caffeine-version"
 fi
-tar -czf "$output" -C "$scratch" caffeine
+tar -cf "$scratch/runtime.tar" -C "$scratch" caffeine
+gzip -n -9 -c "$scratch/runtime.tar" > "$output"

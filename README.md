@@ -64,13 +64,21 @@ Caffeine installs for that assistant. In an existing project, it reads your inst
 <details>
 <summary>Install from a terminal instead</summary>
 
-The terminal installer sets up both assistants. You'll need a Unix shell, curl, Git, and Node.js 24 or later with npm. [Check prerequisites and install options](docs/cli-reference.md#install-from-a-terminal). A [prebuilt minimal release](docs/cli-reference.md#install-options) skips reporting and messaging.
+The terminal installer sets up both assistants. You'll need a Unix shell, curl, Git, and Node.js 24 or later with npm. [Check the installation prerequisites](docs/cli-reference.md#install-from-a-terminal).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/0xroylee/caffeine/main/install.sh | sh
 ```
 
-Run `caffeine where` to check the installation path. Then open a new chat in your project. [Install from a clone or release](docs/cli-reference.md#install-options) · [Troubleshoot installation](docs/cli-reference.md#troubleshooting)
+The prebuilt minimal release uses Node.js 24 or later, a Unix shell, curl, and tar. It verifies the download checksum and installs into a new directory. This build includes Blueprint, Benchmark, Upgrade, delivery, checkpoints, and jobs.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/0xroylee/caffeine/main/install.sh | sh -s -- --minimal
+```
+
+Use the full release for the board, performance reports, Slack, or Lark. [Download the release archives](https://github.com/0xroylee/caffeine/releases/latest)
+
+Run `caffeine where` to check the installation path. Then open a new chat in your project. [Other install options](docs/cli-reference.md#install-options) · [Troubleshoot installation](docs/cli-reference.md#troubleshooting)
 
 </details>
 
@@ -250,3 +258,5 @@ For a choice of project changes or to use Claude Code alone, use [chat setup](#s
 ## Contributing
 
 See the [contribution guide](CONTRIBUTING.md) for source builds, checks, and releases. For changes to recovery, run `bun run test:recovery` from the repository root to test Paseo and Herdr.
+
+The npm package is in local testing. Once it is published, run `npx @0xroylee/caffeine@latest install` to set up Codex and Claude Code. To try it today, build and run it from a local tarball. [Build and test the npm tarball](scripts/npm/README.md#pack-a-published-release)
