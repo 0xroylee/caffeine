@@ -1,18 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { resolveRoutes } from "../../src/routes/resolve.ts";
 import { appendEvents } from "../../src/routes/pick.ts";
 import { createPaseoDelivery, matchesReviewerReport } from "../../src/lark/paseo-delivery.ts";
-import { validatePaseoPublication } from "../../src/workflow/paseo.ts";
+import { initPaseo, validatePaseoPublication } from "../../src/workflow/paseo.ts";
+import { WORKER_SKILLS_REQUIRED } from "../../src/lark/delivery-queue.ts";
 
 test("reviewer report comparison accepts only the exact scoped frame", () => {
   const attempt = "REVIEW2-fixture";
@@ -206,11 +213,19 @@ test("managed handoff without configured scopes requests checkpoint reviews", { 
   await exerciseHandoff({ resumeLegacy: false, managed: true });
 });
 
+test("missing Lark kickoff and downstream skills preserve the same coordinator and private diagnostics", { timeout: 30000 }, async () => {
+  await exerciseHandoff({ resumeLegacy: false, managed: true, skills: true });
+});
+
 test("preflight and delivery resume once without leaking Lark secrets", { timeout: 30000 }, async () => {
   await exerciseHandoff({ resumeLegacy: true });
 });
 
-async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy: boolean; managed?: boolean }) {
+async function exerciseHandoff({ resumeLegacy, managed = false, skills = false }: {
+  resumeLegacy: boolean;
+  managed?: boolean;
+  skills?: boolean;
+}) {
   const { createHash } = await import("node:crypto");
   const dir = mkdtempSync(join(tmpdir(), "delivery-integration-")),
     home = join(dir, "home"),
@@ -234,6 +249,9 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
     revision = createHash("sha256").update(
       JSON.stringify(["root", "request", accepted]),
     ).digest("hex");
+  const run = join(home, ".local", "state", "paseo-plan-build-review", "caffeine-owner-repo-9-11111111");
+  const customRoot = join(dir, "custom-codex");
+  const blockedFile = join(run, "worker-skills-blocked.json");
   const hash = createHash("sha256").update(
     JSON.stringify(["owner/repo", "9", revision, "paseo-review-ready-pr-v1"]),
   ).digest("hex");
@@ -279,7 +297,7 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
       JSON.stringify(checkout)
     }, h=${JSON.stringify(home)}, token=${
       JSON.stringify(token)
-    }; let out;\nif(process.env.LARK_SECRET) throw Error('secret leaked');\nif(name==='git') { if(a[0]==='-C' && a[2]==='cat-file') out='commit'; else if(a[0]==='-C' && a[2]==='ls-tree') out=''; else if(a[0]==='remote') out='https://github.com/owner/repo.git'; else if(a[0]==='branch') out='codex/caffeine-issue-9'; else if(a[1]==='--show-toplevel') out=c; else out='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; }\nelse if(name==='gh') { const route=a[1]; if(route==='repos/owner/repo') out=JSON.stringify({default_branch:'main'}); else if(route.includes('/compare/')) out=JSON.stringify({status:'ahead'}); else if(route.includes('/pulls/')) out=JSON.stringify({state:'open',draft:false,html_url:'https://github.com/owner/repo/pull/12',base:{ref:'main',repo:{full_name:'owner/repo'}},head:{ref:'codex/caffeine-issue-9',repo:{full_name:'owner/repo'},sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}}); else out=JSON.stringify({commit:{sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',commit:{tree:{sha:'cccccccccccccccccccccccccccccccccccccccc'}}}}); }\nelse if(name==='paseo') { if(a[0]==='workspace') { let entries=[{workspaceId:'workspace-1',cwd:c,isolation:'local'}]; if(fs.existsSync(h+'/alias')) entries.push({workspaceId:'alias',cwd:c,isolation:'local'}); if(fs.existsSync(h+'/missing')) entries=entries.filter(x=>x.workspaceId!=='workspace-1'); if(fs.existsSync(h+'/foreign')) entries[0]={workspaceId:'workspace-1',cwd:c+'/foreign',isolation:'local'}; out=JSON.stringify(entries); } else if(a[0]==='inspect') out=JSON.stringify({Id:a[1],Status:'idle',Name:a[1].startsWith('reviewer')?(fs.existsSync(h+'/wrong-role')?'job/builder/1':'job/reviewer/1'):a[1]==='builder'?(fs.existsSync(h+'/builder-title')?fs.readFileSync(h+'/builder-title','utf8'):'job/builder/1'):'job/coordinator/1',Cwd:c,Provider:'claude',Model:a[1]==='reviewer1'?'claude-opus-5-5':'claude-sonnet-5-5',Thinking:'high',Mode:'auto'}); else if(a[0]==='send') { fs.copyFileSync(a[a.indexOf('--prompt-file')+1],h+'/sent'); fs.appendFileSync(h+'/count','x'); out='{}'; } else if(a[0]==='logs' && fs.existsSync(h+'/'+a[1]+'.report')) out=JSON.stringify({agentId:a[1],items:[{type:'assistant_message',text:fs.readFileSync(h+'/'+a[1]+'.report','utf8')}]}); else if(a[0]==='logs' && a[1]==='reviewer') { const items=[{type:'assistant_message',text:'Review complete:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: PASS\\nEnd report'}]; if(fs.existsSync(h+'/later-rejection')) items.push({type:'assistant_message',text:'Updated review:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: NEEDS_CHANGES'}); if(fs.existsSync(h+'/later-uncertain')) items.push({type:'assistant_message',text:'VERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree-pass')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: PASS'}); if(fs.existsSync(h+'/later-comment')) items.push({type:'assistant_message',text:'Review finished.'}); out=JSON.stringify({agentId:'reviewer',items}); } else if(a[0]==='logs') { const items=[{type:'assistant_message',text:'READY '+token}]; if(fs.existsSync(h+'/sent')) {
+    }; let out;\nif(process.env.LARK_SECRET) throw Error('secret leaked');\nif(${skills} && process.env.CODEX_HOME) throw Error('skill config leaked');\nif(name==='git') { if(a[0]==='-C' && a[2]==='cat-file') out='commit'; else if(a[0]==='-C' && a[2]==='ls-tree') out=''; else if(a[0]==='remote') out='https://github.com/owner/repo.git'; else if(a[0]==='branch') out='codex/caffeine-issue-9'; else if(a[1]==='--show-toplevel' || a[3]==='--show-toplevel') out=c; else out='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; }\nelse if(name==='gh') { const route=a[1]; if(route==='repos/owner/repo') out=JSON.stringify({default_branch:'main'}); else if(route.includes('/compare/')) out=JSON.stringify({status:'ahead'}); else if(route.includes('/pulls/')) out=JSON.stringify({state:'open',draft:false,html_url:'https://github.com/owner/repo/pull/12',base:{ref:'main',repo:{full_name:'owner/repo'}},head:{ref:'codex/caffeine-issue-9',repo:{full_name:'owner/repo'},sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}}); else out=JSON.stringify({commit:{sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',commit:{tree:{sha:'cccccccccccccccccccccccccccccccccccccccc'}}}}); }\nelse if(name==='paseo') { if(a[0]==='workspace') { let entries=[{workspaceId:'workspace-1',cwd:c,isolation:'local'}]; if(fs.existsSync(h+'/alias')) entries.push({workspaceId:'alias',cwd:c,isolation:'local'}); if(fs.existsSync(h+'/missing')) entries=entries.filter(x=>x.workspaceId!=='workspace-1'); if(fs.existsSync(h+'/foreign')) entries[0]={workspaceId:'workspace-1',cwd:c+'/foreign',isolation:'local'}; out=JSON.stringify(entries); } else if(a[0]==='inspect') out=JSON.stringify({Id:a[1],Status:'idle',Name:a[1].startsWith('reviewer')?(fs.existsSync(h+'/wrong-role')?'job/builder/1':'job/reviewer/1'):a[1]==='builder'?(fs.existsSync(h+'/builder-title')?fs.readFileSync(h+'/builder-title','utf8'):'job/builder/1'):'job/coordinator/1',Cwd:c,Provider:'claude',Model:a[1]==='reviewer1'?'claude-opus-5-5':'claude-sonnet-5-5',Thinking:'high',Mode:'auto'}); else if(a[0]==='send') { fs.copyFileSync(a[a.indexOf('--prompt-file')+1],h+'/sent'); fs.appendFileSync(h+'/count','x'); out='{}'; } else if(a[0]==='logs' && fs.existsSync(h+'/'+a[1]+'.report')) out=JSON.stringify({agentId:a[1],items:[{type:'assistant_message',text:fs.readFileSync(h+'/'+a[1]+'.report','utf8')}]}); else if(a[0]==='logs' && a[1]==='reviewer') { const items=[{type:'assistant_message',text:'Review complete:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: PASS\\nEnd report'}]; if(fs.existsSync(h+'/later-rejection')) items.push({type:'assistant_message',text:'Updated review:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: NEEDS_CHANGES'}); if(fs.existsSync(h+'/later-uncertain')) items.push({type:'assistant_message',text:'VERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree-pass')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: PASS'}); if(fs.existsSync(h+'/later-comment')) items.push({type:'assistant_message',text:'Review finished.'}); out=JSON.stringify({agentId:'reviewer',items}); } else if(a[0]==='logs') { const items=[{type:'assistant_message',text:'READY '+token}]; if(fs.existsSync(h+'/sent')) {
     const text = fs.readFileSync(h+'/sent','utf8');
     if (${resumeLegacy}) items.push({type:'user_message',text,messageId:'m1'});
     else items.push(
@@ -295,12 +313,14 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     LARK_SECRET: process.env.LARK_SECRET,
+    CODEX_HOME: process.env.CODEX_HOME,
   };
   Object.assign(process.env, {
     PATH: bin + ":" + saved.PATH,
     HOME: home,
     LARK_SECRET: "do-not-forward",
   });
+  if (skills) process.env.CODEX_HOME = relative(process.cwd(), customRoot);
   try {
     const d = createPaseoDelivery({
         repo: "owner/repo",
@@ -323,7 +343,57 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
       routes.review.candidates = [primary,backup].map(route=>({route,billing:"subscription"}));
       const pin = join(checkout, "..", "routes.json");
       writeFileSync(pin, JSON.stringify({routes}));
-      if (managed) writeFileSync(join(checkout, "..", "paseo-workflow.json"), JSON.stringify({version: 1, run: join(home, ".local", "state", "paseo-plan-build-review", "caffeine-owner-repo-9-11111111")}));
+      if (managed) writeFileSync(join(checkout, "..", "paseo-workflow.json"), JSON.stringify({version: 1, run}));
+      if (skills) {
+        const required = join(checkout, "..", "required-checks.json");
+        const settings = {
+          baseline_commit: "a".repeat(40), required_checks: ["confirmed-acceptance"], review_scopes: [],
+          worker_skills: { root: ".caffeine", shared: ["lark-kickoff-skill"], workers: { plan: ["lark-plan-skill"] }, project: {} },
+        };
+        writeFileSync(required, JSON.stringify(settings));
+        const blocked = { state: "blocked", reason: WORKER_SKILLS_REQUIRED, runId };
+        assert.deepEqual(await d.advance(job), blocked);
+        assert.equal(existsSync(join(home, "sent")), false);
+        assert.equal(statSync(blockedFile).mode & 0o777, 0o600);
+        const install = (name: string) => {
+          const file = join(customRoot, "skills", name, "SKILL.md");
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(file, `---\nname: ${name}\ndescription: Lark fixture\n---\n\nPrivate skill body.\n`);
+        };
+        assert.match(JSON.parse(readFileSync(blockedFile, "utf8")).reason, /custom-codex.*lark-kickoff-skill/);
+        const resume = { ...job, expectedRunId: runId };
+        install("lark-kickoff-skill");
+        assert.deepEqual(await d.advance(resume), { state: "running", runId });
+        assert.equal(existsSync(blockedFile), false);
+        assert.match(readFileSync(join(home, "sent"), "utf8"), /lark-kickoff-skill/);
+        assert.doesNotMatch(readFileSync(join(home, "sent"), "utf8"), /lark-plan-skill|custom-codex|Private skill body/);
+        delete process.env.CODEX_HOME;
+        delete process.env.LARK_SECRET;
+        initPaseo(run, settings, ["CP1"], required);
+        const current = () => spawnSync(process.execPath, [
+          fileURLToPath(new URL("../../src/workflow/paseo-main.ts", import.meta.url)),
+          "current", "--run", run, "--settings", required,
+        ], { cwd: checkout, encoding: "utf8" });
+        const missing = current();
+        assert.equal(missing.status, 1);
+        assert.match(missing.stderr, /lark-plan-skill/);
+        const idle = join(checkout, "..", "idle-since");
+        writeFileSync(idle, String(Date.now() - 61_000));
+        assert.deepEqual(await d.advance(resume), blocked);
+        assert.equal(existsSync(idle), false);
+        install("lark-plan-skill");
+        const plan = current();
+        assert.equal(plan.status, 0, plan.stderr);
+        assert.deepEqual(JSON.parse(plan.stdout).workerSkills.map(({ name }: { name: string }) => name), [
+          "lark-kickoff-skill", "lark-plan-skill",
+        ]);
+        const environment = JSON.parse(readFileSync(join(run, "worker-skill-environment.json"), "utf8"));
+        assert.equal(environment.CODEX_HOME, customRoot);
+        assert.equal(existsSync(blockedFile), false);
+        assert.deepEqual(await d.advance(resume), { state: "running", runId });
+        assert.equal(readFileSync(join(home, "count"), "utf8"), "x");
+        return;
+      }
       assert.deepEqual(await d.advance(job), { state: "running", runId });
       const assignment = readFileSync(join(home, "sent"), "utf8");
       const idle = join(dir, "state", "owner", "repo", "9", "idle-since");
@@ -582,6 +652,9 @@ Reviewed the change.
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
+    const snapshots = join(run, "worker-skills", "snapshots");
+    if (existsSync(snapshots))
+      for (const version of readdirSync(snapshots)) chmodSync(join(snapshots, version), 0o700);
     rmSync(dir, { recursive: true, force: true });
   }
 }

@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -37,6 +38,17 @@ import {
 } from "./engine.ts";
 import { parseWorkflowPolicy, type WorkflowPolicy } from "./policy.ts";
 import { recordDelivery } from "../performance/collect.ts";
+import { Effect } from "effect";
+import { createTextOnce } from "../shared/files.ts";
+import type { WorkerSkillsPin } from "../intake-task/worker-skills.ts";
+import type { RoleId } from "../routes/resolve.ts";
+import {
+  MissingWorkerSkillsError,
+  workerSkillRunRoot,
+  workerSkillsForAssignment,
+  WORKER_SKILL_INSTRUCTIONS,
+  type WorkerSkillEnvironment,
+} from "./worker-skills.ts";
 
 import { validateAdjudication, validateDispute } from "./adjudication.ts";
 import {
@@ -57,6 +69,7 @@ export type Settings = {
   review_scopes?: ScopeSetting[];
   blueprint?: Workflow["blueprint"];
   workflow_policy?: WorkflowPolicy;
+  worker_skills?: WorkerSkillsPin;
   adaptive?: {
     complexity: string;
     workload?: { budget?: string };
@@ -117,6 +130,71 @@ function atomic(file: string, value: unknown) {
     } catch {
       /* renamed or never created */
     }
+  }
+}
+const skillIssueFile = (run: string) => join(run, "worker-skills-blocked.json");
+const skillEnvironmentFile = (run: string) => join(run, "worker-skill-environment.json");
+
+export function pinPaseoWorkerSkillEnvironment(repoRoot: string, run: string, env: WorkerSkillEnvironment) {
+  const root = workerSkillRunRoot(realpathSync(repoRoot), run);
+  const roots = Object.fromEntries(
+    Object.entries(env).flatMap(([key, value]) => value ? [[key, resolve(value)]] : []),
+  );
+  Effect.runSync(createTextOnce(skillEnvironmentFile(root), JSON.stringify(roots) + "\n"));
+}
+
+function skillIssue(run: string): { worker: RoleId; reason: string } | undefined {
+  if (!lstatSync(run, { throwIfNoEntry: false })?.isDirectory()) return;
+  const file = skillIssueFile(run);
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (!stat?.isFile() || (stat.mode & 0o777) !== 0o600) return;
+  let issue;
+  try {
+    issue = read(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  if (issue?.version === 1 && typeof issue.reason === "string" && typeof issue.worker === "string")
+    return issue;
+}
+
+export function hasPaseoWorkerSkillIssue(run: string) {
+  return skillIssue(run) !== undefined;
+}
+
+function clearWorkerSkillIssue(run: string, worker?: RoleId) {
+  const issue = skillIssue(run);
+  if (issue && (worker === undefined || issue.worker === worker)) {
+    try {
+      unlinkSync(skillIssueFile(run));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+}
+
+export function paseoWorkerSkills(
+  repo: string,
+  run: string,
+  settings: Settings,
+  worker: RoleId,
+) {
+  if (!settings.worker_skills) return;
+  try {
+    const file = skillEnvironmentFile(run);
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (stat && (!stat.isFile() || (stat.mode & 0o777) !== 0o600))
+      throw new Error("Restore the private worker skill environment record.");
+    const env: WorkerSkillEnvironment | undefined = stat ? read(file) : undefined;
+    const skills = workerSkillsForAssignment(repo, run, settings, worker, env);
+    clearWorkerSkillIssue(run, worker);
+    return skills;
+  } catch (error) {
+    if (error instanceof MissingWorkerSkillsError) {
+      atomic(skillIssueFile(run), { version: 1, worker, reason: error.message });
+    }
+    throw error;
   }
 }
 // SQLite holds an OS-released lock; the atomic state file remains authoritative
@@ -722,6 +800,7 @@ export function advancePaseo(run: string, settings: Settings, decision: Decision
     const verified = verifyBuilder(previous, decision);
     if (verified) Object.assign(updated.decisions.at(-1)!, verified);
     save(run, updated);
+    if (settings.worker_skills) clearWorkerSkillIssue(run);
     const history = updated.flow.history.filter(
       (event) => event.checkpoint === decision.checkpoint,
     );
@@ -847,7 +926,13 @@ export function showPaseo(run: string, settings: Settings, repo = process.cwd())
       state.flow.stage === "end" || current(state.flow).action === "deliver"
         ? undefined
         : correctionContext(state);
+    const stage = state.flow.stage === "end" ? null : current(state.flow);
+    const workerSkills =
+      stage && !pending && (stage.action !== "fix" || correctionAction(state) !== "stop")
+        ? paseoWorkerSkills(settings.local?.repo ?? repo, run, settings, stage.worker as RoleId)
+        : undefined;
     return {
+      ...(workerSkills ? { workerSkills, workerSkillInstructions: WORKER_SKILL_INSTRUCTIONS } : {}),
       ...(context ? { correctionContext: context } : {}),
       ...(retained.length ? { retainedReviews: retained } : {}),
       ...(completed.length
@@ -876,7 +961,7 @@ export function showPaseo(run: string, settings: Settings, repo = process.cwd())
           }
         : {}),
       flow: state.flow,
-      stage: state.flow.stage === "end" ? null : current(state.flow),
+      stage,
       ...(state.buildGuidanceVersion === 1 &&
       state.flow.stage !== "end" &&
       ["build", "fix"].includes(current(state.flow).action)

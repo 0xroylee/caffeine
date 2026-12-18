@@ -1,6 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { lstatSync, chmodSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync,
+  chmodSync, renameSync, writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createServer } from "node:net";
 
 type PiContext = {
@@ -47,6 +50,86 @@ export function allowedPath(root: string, raw: string) {
   return true;
 }
 
+type AssignmentAccess = {
+  planning: boolean;
+  manifest: { worker: string; digest: string };
+  assignment?: { file: string; parts: number };
+};
+
+const assignmentPart =
+  /^(?:CP[1-9]\d*\/)?round-[1-9]\d*(?:-attempt-[1-9]\d*)?\/assignment-[a-f0-9]{64}-[1-9]\d*\.txt$/;
+const skillDirectory = "worker-skills";
+const sha256 = /^[a-f0-9]{64}$/;
+
+function validAccess(run: string, access: AssignmentAccess | undefined): access is AssignmentAccess {
+  if (!access || typeof access.planning !== "boolean" ||
+      typeof access.manifest?.worker !== "string" || !/^[a-z][a-z0-9-]*$/.test(access.manifest.worker) ||
+      typeof access.manifest.digest !== "string" || !sha256.test(access.manifest.digest))
+    return false;
+  const part = access.assignment;
+  return part === undefined || (
+    !!part &&
+    typeof part.file === "string" &&
+    isAbsolute(part.file) &&
+    resolve(part.file) === part.file &&
+    assignmentPart.test(relative(run, part.file)) &&
+    part.file.endsWith("-1.txt") &&
+    Number.isSafeInteger(part.parts) &&
+    part.parts > 0
+  );
+}
+
+function skillVersions(run: string, manifest: AssignmentAccess["manifest"]) {
+  const path = join(run, skillDirectory, "assignments", manifest.worker + ".json");
+  try {
+    if (realpathSync(path) !== path) return;
+    const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const stat = fstatSync(file);
+      if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o7777) !== 0o400)
+        return;
+      const bytes = readFileSync(file);
+      if (createHash("sha256").update(bytes).digest("hex") !== manifest.digest) return;
+      const entries: unknown = JSON.parse(bytes.toString("utf8"));
+      if (!Array.isArray(entries) || !entries.length) return;
+      const versions = new Set<string>();
+      for (const entry of entries) {
+        if (typeof entry?.version !== "string" || !sha256.test(entry.version)) return;
+        versions.add(entry.version);
+      }
+      return versions;
+    } finally {
+      closeSync(file);
+    }
+  } catch {
+    return;
+  }
+}
+
+function assignedSkillRead(run: string, skills: Set<string>, path: string) {
+  if (!isAbsolute(path) || resolve(path) !== path || !allowedPath(run, path)) return false;
+  const snapshots = join(run, skillDirectory, "snapshots");
+  const [version, firstFile] = relative(snapshots, path).split(sep);
+  if (!version || !firstFile || !skills.has(version)) return false;
+  const directory = join(snapshots, version);
+  let current = path;
+  try {
+    for (;;) {
+      const stat = lstatSync(current);
+      // A skill may link to companions within its immutable snapshot directory.
+      if (
+        stat.uid !== process.getuid?.() ||
+        stat.mode & 0o277 ||
+        (current === path ? !stat.isFile() || stat.nlink !== 1 : !stat.isDirectory())
+      ) return false;
+      if (current === directory) return true;
+      current = dirname(current);
+    }
+  } catch {
+    return false;
+  }
+}
+
 // Pi loads this file in the actual worker so lookup and submission share its session.
 export default function (pi: Pi) {
   for (const [name, description] of [
@@ -61,8 +144,19 @@ export default function (pi: Pi) {
   let planning = false;
   let assignmentFile: string | undefined;
   let assignmentParts = 0;
+  let skills = new Set<string>();
+  const clearAssignment = () => {
+    assignment = false;
+    skills.clear();
+  };
+  const denied = { block: true, reason: "Outside the managed Pi assignment." } as const;
   pi.on("tool_call", ({ toolName, input }) => {
     if (!managed) return;
+    if (
+      !assignment ||
+      (planning && (toolName === "write" || toolName === "edit")) ||
+      !managed.tools.includes(toolName)
+    ) return denied;
     const path = input.path ?? ".";
     const part = path.match(/-([1-9]\d*)\.txt$/);
     const name = relative(managed.run, path);
@@ -70,19 +164,18 @@ export default function (pi: Pi) {
       part &&
       Number(part[1]) <= assignmentParts &&
       path.replace(/-\d+\.txt$/, "-1.txt") === assignmentFile &&
-      /^(?:CP[1-9]\d*\/)?round-[1-9]\d*(?:-attempt-[1-9]\d*)?\/assignment-[a-f0-9]{64}-[1-9]\d*\.txt$/.test(name);
+      assignmentPart.test(name);
     const review =
       managed.role === "reviewer" &&
       /^(?:CP[1-9]\d*\/)?round-[1-9]\d*(?:-attempt-[1-9]\d*)?\/(candidate\.diff|check-[0-9]+\.log)$/.test(name);
     const evidence = toolName === "read" && (assigned || review) && allowedPath(managed.run, path);
-    if (
-      !assignment ||
-      (planning && (toolName === "write" || toolName === "edit")) ||
-      !managed.tools.includes(toolName) ||
-      (!evidence && !allowedPath(process.cwd(), path))
-    )
-      return { block: true, reason: "Outside the managed Pi assignment." };
-    return;
+    const skillRoot = join(managed.run, skillDirectory);
+    const target = resolve(process.cwd(), path);
+    const skillPath = target === skillRoot || target.startsWith(skillRoot + sep);
+    const allowed = skillPath
+      ? toolName === "read" && assignedSkillRead(managed.run, skills, path)
+      : evidence || allowedPath(process.cwd(), path);
+    if (!allowed) return denied;
   });
   pi.on("session_start", (_event, ctx) => {
     const path = pi.getFlag("caffeine-worker-socket");
@@ -147,7 +240,7 @@ export default function (pi: Pi) {
           if (request.kind === "identify")
             return reply({ session, generation, ready, verified: !!profile, pane, cwd, file: sessionFile, processId: process.pid });
           if (
-            request.kind !== "submit" ||
+            (request.kind !== "submit" && request.kind !== "submit-assignment") ||
             request.session !== session ||
             request.generation !== generation
           )
@@ -155,11 +248,30 @@ export default function (pi: Pi) {
           if (!ready) return reply({ refused: "Pi worker is busy." });
           if (typeof request.text !== "string" || !request.text.trim())
             return reply({ refused: "Empty prompt." });
-          assignment = !request.text.includes("\n\nDo not use tools. Reply only READY ");
-          planning = request.text.split("\n\n", 2)[1]?.startsWith("Plan the confirmed task without editing files.") === true;
-          assignmentFile = request.text.match(/^[^\n]+\n\n[^\n]+ Read the full assignment with the read tool before acting\.\nAssignment file: (.+)\n/)?.[1];
-          assignmentParts = Number(request.text.split("\n", 5)[4]?.match(/^Assignment parts: (\d+)$/)?.[1]);
-          pi.sendUserMessage(request.text);
+          if (request.kind === "submit-assignment") {
+            if (!profile || !validAccess(profile.run, request.access))
+              return reply({ refused: "Invalid managed assignment access." });
+            const versions = skillVersions(profile.run, request.access.manifest);
+            if (!versions)
+              return reply({ refused: "Pinned worker skill manifest differs from the assigned version." });
+            assignment = true;
+            planning = request.access.planning;
+            assignmentFile = request.access.assignment?.file;
+            assignmentParts = request.access.assignment?.parts ?? 0;
+            skills = versions;
+          } else {
+            assignment = !request.text.includes("\n\nDo not use tools. Reply only READY ");
+            planning = request.text.split("\n\n", 2)[1]?.startsWith("Plan the confirmed task without editing files.") === true;
+            assignmentFile = request.text.match(/^[^\n]+\n\n[^\n]+ Read the full assignment with the read tool before acting\.\nAssignment file: (.+)\n/)?.[1];
+            assignmentParts = Number(request.text.split("\n", 5)[4]?.match(/^Assignment parts: (\d+)$/)?.[1]);
+            skills.clear();
+          }
+          try {
+            pi.sendUserMessage(request.text);
+          } catch (cause) {
+            clearAssignment();
+            throw cause;
+          }
           reply({ submitted: true });
         } catch {
           connection.destroy();
@@ -181,10 +293,9 @@ export default function (pi: Pi) {
       accepting = true;
     });
   });
-  pi.on("agent_end", () => {
-    assignment = false;
-  });
+  pi.on("agent_end", clearAssignment);
   pi.on("session_shutdown", () => {
+    clearAssignment();
     const server = active;
     active = undefined;
     server?.close();

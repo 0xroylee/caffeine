@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { resolveBaseline, resolveConfig, resolveLocalConfig } from "../intake-task/repo-config.ts";
+import { resolveWorkerSkills } from "../intake-task/worker-skills.ts";
+import { roleIds } from "../routes/resolve.ts";
 import { defaultBlueprint } from "./blueprint.ts";
 import { advise } from "./advisory.ts";
 import { previewTrigger, triggeredRun } from "./trigger.ts";
@@ -116,6 +118,12 @@ try {
           ? resolveConfig(repo, base, ticketTask(task))
           : resolveLocalConfig(repo, base, task);
       const blueprint = pin.blueprint ?? defaultBlueprint;
+      const active = new Set(Object.values(blueprint.stages).map((stage) => stage.worker));
+      if (selection.trigger === "ticket.ready") active.add("coordinator-short");
+      const workers = roleIds.filter(
+        (role) => active.has(role) || Object.hasOwn(pin.worker_skills?.workers ?? {}, role),
+      );
+      const skills = resolveWorkerSkills(repo, pin.worker_skills, workers);
       if (options.json)
         process.stdout.write(
           JSON.stringify(
@@ -126,6 +134,7 @@ try {
                 : {}),
               ...(schedule ? { schedule } : {}),
               ...(pin.adaptive ? { adaptive: pin.adaptive } : {}),
+              ...(pin.worker_skills ? { worker_skills: skills } : {}),
               ...(pin.workflow_policy === undefined
                 ? {}
                 : { workflow_policy: pin.workflow_policy }),
@@ -153,6 +162,28 @@ try {
           process.stdout.write(
             "Routing " + pin.adaptive.complexity + " · " + pin.adaptive.decisions.join(", ") + "\n",
           );
+        for (const [worker, report] of Object.entries(skills)) {
+          for (const skill of report.selected) {
+            process.stdout.write(
+              `Skill ${worker} / ${skill.name} · ${skill.source.kind} · ${skill.source.path}\n`,
+            );
+            for (const shadowed of skill.shadowed)
+              process.stdout.write(`  Shadowed ${shadowed.kind} · ${shadowed.path}\n`);
+            for (const invalid of skill.invalid ?? [])
+              process.stdout.write(
+                `  Invalid ${invalid.source.kind} · ${invalid.source.path} · ${invalid.reason}\n`,
+              );
+          }
+          for (const skill of report.missing) {
+            process.stdout.write(
+              `Missing skill ${worker} / ${skill.name} · searched ${skill.searched.map((source) => source.path).join(", ")}\n`,
+            );
+            if (skill.invalid)
+              process.stdout.write(
+                `  Invalid ${skill.invalid.source.kind} · ${skill.invalid.source.path} · ${skill.invalid.reason}\n`,
+              );
+          }
+        }
         for (const [id, stage] of Object.entries(blueprint.stages))
           process.stdout.write(
             `${id} [${stage.action}] ${stage.label} · ${stage.worker}${stage.check ? ` · ${stage.check}` : ""} → ${Object.entries(

@@ -4,7 +4,7 @@ import { createConnection } from "node:net";
 import { dirname } from "node:path";
 import * as Schema from "effect/Schema";
 import { operationPrompt, Refused } from "./runtime.ts";
-import type { Binding } from "./runtime.ts";
+import type { Binding, SubmissionAccess } from "./runtime.ts";
 import type { Operation, SavedJob } from "./store.ts";
 
 const identify = Schema.decodeUnknownSync(
@@ -63,6 +63,10 @@ const event = Schema.decodeUnknownSync(
   }),
 );
 export class SocketOffline extends Refused {}
+
+export function submission(text: string, access?: SubmissionAccess) {
+  return access ? { kind: "submit-assignment", text, access } : { kind: "submit", text };
+}
 
 export function piSettings(job: SavedJob) {
   if (job.runtime.backend === "paseo" || !job.socket || !job.sessionFile || !job.launchToken)
@@ -269,9 +273,11 @@ export async function deliveryReply(job: SavedJob, operation: Operation) {
     throw new Refused("Expected one final Pi reply on the pinned model.");
   let missingRead = false;
   const review = runtime.delivery.role === "reviewer" && operation.seq > 1;
-  const assignment = operation.prompt.match(
-    /^[^\n]+ Read the full assignment with the read tool before acting\.\nAssignment file: (.+)\n/,
-  )?.[1];
+  const assignment = operation.access
+    ? operation.access.assignment?.file
+    : operation.prompt.match(
+        /^[^\n]+ Read the full assignment with the read tool before acting\.\nAssignment file: (.+)\n/,
+      )?.[1];
   if (review || assignment) {
     const byId = new Map(items?.map((item) => [item.id, item]));
     let parent = matches[0]!.parentId;
@@ -301,7 +307,9 @@ export async function deliveryReply(job: SavedJob, operation: Operation) {
     if (parent !== operation.input) throw new Refused("The review branch changed.");
     missingRead = review && (!diff || !reads.has(diff));
     if (assignment) {
-      const count = Number(operation.prompt.match(/^Assignment parts: (\d+)$/m)?.[1]);
+      const count =
+        operation.access?.assignment?.parts ??
+        Number(operation.prompt.match(/^Assignment parts: (\d+)$/m)?.[1]);
       const hash = createHash("sha256");
       if (!count) missingRead = true;
       for (let i = 1; i <= count; i++) {

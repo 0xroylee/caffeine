@@ -71,11 +71,17 @@ export type Observation = {
   lastAt?: string;
 };
 export type Receipt = { input: string; output: string | null };
+export const SubmissionAccess = Schema.Struct({
+  planning: Schema.Boolean,
+  manifest: Schema.Struct({ worker: Schema.String, digest: Schema.String }),
+  assignment: Schema.optionalKey(Schema.Struct({ file: Schema.String, parts: Schema.Number })),
+});
+export type SubmissionAccess = typeof SubmissionAccess.Type;
 export type RuntimeAdapter = {
   launch(job: SavedJob): Promise<void>;
   find(job: SavedJob): Promise<Binding | null>;
   observe(job: SavedJob, binding: Binding): Promise<Observation>;
-  submit(job: SavedJob, binding: Binding, prompt: string): Promise<void>;
+  submit(job: SavedJob, binding: Binding, prompt: string, access?: SubmissionAccess): Promise<void>;
   receipt(job: SavedJob, binding: Binding, prompt: string): Promise<Receipt | null>;
   finishedAfterExit?(job: SavedJob, binding: Binding): Promise<boolean>;
 };

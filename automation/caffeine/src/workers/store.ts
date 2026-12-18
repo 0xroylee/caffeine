@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import * as Schema from "effect/Schema";
-import { decodeRuntime, Refused } from "./runtime.ts";
+import { decodeRuntime, Refused, SubmissionAccess } from "./runtime.ts";
 import type { Binding, JobIdentity, Observation, Receipt, Runtime } from "./runtime.ts";
 
 const jobRow = Schema.decodeUnknownSync(
@@ -59,6 +59,7 @@ const operationRow = Schema.decodeUnknownSync(
     input: Schema.NullOr(Schema.String),
     output: Schema.NullOr(Schema.String),
     failure: Schema.NullOr(Schema.String),
+    access: Schema.optionalKey(Schema.NullOr(Schema.fromJsonString(SubmissionAccess))),
   }),
 );
 export type Operation = ReturnType<typeof operationRow>;
@@ -224,7 +225,7 @@ export function openJobs(state: string) {
     CREATE TABLE IF NOT EXISTS operations (
       job_id TEXT NOT NULL REFERENCES jobs(id), seq INTEGER NOT NULL, request_key TEXT NOT NULL,
       marker TEXT NOT NULL, prompt TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'ready',
-      input TEXT, output TEXT, failure TEXT, PRIMARY KEY(job_id,seq), UNIQUE(job_id,request_key)
+      input TEXT, output TEXT, failure TEXT, access TEXT, PRIMARY KEY(job_id,seq), UNIQUE(job_id,request_key)
     ) STRICT;
   `);
   function transaction<T>(f: () => T) {
@@ -238,6 +239,12 @@ export function openJobs(state: string) {
       throw cause;
     }
   }
+  const hasAccessColumn = () => db.prepare("PRAGMA table_info(operations)").all()
+    .some((column) => column.name === "access");
+  if (!hasAccessColumn())
+    transaction(() => {
+      if (!hasAccessColumn()) db.exec("ALTER TABLE operations ADD COLUMN access TEXT");
+    });
   const byId = (id: string) => {
     const row = db.prepare("SELECT * FROM jobs WHERE id=?").get(id);
     if (!row) throw new Refused("Job not found.");
@@ -248,10 +255,15 @@ export function openJobs(state: string) {
       db.prepare("SELECT * FROM operations WHERE job_id=? AND seq=?").get(id, seq),
     );
   }
-  function insertOperation(id: string, key: string, seq: number, content: string) {
+  function insertOperation(
+    id: string, key: string, seq: number, content: string, access?: SubmissionAccess,
+  ) {
     db.prepare(
-      "INSERT INTO operations(job_id,seq,request_key,marker,prompt) VALUES (?,?,?,?,?)",
-    ).run(id, seq, key, `[caffeine ${id}/${seq} ${randomUUID()}]`, content);
+      "INSERT INTO operations(job_id,seq,request_key,marker,prompt,access) VALUES (?,?,?,?,?,?)",
+    ).run(
+      id, seq, key, `[caffeine ${id}/${seq} ${randomUUID()}]`, content,
+      access ? JSON.stringify(access) : null,
+    );
     return operation(id, seq);
   }
   function pinSubmit(id: string, seq: number, binding: Binding) {
@@ -405,7 +417,10 @@ export function openJobs(state: string) {
       });
     },
     pinSubmit,
-    claimSend(id: string, key: string, content: string, binding: Binding, checkReady: () => void) {
+    claimSend(
+      id: string, key: string, content: string, binding: Binding, checkReady: () => void,
+      access?: SubmissionAccess,
+    ) {
       return transaction(() => {
         const existing = db
           .prepare("SELECT * FROM operations WHERE job_id=? AND request_key=?")
@@ -413,14 +428,14 @@ export function openJobs(state: string) {
         let op: Operation;
         if (existing) {
           op = operationRow(existing);
-          if (op.prompt !== content)
+          if (op.prompt !== content || !isDeepStrictEqual(op.access ?? undefined, access))
             throw new Refused("Operation key already belongs to a different prompt.");
           if (op.state !== "ready") return { op, claimed: false };
         } else {
           const prior = latest(db, id);
           if (prior && prior.state !== "completed" && prior.state !== "refused")
             throw new Refused("An earlier operation is still pending. Inspect job status.");
-          op = insertOperation(id, key, (prior?.seq ?? 0) + 1, content);
+          op = insertOperation(id, key, (prior?.seq ?? 0) + 1, content, access);
         }
         // Both checks must succeed before a new key becomes visible to another controller.
         checkReady();

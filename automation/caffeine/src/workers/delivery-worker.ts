@@ -3,7 +3,14 @@ import { assertFrozen } from "./delivery-git.ts";
 import { piHarness } from "./pi-harness.ts";
 import { orcaRuntime } from "./orca-runtime.ts";
 import { resumeJob, sendJob, startJob, statusJob } from "./jobs.ts";
-import { herdrConfigRoot, jobStatePath, localProfile, Refused, type PiProfile } from "./runtime.ts";
+import {
+  herdrConfigRoot,
+  jobStatePath,
+  localProfile,
+  Refused,
+  type PiProfile,
+  type SubmissionAccess,
+} from "./runtime.ts";
 import { openJobs, operationPrompt } from "./store.ts";
 
 export type Role = "implementer" | "reviewer";
@@ -33,6 +40,7 @@ export async function turn(
   owner: Actor | undefined,
   key: string,
   prompt: string,
+  access?: SubmissionAccess,
 ): Promise<
   | {
       actor: Actor;
@@ -90,7 +98,7 @@ export async function turn(
     const view =
       recovered ??
       (owner
-        ? await sendJob(owner.job, key, prompt, plan.id)
+        ? await sendJob(owner.job, key, prompt, plan.id, access)
         : await startJob({
             checkout: plan.repo,
             key,
@@ -113,7 +121,8 @@ export async function turn(
     )
       throw new Refused("Pi worker returned a different session or role.");
     const op = store.operation(view.id, view.operation.seq);
-    if (op.prompt !== prompt) throw new Refused("Unexpected delivery operation.");
+    if (op.prompt !== prompt || !isDeepStrictEqual(op.access ?? undefined, access))
+      throw new Refused("Unexpected delivery operation.");
     if (current.runtime.backend === "herdr") {
       if (process.env.HERDR_SOCKET_PATH || process.env.HERDR_CLIENT_SOCKET_PATH)
         throw new Refused("Run local job commands outside a Herdr pane.");

@@ -21,12 +21,23 @@ import {
   unlinkSync,
 } from "node:fs";
 import { runsRoot, runDirName } from "./run-paths.ts";
-import { REVIEW_UNVERIFIED, WORKER_UNVERIFIED } from "./delivery-queue.ts";
+import { REVIEW_UNVERIFIED, WORKER_UNVERIFIED, WORKER_SKILLS_REQUIRED } from "./delivery-queue.ts";
 export { runDirName } from "./run-paths.ts";
 import { join, resolve } from "node:path";
 import { checkAcceptance } from "../intake-task/open-reviewed-pr.ts";
-import { managedMarker, validatePaseoPublication } from "../workflow/paseo.ts";
+import {
+  hasPaseoWorkerSkillIssue,
+  managedMarker,
+  paseoWorkerSkills,
+  pinPaseoWorkerSkillEnvironment,
+  validatePaseoPublication,
+} from "../workflow/paseo.ts";
 import { assignmentMessage } from "../intake-task/initial-delivery.ts";
+import {
+  MissingWorkerSkillsError,
+  workerSkillGuidance,
+  type WorkerSkillEnvironment,
+} from "../workflow/worker-skills.ts";
 
 // Compare a saved report with the latest reviewer message without changing evidence.
 export function matchesReviewerReport(latest: string, report: string, attempt?: string): boolean {
@@ -237,7 +248,10 @@ export function runEndReason({ runId, attempt, name, since = 0, root = runsRoot(
   if (marker?.status === "finished") return "已結束，未開 PR：" + reason;
   return undefined;
 }
-export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase }: Config) {
+export function createPaseoDeliveryWorker(
+  { repo, stateDir, base: configuredBase }: Config,
+  skillEnv?: WorkerSkillEnvironment,
+) {
   if (
     !/^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i.test(repo) ||
     [".", ".."].includes(repo.split("/")[1]!) ||
@@ -321,13 +335,15 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
         // before any Paseo call. A published PR is still verified below.
         if (job.expectedRunId !== undefined && !existsSync(join(dir, "release.json"))) {
           const attempt = parse(claimFile).attempt;
+          const name = runDirName(repo, number, attempt);
           const ended = runEndReason({
             runId: job.expectedRunId,
             attempt,
-            name: runDirName(repo, number, attempt),
+            name,
             since: statSync(receiptFile).mtimeMs,
           });
-          if (ended) return { state: "blocked", reason: ended, runId: job.expectedRunId };
+          if (ended && !hasPaseoWorkerSkillIssue(join(runsRoot(), name)))
+            return { state: "blocked", reason: ended, runId: job.expectedRunId };
         }
         mkdirSync(dir, { recursive: true, mode: 0o700 });
         const jobFile = join(dir, "job.json");
@@ -429,6 +445,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             JSON.stringify(required.review_scopes) !== JSON.stringify(settings.review_scopes) ||
             required.settings_tree !== settings.settings_tree ||
             JSON.stringify(required.required_checks) !== JSON.stringify(settings.required_checks) ||
+            JSON.stringify(required.worker_skills) !== JSON.stringify(settings.worker_skills) ||
             (required.config_blob !== undefined && required.config_blob !== settings.config_blob) ||
             (existsSync(markerFile) && (JSON.stringify(required.blueprint) !== JSON.stringify(settings.blueprint) ||
               JSON.stringify(required.adaptive) !== JSON.stringify(settings.adaptive) ||
@@ -605,8 +622,9 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
         const runId = handoff.runId;
         if (job.verifyOnly && (runId !== job.expectedRunId || handoff.delivery !== "received"))
           throw new Error("Cannot verify the existing handoff.");
+        const runDirectory = join(runsRoot(), runDirName(repo, number, parse(claimFile).attempt));
         if (existsSync(markerFile)) {
-          const run = join(runsRoot(), runDirName(repo, number, parse(claimFile).attempt));
+          const run = runDirectory;
           const marker = parse(markerFile);
           if (marker.version !== 1 || ((job.verifyOnly || marker.run !== undefined) && marker.run !== run))
             return { state: "blocked", reason: "Managed workflow run identity differs from the handoff." };
@@ -640,6 +658,23 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             return { state: "running", runId };
           }
           claudeEvidence(runId, handoff.token, model, effort);
+          const skillsResult = yield* Effect.try({
+            try: () => {
+              if (settings.worker_skills && skillEnv)
+                pinPaseoWorkerSkillEnvironment(checkout, runDirectory, skillEnv);
+              return paseoWorkerSkills(checkout, runDirectory, settings, coordinatorId);
+            },
+            catch: failure,
+          }).pipe(Effect.match({
+            onFailure: (error) => ({ ok: false as const, error }),
+            onSuccess: (value) => ({ ok: true as const, value }),
+          }));
+          if (!skillsResult.ok) {
+            if (skillsResult.error.cause instanceof MissingWorkerSkillsError)
+              return { state: "blocked", reason: WORKER_SKILLS_REQUIRED, runId };
+            return yield* Effect.fail(skillsResult.error);
+          }
+          const workerSkills = skillsResult.value;
           const planning = runLength
             ? "Confirmed run length: " + runLength + "."
             : "Classify the confirmed brief at kickoff. If long, apply the in-session model " +
@@ -677,7 +712,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             ". Open the PR with --base ",
             base,
             ". Keep the run record and run-end.json in ",
-            join(runsRoot(), runDirName(repo, number, parse(claimFile).attempt)),
+            runDirectory,
             ".",
             scoped
               ? " Follow checkpoint review and automatic in-scope replanning in the review guide." +
@@ -697,7 +732,8 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             " Do not report ready without all required evidence.\n",
             existsSync(markerFile)
               ? planningGuidance + "\nThis is a managed workflow: use caffeine workflow paseo init --run " + parse(markerFile).run +
-                " --settings " + requiredFile + " --checkpoints FILE with a JSON array of actual checkpoint IDs after planning. " +
+                " --settings " + requiredFile + " --checkpoints FILE with a JSON array of actual checkpoint IDs " +
+                (settings.worker_skills ? "before dispatching any blueprint worker. " : "after planning. ") +
                 "Before each action use caffeine workflow paseo current --run " + parse(markerFile).run + " --settings " + requiredFile +
                 "; dispatch the displayed stage worker and follow its prompt. Honor maxReviewers and parallel. Pass flow.policy.acceptance as criteria to each role when present. Test its invariants and distinguish demonstrated violations from optional hardening. If nextAction is return-to-fix, advance with the supplied returnToFix decision and reread current before dispatch. Use correctionContext as historical data for fixes and re-review. Pass buildGuidance to new build and fix assignments when present. Check the relevant cases before review. Pass reviewFocus to each new reviewer. Verify the correction diff and expand to full review if coverage is uncertain. Require fresh verdicts. Reproduce the failed rule and a related case before requesting another review. Stop before a fix when nextAction is stop, recovery.remaining is zero or recovery.reviewRoundsRemaining is zero. Preserve the frozen evidence and continue independent work. Investigate and replan when recovery.investigate is true. Follow nextAction, using the pinned fix role for configured-fixer. When requiresWorkerIdentity is true, use current.recoveryToken for the READY reply and route verification after each failure before dispatch and include verified workerRunId on every build and fix. For replan actions include correction {failedTree, cause, plan}. Use workflow paseo escalate only on replan-and-escalate, honor approval and verify the replacement before work. For a disputed blocker follow the adjudication procedure in deliver-task/references/review.md. Preserve completedReviews and include retainedReviews from current unchanged in supplements and adjudication decisions when present. Include measured model, provider, freshTokens and cacheRead under measurement on build and fix decisions when verified. After each action use caffeine workflow paseo advance with the same --run and --settings plus --decision FILE. " +
                 "The decision JSON contains stage, checkpoint, round, outcome and, from build onward, tree. " +
@@ -705,6 +741,12 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
                 "Use actual pinned-baseline check receipts and the saved checkpoint review plan and reports. " +
                 "Only publish at the final deliver stage, then advance deliver on the published tree.\n"
               : "",
+            settings.worker_skills && existsSync(markerFile)
+              ? "Use caffeine workflow paseo current in the task checkout, including for the plan worker. " +
+                "Pass workerSkills and workerSkillInstructions from current to the active worker when present. " +
+                "If this command reports a missing skill, ask the operator to read worker-skills-blocked.json in the private run directory and retry that assignment after installation. Keep its paths out of the chat thread.\n"
+              : "",
+            workerSkillGuidance(workerSkills),
           ].join("");
           const packetFile = join(dir, "assignment.md");
           if (!existsSync(packetFile)) {
@@ -744,6 +786,11 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
         const releaseFile = join(dir, "release.json");
         if (!existsSync(releaseFile)) {
           if (job.verifyOnly) throw new Error("Missing pinned release.");
+          if (settings.worker_skills && hasPaseoWorkerSkillIssue(runDirectory)) {
+            const idleFile = join(dir, "idle-since");
+            if (existsSync(idleFile)) unlinkSync(idleFile);
+            return { state: "blocked", reason: WORKER_SKILLS_REQUIRED, runId };
+          }
           const info = yield* json("paseo", ["inspect", runId, "--json"]);
           const agent = info.agent ?? info;
           const status = String(agent.Status ?? agent.status ?? "").toLowerCase();
@@ -1047,7 +1094,15 @@ export function createPaseoDelivery({ repo, stateDir, base }: Config) {
         : resolve(root, "lark/delivery-worker.mjs");
       const worker = runSpawn(process.execPath, [path], {
         env: env(),
-        input: JSON.stringify({ repo, stateDir, ...(base ? { base } : {}), job }),
+        input: JSON.stringify({
+          repo, stateDir, ...(base ? { base } : {}), job,
+          skillEnv: {
+            HOME: process.env.HOME,
+            CODEX_HOME: process.env.CODEX_HOME,
+            CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+            PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
+          },
+        }),
       }).pipe(
         Effect.match({
           onFailure: (error) => ({ ok: false as const, error }),

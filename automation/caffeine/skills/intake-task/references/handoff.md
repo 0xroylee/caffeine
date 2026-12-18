@@ -40,6 +40,14 @@ Bun also runs this command. Older claims made before phase 2 without a route pin
 
 After verifying READY, model, effort and workspace, repeat the same dispatch command with `--verified-run "$run_id" --assignment "$packet_file"`. Only the first caller to pin the packet can send it. Keep the controller state private. It now contains the exact assignment text.
 
+For a new handoff with [configured worker skills](repo-config.md#worker-skills), prepare the coordinator's skill metadata from the product checkout after verification. Set `coordinator_role` to `coordinator-short` or `coordinator-long` to match the confirmed run length.
+
+```sh
+caffeine workflow paseo coordinator --run "$run_dir" --settings "$required_checks" --role "$coordinator_role"
+```
+
+Include the returned `workerSkills` and `workerSkillInstructions` in the initial packet when present. Use the same run directory for [later workflow stages](../../deliver-task/references/runtime.md#paseo-workflow). If a skill is missing, install it at a listed location and retry the same command. A retry uses the saved skill versions and original packet.
+
 - **`received` (exit 0)** means the recorded coordinator's activity contains one exact assignment. Save the returned `messageId`. For a user message it identifies the message. For a completed Paseo agent message it holds the call ID. Track completion through the coordinator's stage reports.
 - **`pending` (exit 2)** means activity is unavailable, ambiguous or does not yet show the exact packet. Retry the original dispatch command or append `--check-delivery` for an explicit read-only check. Both reuse the pinned packet. A previously confirmed message ID remains available after activity rotates out of the last 100 events.
 - **Error (exit 1)** includes a changed assignment or a mismatched run ID. Reconcile the recorded run. A legacy handoff may already have sent its assignment manually. Inspect that coordinator's recorded activity before taking further action.

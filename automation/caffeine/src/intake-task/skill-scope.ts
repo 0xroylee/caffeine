@@ -27,6 +27,11 @@ type Item = {
   url?: string;
 };
 
+export const validSkillName = (name: unknown): name is string =>
+  typeof name === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*(?![\s\S])/u.test(name);
+
+export const skillEntryPath = (name: string) => `${name}/SKILL.md`;
+
 function buildCatalog(policy: Policy) {
   const catalog = new Map<string, Item>();
   for (const [source, group] of Object.entries(policy.sources)) {
@@ -34,7 +39,7 @@ function buildCatalog(policy: Policy) {
       throw new Error(`Pin upstream ${source} to a full Git commit.`);
     }
     for (const [name, file] of Object.entries(group.files)) {
-      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) throw new Error(`Invalid skill name: ${name}`);
+      if (!validSkillName(name)) throw new Error(`Invalid skill name: ${name}`);
       if (!/^(?:[\w-]+\/)*[\w-]+\.md$/.test(file)) {
         throw new Error(`Expected a repository-relative Markdown path: ${file}`);
       }
@@ -48,7 +53,7 @@ function buildCatalog(policy: Policy) {
         ),
         onDemand: policy.onDemand[name] ?? null,
       };
-      if (group.installed) item.installedPath = `${name}/SKILL.md`;
+      if (group.installed) item.installedPath = skillEntryPath(name);
       if (group.repository)
         item.url = `https://github.com/${group.repository}/blob/${group.revision}/${file}`;
       catalog.set(name, item);

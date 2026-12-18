@@ -45,7 +45,7 @@ case ${1:-} in
         fi
         if [ "$command_name" = workflow ]; then
             if [ "${1:-}" != paseo ]; then
-                echo "Usage: caffeine workflow paseo init|current|advance|escalate [options]" >&2
+                echo "Usage: caffeine workflow paseo init|current|advance|escalate|coordinator [options]" >&2
                 exit 2
             fi
             command_name=paseo
@@ -118,7 +118,7 @@ case ${1:-} in
         echo "       caffeine bench preview|run|compare [options] (see caffeine bench --help)"
         echo "       caffeine upgrade propose|compare|adopt|rollback|status [options] (see caffeine upgrade --help)"
         echo "       upgrade compare can auto-promote when the team policy enables it and checks pass"
-        echo "       caffeine workflow paseo init|current|advance|escalate [options]"
+        echo "       caffeine workflow paseo init|current|advance|escalate|coordinator [options]"
         echo "       caffeine runtime check [--for delivery|local|job] [--runtime NAME]"
         echo "       caffeine delivery start|resume|status|correct (see caffeine delivery --help)"
         echo "       caffeine job [command] (see caffeine job --help)"
