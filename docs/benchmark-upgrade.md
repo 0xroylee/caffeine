@@ -19,7 +19,7 @@ Create an operator-owned JSON file with mode `0600` outside the checkout. For ex
 }
 ```
 
-`metric` is `tokens` or `latency`; the improvement is a fraction from 0.1 to 1. The minimum is two samples per variant per case and the suite must have at least three distinct cases. `minimumScore` is on a 0–100 scale and applies to every trial. Set `autoPromote` to `false` to collect results without changing the active version. Omit `approvedWorkers` for prompt-only changes. `scorer` is optional; when set it names a validated `.coffee-bean/scorers` rubric and is fixed by the policy. An approved replacement must also be a committed factory worker and compatible with its stage action. The graph, checks, required recovery transitions and other protected fields cannot change. Prompt additions and runner behavior are trusted operator inputs.
+`metric` is `tokens` or `latency`; the improvement is a fraction from 0.1 to 1. The minimum is two samples per variant per case and the suite must have at least three distinct cases. `minimumScore` is on a 0–100 scale and applies to every trial. Set `autoPromote` to `false` to collect results without changing the active version. Omit `approvedWorkers` for prompt-only changes. `scorer` is optional; when set it names a validated `.caffeine/scorers` rubric and is fixed by the policy. An approved replacement must also be a committed factory worker and compatible with its stage action. The graph, checks, required recovery transitions and other protected fields cannot change. Prompt additions and runner behavior are trusted operator inputs.
 
 ## Propose and run
 
@@ -27,8 +27,8 @@ From the project checkout, propose a change and preview the work. Use an absolut
 
 ```sh
 policy=/absolute/path/team-policy.json
-bean upgrade propose --stage build --prompt-file guidance.txt --output candidate.json
-bean bench preview --policy "$policy" --candidate candidate.json
+caffeine upgrade propose --stage build --prompt-file guidance.txt --output candidate.json
+caffeine bench preview --policy "$policy" --candidate candidate.json
 ```
 
 Preview shows the baseline and candidate digests, runner, scorer, team goal and automatic promotion setting. Three cases with two samples for each of two versions require **12 runner calls**. Preview makes none. It creates no evidence and leaves the active version unchanged. Add `--json` for machine-readable output.
@@ -36,22 +36,22 @@ Preview shows the baseline and candidate digests, runner, scorer, team goal and 
 Run the same comparison by adding an evidence path. **If the policy enables automatic promotion, a qualifying result can activate the candidate.** Set `autoPromote` to `false` in the policy for measurement only.
 
 ```sh
-bean bench run --policy "$policy" --candidate candidate.json --output evidence.json
+caffeine bench run --policy "$policy" --candidate candidate.json --output evidence.json
 ```
 
 The policy supplies the suite, runner and optional scorer. Explicit values must match. Both commands default to two samples per version per case. If the team requires more, pass the same `--samples N` to both commands. Use the same `--task FILE` and optional `--base REV` across proposal, preview and run when these affect the Blueprint or its checks.
 
-A fresh run reads the active Blueprint at launch. To require exactly the baseline you previewed, save `bean blueprint preview --repo . --json > baseline.json` and supply `--baseline baseline.json` to both Benchmark commands. The importer ignores selection, scheduling, routing and policy display fields and validates the graph and digest. An explicit baseline that has gone stale stops the run. A retry with the same output uses the recorded baseline, even after promotion.
+A fresh run reads the active Blueprint at launch. To require exactly the baseline you previewed, save `caffeine blueprint preview --repo . --json > baseline.json` and supply `--baseline baseline.json` to both Benchmark commands. The importer ignores selection, scheduling, routing and policy display fields and validates the graph and digest. An explicit baseline that has gone stale stops the run. A retry with the same output uses the recorded baseline, even after promotion.
 
-For a worker substitution, supply a digest-validated candidate with an approved worker. To generate guidance from prior failures, use `bean upgrade propose --stage build --evidence evidence.json --output next.json`. The suggestion needs fresh matched trials to qualify for promotion.
+For a worker substitution, supply a digest-validated candidate with an approved worker. To generate guidance from prior failures, use `caffeine upgrade propose --stage build --evidence evidence.json --output next.json`. The suggestion needs fresh matched trials to qualify for promotion.
 
 ## Compare and adopt
 
 Use `upgrade compare` to run the matched Benchmark and see what to do next. It uses the same settings and saved results as `benchmark run`. With `autoPromote` enabled, comparison can activate a qualifying candidate immediately. To decide yourself, set `autoPromote` to `false` **before** comparing.
 
 ```sh
-bean upgrade propose --stage build --prompt-file guidance.txt --output candidate.json
-bean upgrade compare --policy "$policy" --candidate candidate.json --output evidence.json
+caffeine upgrade propose --stage build --prompt-file guidance.txt --output candidate.json
+caffeine upgrade compare --policy "$policy" --candidate candidate.json --output evidence.json
 ```
 
 | Decision | Next step |
@@ -65,11 +65,11 @@ bean upgrade compare --policy "$policy" --candidate candidate.json --output evid
 For a `ready` result, pass the original evidence path, policy, and any matching `--task` and `--base` settings. You can preview an older commit. Both automatic and manual activation require the measured commit to match the checkout's current `HEAD`. Adoption rechecks the suite, scorer, resolved runner path and contents, policy and exact evidence bytes against the host's private trial receipt without calling the runner again. A copied or modified export, standalone trial, or older receipt without version history cannot authorize adoption.
 
 ```sh
-bean upgrade adopt --policy "$policy" --evidence evidence.json
-bean upgrade status
+caffeine upgrade adopt --policy "$policy" --evidence evidence.json
+caffeine upgrade status
 ```
 
-Save the `previous` digest from adoption. To restore it later, run `bean upgrade rollback --version DIGEST`. Retrying a completed adoption cannot undo a rollback. An unused comparison expires when the active version changes, even if the team later returns to the original baseline.
+Save the `previous` digest from adoption. To restore it later, run `caffeine upgrade rollback --version DIGEST`. Retrying a completed adoption cannot undo a rollback. An unused comparison expires when the active version changes, even if the team later returns to the original baseline.
 
 ## Standalone trials
 
@@ -78,20 +78,20 @@ The [build-only runner example](../examples/benchmarks/build-runner/README.md) i
 Without a team policy, specify the suite, baseline and trusted runner explicitly. Standalone trials never promote. Use `compare` to check saved results against the current suite and runner.
 
 ```sh
-bean bench preview --suite delivery-cases --baseline baseline.json --candidate candidate.json --runner /absolute/path/to/local-runner
-bean bench run --suite delivery-cases --baseline baseline.json --candidate candidate.json --runner /absolute/path/to/local-runner --output manual.json
-bean bench compare --evidence manual.json --runner /absolute/path/to/local-runner
+caffeine bench preview --suite delivery-cases --baseline baseline.json --candidate candidate.json --runner /absolute/path/to/local-runner
+caffeine bench run --suite delivery-cases --baseline baseline.json --candidate candidate.json --runner /absolute/path/to/local-runner --output manual.json
+caffeine bench compare --evidence manual.json --runner /absolute/path/to/local-runner
 ```
 
-The command was called `bean benchmark` before. That name still works for one release and prints a notice on stderr.
+The command was called `caffeine benchmark` before. That name still works for one release and prints a notice on stderr.
 
-Each invocation receives one JSON object on stdin: `{task, blueprint, sample}`. It must print one JSON object containing `score` (0–100), nonnegative integer `defects` and `regressions`, boolean `firstPass`, and positive integer `freshTokens` and `durationMs`. It must evaluate the task against its success criteria and report usage and elapsed time. When a scorer is selected, the runner receives its `body`, `labels` and `passingScore` as `scorer` in the input. Instead of `score`, it returns `judgment` ending in the existing two-line `LABEL: <value>` and `REASON: <text>` format. Coffee Bean validates the label, maps the rubric's 0–1 score to 0–100, and treats a failing label as a failed first pass. The runner still supplies the other metrics. Without a policy, select this mode with `--scorer ID`. A scorer or rubric change makes the evidence stale. Failed processes, malformed responses and missing metrics abort the batch. Each invocation starts in a fresh temporary working directory with an empty environment; this is working-directory isolation, not a filesystem or network sandbox. Use a trusted local runner that prepares any required local inputs consistently and does not publish.
+Each invocation receives one JSON object on stdin: `{task, blueprint, sample}`. It must print one JSON object containing `score` (0–100), nonnegative integer `defects` and `regressions`, boolean `firstPass`, and positive integer `freshTokens` and `durationMs`. It must evaluate the task against its success criteria and report usage and elapsed time. When a scorer is selected, the runner receives its `body`, `labels` and `passingScore` as `scorer` in the input. Instead of `score`, it returns `judgment` ending in the existing two-line `LABEL: <value>` and `REASON: <text>` format. Caffeine validates the label, maps the rubric's 0–1 score to 0–100, and treats a failing label as a failed first pass. The runner still supplies the other metrics. Without a policy, select this mode with `--scorer ID`. A scorer or rubric change makes the evidence stale. Failed processes, malformed responses and missing metrics abort the batch. Each invocation starts in a fresh temporary working directory with an empty environment; this is working-directory isolation, not a filesystem or network sandbox. Use a trusted local runner that prepares any required local inputs consistently and does not publish.
 
 Comparison checks the current suite and executable against their recorded hashes and requires one result for every case, sample and variant. It rejects failed first passes, recorded regressions, lower candidate scores, more defects, and per-pair token or runner-reported duration increases above 10%. Eligibility requires at least a 10% aggregate improvement in tokens or duration without an aggregate increase in the other. Promotion additionally requires the policy's selected metric, improvement and minimum score. The report includes mean scores, fresh tokens, runner-reported duration and observed process wall time; policy thresholds use the runner's duration, which excludes process startup if the runner chooses to report it that way. Results are limited to the supplied cases and trusted runner, and are not proof of general quality.
 
 ## Status, rollback and retries
 
-`bean upgrade status --repo DIR` lists the active digest and immutable versions. `bean upgrade rollback --repo DIR --version DIGEST` selects an existing version. Repeating that command with the same digest is harmless. Versions and execution receipts live in private local state under `$XDG_STATE_HOME/coffee-bean/upgrades` (or `~/.local/state/coffee-bean/upgrades`), keyed by the GitHub origin owner and repository on this host. Managed delivery clones and sibling worktrees with the same GitHub origin use the same version. Other projects use the Git common directory. The host policy still names the operator checkout. A committed Blueprint change that no longer matches the recorded origin fails closed; reconcile the project state before starting another run.
+`caffeine upgrade status --repo DIR` lists the active digest and immutable versions. `caffeine upgrade rollback --repo DIR --version DIGEST` selects an existing version. Repeating that command with the same digest is harmless. Versions and execution receipts live in private local state under `$XDG_STATE_HOME/caffeine/upgrades` (or `~/.local/state/caffeine/upgrades`), keyed by the GitHub origin owner and repository on this host. Managed delivery clones and sibling worktrees with the same GitHub origin use the same version. Other projects use the Git common directory. The host policy still names the operator checkout. A committed Blueprint change that no longer matches the recorded origin fails closed; reconcile the project state before starting another run.
 
 A completed policy-bound execution and its promotion commit together in private state. Retrying with the same output and inputs recovers an interrupted evidence export without executing or promoting again; changing those inputs or an existing output is refused. Simultaneous duplicate invocations may both execute, but only one records the operation. Retry an invocation that reports a concurrent completion. A retry of an old operation does not undo a later rollback. A failed batch leaves no evidence output and can be retried. Evidence exports are not authenticated: keep them in trusted storage and use the local execution receipt, rather than an imported file, for promotion.
 

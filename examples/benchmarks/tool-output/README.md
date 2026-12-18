@@ -1,10 +1,10 @@
 # Tool output trial
 
-Use this [matched comparison](../../../automation/coffee-bean/skills/deliver-task/references/compare-runs.md) to decide how much of a long log to show a verifier. The [trial findings](results.md) cover five synthetic cases. The runner uses live model calls and leaves installed skills and project settings alone.
+Use this [matched comparison](../../../automation/caffeine/skills/deliver-task/references/compare-runs.md) to decide how much of a long log to show a verifier. The [trial findings](results.md) cover five synthetic cases. The runner uses live model calls and leaves installed skills and project settings alone.
 
 ## Run the local Luna benchmark
 
-From this directory, preview the four-case comparison without sending anything to Pi. Use a built Coffee Bean checkout with Git history including commit `06422a5`, Node 24 and ripgrep. The [source build](../../../CONTRIBUTING.md) supplies the Bean CLI. This comparison uses the original delivery Blueprint and [proposed review instructions](luna/guidance.txt). It stops if the versions differ from the recorded pair.
+From this directory, preview the four-case comparison without sending anything to Pi. Use a built Caffeine checkout with Git history including commit `06422a5`, Node 24 and ripgrep. The [source build](../../../CONTRIBUTING.md) supplies the Caffeine CLI. This comparison uses the original delivery Blueprint and [proposed review instructions](luna/guidance.txt). It stops if the versions differ from the recorded pair.
 
 ```sh
 node luna.mjs preview
@@ -20,11 +20,11 @@ trial=$(mktemp -d)
 node luna.mjs run "$trial/batch"
 ```
 
-The four tasks cover a failed build, staged whitespace, a SQLite restore and a proposed Blueprint. The last three combine [recorded results](luna/tasks.json) with file names and sizes from the pinned commit. Bean alternates the order across four pairs per task. It writes session answers, citations, usage and timing to `observations.jsonl` and completed measurements to `evidence.json` in the batch directory. The grader checks decisive lines and verdicts. For the two tasks that ask for a cause, it also requires [reviewed wording](luna/causes.json) for both the passing and failing check. It ignores capitalization, surrounding spaces and a final period. A correct paraphrase can remain unverified. Inspect those answers manually before drawing conclusions. A nonzero exit can mean a failed setup or an ineligible comparison. Inspect the error and retain incomplete attempts. A completed run uses the [standalone rules](../../../docs/benchmark-upgrade.md#standalone-trials) and cannot adopt a version. The delivery reviewer and installed settings stay unchanged.
+The four tasks cover a failed build, staged whitespace, a SQLite restore and a proposed Blueprint. The last three combine [recorded results](luna/tasks.json) with file names and sizes from the pinned commit. Caffeine alternates the order across four pairs per task. It writes session answers, citations, usage and timing to `observations.jsonl` and completed measurements to `evidence.json` in the batch directory. The grader checks decisive lines and verdicts. For the two tasks that ask for a cause, it also requires [reviewed wording](luna/causes.json) for both the passing and failing check. It ignores capitalization, surrounding spaces and a final period. A correct paraphrase can remain unverified. Inspect those answers manually before drawing conclusions. A nonzero exit can mean a failed setup or an ineligible comparison. Inspect the error and retain incomplete attempts. A completed run uses the [standalone rules](../../../docs/benchmark-upgrade.md#standalone-trials) and cannot adopt a version. The delivery reviewer and installed settings stay unchanged.
 
 ## Try bounded output on one delivery
 
-Add “Use bounded output for this run” to the confirmed brief. The [workflow rule](../../../automation/coffee-bean/skills/deliver-task/SKILL.md#bounded-output) works with ordinary file reads and text search. The benchmark dependencies below are only for the three-way comparison.
+Add “Use bounded output for this run” to the confirmed brief. The [workflow rule](../../../automation/caffeine/skills/deliver-task/SKILL.md#bounded-output) works with ordinary file reads and text search. The benchmark dependencies below are only for the three-way comparison.
 
 The [live Paseo test](e2e.md) follows a local fix through dispatch, implementation and independent review, including a pending delivery receipt.
 
@@ -41,7 +41,7 @@ Ask the reviewer to verify the final save, request `r88`. The preview shows an e
 
 ## Replay real code changes
 
-The [delivery comparison](delivery.md) tests whether the skill saves tokens while writing and testing code. It uses the same Pi route as the log trial, Python with tar extraction filters, Git history including the benchmark revisions, Bun 1.4.4 and a populated Bun cache for the frozen lockfile. No search plugin or tokenizer is involved. Run from this directory in the Coffee Bean checkout.
+The [delivery comparison](delivery.md) tests whether the skill saves tokens while writing and testing code. It uses the same Pi route as the log trial, Python with tar extraction filters, Git history including the benchmark revisions, Bun 1.4.4 and a populated Bun cache for the frozen lockfile. No search plugin or tokenizer is involved. Run from this directory in the Caffeine checkout.
 
 ```sh
 trial=$(mktemp -d)

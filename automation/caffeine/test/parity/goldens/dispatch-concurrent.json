@@ -1,0 +1,5 @@
+{
+  "stdout": "",
+  "exitCode": 1,
+  "stderr": "Error: Handoff pending. Retry this same confirmation to reconcile caffeine/<UUID>/coordinator/1.\n\n    at [eval]:13:40\n    at Array.map (<anonymous>)\n    at [eval]:12:32\n    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)\n"
+}

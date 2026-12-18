@@ -183,7 +183,7 @@ export function taskRefs(text) {
   // Harvest writes unindented top-level keys; indented block-scalar content
   // must never be mistaken for either structured field.
   const section = key => text.match(new RegExp(`^${key}:[^\\n]*(?:\\n(?:[ \\t]+[^\\n]*|[ \\t]*)?)*(?=\\n[^ \\t\\n]|$)`, 'm'))?.[0] ?? '';
-  const refs = section('startingRepoRefs'), metadata = section('x-coffee-bean');
+  const refs = section('startingRepoRefs'), metadata = section('x-caffeine');
   const start = refs.match(/github\.com:[^@\s"'\],]+@([a-f\d]{40})/i)?.[1];
   const merged = metadata.match(/^[ \t]+mergedCommit:\s*["']?([a-f\d]{40})/mi)?.[1];
   if (!start || !merged) throw Error('missing starting or merged commit');

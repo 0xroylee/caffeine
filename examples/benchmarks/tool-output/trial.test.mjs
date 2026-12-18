@@ -9,7 +9,7 @@ import { summarize } from "./summary.mjs";
 import { tokens, view } from "./views.mjs";
 
 function temporary(t) {
-  const dir = mkdtempSync(join(tmpdir(), "bean-evidence-"));
+  const dir = mkdtempSync(join(tmpdir(), "caffeine-evidence-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

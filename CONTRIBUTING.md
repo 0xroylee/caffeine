@@ -1,12 +1,12 @@
-# Contributing to Coffee Bean Factory
+# Contributing to Caffeine
 
 Agents working in this repo should start from [AGENTS.md](AGENTS.md). This page covers the maintainer tasks that don't belong in the user README.
 
 ## Build from source
 
-Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. For changes under `automation/coffee-bean`, follow [its guide](automation/coffee-bean/AGENTS.md).
+Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. For changes under `automation/caffeine`, follow [its guide](automation/caffeine/AGENTS.md).
 
-The standard build includes the optional Lark plugin. To build just the core commands in a fresh checkout, run the following from `automation/coffee-bean` with Bun. The production install skips the listener SDKs. The build writes the core bundle list to `.node-runtime`.
+The standard build includes the optional Lark plugin. To build just the core commands in a fresh checkout, run the following from `automation/caffeine` with Bun. The production install skips the listener SDKs. The build writes the core bundle list to `.node-runtime`.
 
 ```sh
 bun install --production --frozen-lockfile
@@ -17,7 +17,7 @@ node workflow/board.mjs --view blueprint --snapshot
 
 Use a full `bun install --frozen-lockfile` and `bun run build` before working on the plugin or running the full test suite.
 
-The [Core isolation workflow](.github/workflows/core-isolation.yml) runs on pull requests that need full CI, with production dependencies only. It builds in a temporary directory without Lark source, checks listener dependencies and tests the installed CLI. The [live Lark regression check](automation/coffee-bean/lark/README.md#verify-saved-deliveries-against-lark) runs separately on a configured host.
+The [Core isolation workflow](.github/workflows/core-isolation.yml) runs on pull requests that need full CI, with production dependencies only. It builds in a temporary directory without Lark source, checks listener dependencies and tests the installed CLI. The [live Lark regression check](automation/caffeine/lark/README.md#verify-saved-deliveries-against-lark) runs separately on a configured host.
 
 ## Check the README
 
@@ -36,13 +36,13 @@ Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24
 
 Full CI splits the Ubuntu tests across three parallel jobs. A fourth Ubuntu job runs lint, type checks, bundle checks, runtime parity and installation tests. macOS checks installation and filesystem behavior. **CI / required** checks the README result on the short path and requires all five matrix jobs on the full path. Each push to `main` runs full CI and [tests a clean installation](scripts/release/smoke.sh) from the release archive.
 
-To reproduce the suite, follow the [automation guide](automation/coffee-bean/AGENTS.md) and run `node --test tests/*.test.mjs` at the repository root after building. To replay one shard from `automation/coffee-bean`, run `bun test --shard=1/3 --parallel=2 --timings=../../.github/bun-test-timings.json` with the shard number from CI. The [timing hints](.github/bun-test-timings.json) estimate slower files in milliseconds. Bun still discovers new tests automatically.
+To reproduce the suite, follow the [automation guide](automation/caffeine/AGENTS.md) and run `node --test tests/*.test.mjs` at the repository root after building. To replay one shard from `automation/caffeine`, run `bun test --shard=1/3 --parallel=2 --timings=../../.github/bun-test-timings.json` with the shard number from CI. The [timing hints](.github/bun-test-timings.json) estimate slower files in milliseconds. Bun still discovers new tests automatically.
 
 ## Preview a release
 
-Coffee Bean versions the command, runtime, skills and profiles together. Wait for **CI / required** on the latest push to `main`. Run [Preview release](.github/workflows/release-preview.yml) from `main` in Actions. Choose patch for fixes or minor for new capabilities. Before 1.0, use minor for breaking changes. Choose major to declare 1.0 or for later breaking changes. Include migration instructions for breaking changes. The first version is always `v0.1.0`.
+Caffeine versions the command, runtime, skills and profiles together. Wait for **CI / required** on the latest push to `main`. Run [Preview release](.github/workflows/release-preview.yml) from `main` in Actions. Choose patch for fixes or minor for new capabilities. Before 1.0, use minor for breaking changes. Choose major to declare 1.0 or for later breaking changes. Include migration instructions for breaking changes. The first version is always `v0.1.0`.
 
-The preview compares published versions with Git tags, lists merged changes and tests a fresh archive installation. Review the summary and download `coffee-bean-preview` within seven days. It contains the archive, SHA-256 checksum, notes and manifest. A preview creates no tag or public release. Start a new preview if main changes or the artifact expires.
+The preview compares published versions with Git tags, lists merged changes and tests a fresh archive installation. Review the summary and download `caffeine-preview` within seven days. It contains the archive, SHA-256 checksum, notes and manifest. A preview creates no tag or public release. Start a new preview if main changes or the artifact expires.
 
 ## Publish a release
 
@@ -73,19 +73,19 @@ To exercise local delivery with real workers in a throwaway repo:
 /deliver-task Verify local delivery end to end in a disposable repo with a failing README check and a confirmed synthetic issue. Run plan, build, test and independent review. Save the original failure, passing checks, reviewed diff, verdict and any operator approvals.
 ```
 
-Scoring rules are in the [comparison procedure](automation/coffee-bean/skills/deliver-task/references/compare-runs.md).
+Scoring rules are in the [comparison procedure](automation/caffeine/skills/deliver-task/references/compare-runs.md).
 
 The [tool output trial](examples/benchmarks/tool-output/README.md) compares a full evidence read, a 2,000-token preview and local context-mode search on five fixed verification tasks.
 
 ## Harvest a benchmark task
 
-Use a merged PR to turn its issue brief into a draft benchmark. Run `bean bench init` once in the project. Replace `N` with the PR number.
+Use a merged PR to turn its issue brief into a draft benchmark. Run `caffeine bench init` once in the project. Replace `N` with the PR number.
 
 ```sh
-bean bench harvest --pr N [--suite slug] [--issue M] [--slug task-slug] [--prompt-file FILE] [--criteria-file FILE] [--repo DIR]
+caffeine bench harvest --pr N [--suite slug] [--issue M] [--slug task-slug] [--prompt-file FILE] [--criteria-file FILE] [--repo DIR]
 ```
 
-Harvest reads GitHub and writes a draft under `.coffee-bean/benchmarks/`. Read the task before committing it. When a PR closes several issues, select the task issue with `--issue`. Run `bean bench check` to validate the files.
+Harvest reads GitHub and writes a draft under `.caffeine/benchmarks/`. Read the task before committing it. When a PR closes several issues, select the task issue with `--issue`. Run `caffeine bench check` to validate the files.
 
 Harvest never overwrites an existing task. In an existing suite, write each `tasks` entry on its own line.
 

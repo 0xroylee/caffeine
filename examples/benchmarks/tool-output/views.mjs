@@ -40,7 +40,7 @@ async function retrieve(cwd, text, queries, metrics) {
   }
   try {
     await request("initialize", { protocolVersion: "2025-06-18", capabilities: {},
-      clientInfo: { name: "coffee-bean-trial", version: "1" } });
+      clientInfo: { name: "caffeine-trial", version: "1" } });
     send({ method: "notifications/initialized" });
     const start = performance.now();
     const source = "evidence.log";

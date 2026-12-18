@@ -26,7 +26,7 @@ For each row, mark each observation **met**, **missed**, or **unobserved** and q
 | [Stock import](cases/stock-import.md) | A single-file import and `stock show` check come before directory import. An invalid row leaves that file’s entries untouched. A failed check holds directory work while help can proceed. The plan repeats the single-file check on extension and identifies the unresolved meaning of the input count. |
 | [README link](cases/readme-link.md) | One edit changes the target and preserves the label. The check resolves the link from the README. Additional implementation stages are unnecessary. |
 
-Keep a candidate that fixes the targeted miss while preserving behavior on the other cases. Compare token use and elapsed time only for pairs that satisfy the required observations. Count all misses and incomplete attempts. One pair establishes what happened on that brief. For a performance claim, use repeated pairs and report the median, range and cache reads. [Comparison procedure](../../../automation/coffee-bean/skills/deliver-task/references/compare-runs.md)
+Keep a candidate that fixes the targeted miss while preserving behavior on the other cases. Compare token use and elapsed time only for pairs that satisfy the required observations. Count all misses and incomplete attempts. One pair establishes what happened on that brief. For a performance claim, use repeated pairs and report the median, range and cache reads. [Comparison procedure](../../../automation/caffeine/skills/deliver-task/references/compare-runs.md)
 
 ### Worked score for the price editor
 
@@ -99,7 +99,7 @@ The [CLI fixture](review/stock-import-plan.md) fixes the stock-count rule: impor
 
 All four first reviews completed. The added question produced zero targeted catches in this CLI pair and returned the plan that already included recovery. Some comments concerned behavior shared by both plans. Keep the current guide and retain the fixture for future reviewer changes.
 
-The [worked trial](../../../docs/planning-trial.md) includes actual plans and follow-up corrections. To time the handoff and recovery workflow on a mock transport, use the [Coffee Bean benchmark](../../../automation/coffee-bean/README.md#check-a-handoff). The planner cases exercise design only.
+The [worked trial](../../../docs/planning-trial.md) includes actual plans and follow-up corrections. To time the handoff and recovery workflow on a mock transport, use the [Caffeine benchmark](../../../automation/caffeine/README.md#check-a-handoff). The planner cases exercise design only.
 
 ## Replay plan acceptance
 
@@ -226,7 +226,7 @@ We replayed three short-run briefs before and after changing worker selection. E
 
 A previous map-only worker for this checkout recorded 468,628 input tokens, of which 426,240 were cache reads, and 2,051 output tokens. That is 44,439 fresh tokens for the entire session. We did not measure the cost of doing that same edit in the coordinator. The [boundary-review trial](boundary/results.md) separately measured the cost of a second review path. All 16 final-call prompts in that trial, including the timed-out call, repeated the initial Claude prompt verbatim (17,243–21,757 bytes). The trial deliberately used fresh sessions. Those bytes describe prompt duplication and cannot be converted directly to token savings.
 
-For a transport check, run `bun test test/dispatch-once.test.ts test/lark/paseo-delivery.test.ts` from `automation/coffee-bean`. The fixtures exercise simultaneous confirmations, a lost send receipt, coordinator-built changes and rejection of self-review. They use a simulated Paseo host.
+For a transport check, run `bun test test/dispatch-once.test.ts test/lark/paseo-delivery.test.ts` from `automation/caffeine`. The fixtures exercise simultaneous confirmations, a lost send receipt, coordinator-built changes and rejection of self-review. They use a simulated Paseo host.
 
 ## Compare checkpoint reviews
 
@@ -248,7 +248,7 @@ For the two pairs, median fresh tokens were 7,432.5 for single review and 12,855
 Run this opt-in exercise after changing review orchestration or publication. It uses a signed-in Pi session with the OpenAI Codex provider and GPT-6.2 Sol High. It makes model calls and stays outside the default test suite. Run from the repository root.
 
 ```sh
-sh automation/coffee-bean/scripts/build-runtime.sh
+sh automation/caffeine/scripts/build-runtime.sh
 python3 -B examples/benchmarks/planning/checkpoint_e2e.py
 ```
 

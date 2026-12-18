@@ -16,16 +16,16 @@ export async function download(api, { repo, runId, sha, version }) {
       run.head_branch !== 'main' || run.head_sha !== sha || run.run_attempt !== 1 || run.conclusion !== 'success') {
     throw new Error('Expected a successful preview for this main commit');
   }
-  const { artifacts } = await api(`actions/runs/${runId}/artifacts?name=coffee-bean-preview`);
+  const { artifacts } = await api(`actions/runs/${runId}/artifacts?name=caffeine-preview`);
   const [item] = artifacts;
-  if (artifacts.length !== 1 || item.name !== 'coffee-bean-preview' || item.expired ||
+  if (artifacts.length !== 1 || item.name !== 'caffeine-preview' || item.expired ||
       !(Date.parse(item.expires_at) > Date.now()) || Date.now() - Date.parse(item.created_at) >= 7 * 86400000) {
     throw new Error('Missing or expired artifact. Start a new preview');
   }
   const zip = await api(`actions/artifacts/${item.id}/zip`, { binary: true });
   if (item.digest !== 'sha256:' + digest(zip)) throw new Error('Preview artifact digest mismatch');
   // Read the four expected files as data. Never extract or execute the package here.
-  const dir = mkdtempSync(join(tmpdir(), 'bean-publish-'));
+  const dir = mkdtempSync(join(tmpdir(), 'caffeine-publish-'));
   try {
     const path = join(dir, 'preview.zip');
     writeFileSync(path, zip);

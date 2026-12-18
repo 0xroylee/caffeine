@@ -2,11 +2,11 @@
 
 On December 13, 2026, local context-mode search cut median estimated model cost by **66.9%** against an eager RTK read and **45.5%** against a 2,000-token preview. All 45 live Pi sessions reached the correct verdict on their synthetic task. Search beat the 20% cost target. Its latency advantage was inconclusive.
 
-Keep search available as an experiment for large logs with known identifiers. Keep Coffee Bean defaults unchanged until the comparison transfers to a different project type. The baseline here reads the supplied artifact eagerly. A verifier that already runs a targeted grep may spend considerably less.
+Keep search available as an experiment for large logs with known identifiers. Keep Caffeine defaults unchanged until the comparison transfers to a different project type. The baseline here reads the supplied artifact eagerly. A verifier that already runs a targeted grep may spend considerably less.
 
 ## Matched comparisons
 
-The [replay](README.md) used Coffee Bean revision `379a692` plus this benchmark. Each table cell shows the median and range across **12 matched triples** with no errors or retries. The same five tasks ran three times in rotating order. Three triples were excluded as detailed below.
+The [replay](README.md) used Caffeine revision `379a692` plus this benchmark. Each table cell shows the median and range across **12 matched triples** with no errors or retries. The same five tasks ran three times in rotating order. Three triples were excluded as detailed below.
 
 | Per verification | A · RTK read | B · Bounded | C · Search |
 | --- | ---: | ---: | ---: |

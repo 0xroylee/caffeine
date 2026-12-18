@@ -18,10 +18,10 @@ const text = notes('.', previous, sha, migration);
 const dir = join(RUNNER_TEMP, 'preview');
 mkdirSync(dir);
 const file = join(dir, archive);
-execFileSync('sh', ['automation/coffee-bean/scripts/package-runtime.sh', file, version], { stdio: 'inherit' });
+execFileSync('sh', ['automation/caffeine/scripts/package-runtime.sh', file, version], { stdio: 'inherit' });
 execFileSync('sh', ['scripts/release/smoke.sh', file, version, sha], { stdio: 'inherit' });
 const manifest = savePreview(dir, { repo, runId, current, version, bump, sha }, text);
-appendFileSync(GITHUB_STEP_SUMMARY, `# Coffee Bean release preview
+appendFileSync(GITHUB_STEP_SUMMARY, `# Caffeine release preview
 
 | Field | Value |
 | --- | --- |

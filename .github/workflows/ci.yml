@@ -62,7 +62,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: automation/coffee-bean
+        working-directory: automation/caffeine
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,8 +95,8 @@ jobs:
         if: github.event_name == 'push' && matrix.suite == 'parity'
         working-directory: .
         run: |
-          sh automation/coffee-bean/scripts/package-runtime.sh "$RUNNER_TEMP/coffee-bean-node.tar.gz"
-          sh scripts/release/smoke.sh "$RUNNER_TEMP/coffee-bean-node.tar.gz"
+          sh automation/caffeine/scripts/package-runtime.sh "$RUNNER_TEMP/caffeine-node.tar.gz"
+          sh scripts/release/smoke.sh "$RUNNER_TEMP/caffeine-node.tar.gz"
 
   required:
     needs: [changes, test]

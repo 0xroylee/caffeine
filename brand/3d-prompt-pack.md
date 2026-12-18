@@ -58,7 +58,7 @@ Use a head-and-shoulders crop, `--ar 1:1`. The table pairs each expression with 
 
 ## Poses
 
-Full body, `--ar 4:5`. Each pose stands for a Coffee Bean Factory capability.
+Full body, `--ar 4:5`. Each pose stands for a Caffeine capability.
 
 | Name | Prompt after the style lock |
 | --- | --- |

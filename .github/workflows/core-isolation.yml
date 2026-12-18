@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 5
     defaults:
       run:
-        working-directory: automation/coffee-bean
+        working-directory: automation/caffeine
     steps:
       - uses: actions/checkout@v4
         with:

@@ -1,4 +1,4 @@
-"""Replay two Coffee Bean route fixes with and without bounded-output instructions."""
+"""Replay two Caffeine route fixes with and without bounded-output instructions."""
 
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -9,10 +9,11 @@ import tarfile
 import time
 
 ROOT = Path(__file__).resolve().parents[3]
+# The pinned archive predates the rename. Read current instructions from Caffeine.
 PACKAGE = Path("automation/coffee-bean")
 BASE = "52e9ef5482181465b31dce582e253ab08f3a8ee9"
 FIX = "fd36c148585dcd73548c7bfe9729a74f93e6f3ee"
-SKILL = PACKAGE / "skills/deliver-task"
+SKILL = Path("automation/caffeine/skills/deliver-task")
 TASKS = {
     "verify": (
         "src/routes/verify/index.ts", "test/route-verify.test.ts",
@@ -47,7 +48,7 @@ def prompt(task, arm):
     if arm == "B":
         guidance = (ROOT / SKILL / "SKILL.md").read_text().split("## Bounded output")[1].split("## Roles")[0]
         instructions += "\n## Bounded output\nUse bounded output for this run.\n\n" + guidance.strip().split("\n\n", 1)[1]
-    return f"""Implement this confirmed local Coffee Bean fix in the current automation/coffee-bean directory.
+    return f"""Implement this confirmed local Caffeine fix in the current {PACKAGE} directory.
 {brief}
 Ownership: change only {source} and append focused regression tests to {test}. Include a related case.
 Use the existing test helpers. Run bun run build and the complete bun test test/route*.test.ts
