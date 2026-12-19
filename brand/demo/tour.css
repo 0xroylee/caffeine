@@ -1,0 +1,272 @@
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url(assets/bricolage-grotesque.woff2) format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url(assets/jetbrains-mono.woff2) format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: Caveat;
+  src: url(assets/caveat.woff2) format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+* { box-sizing: border-box }
+[hidden], .symbols, body:not(.watching) .watch, .watching .intro { display: none !important }
+body {
+  margin: 0;
+  background: var(--cb-paper);
+  color: var(--cb-espresso);
+  font-family: var(--cb-font-text);
+  --out: cubic-bezier(.23,1,.32,1);
+  --top: clamp(66px, 10svh, 100px);
+}
+a, button { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent }
+button { border: none; padding: 0; background: none; font: inherit; cursor: pointer; touch-action: manipulation }
+button:disabled { cursor: wait }
+:focus-visible { outline: 3px solid var(--cb-navy); outline-offset: 4px }
+.icon {
+  width: 1em;
+  height: 1em;
+  stroke: currentColor;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  flex: none;
+}
+header {
+  height: var(--top);
+  margin: auto;
+  padding-inline: clamp(16px, 4vw, 72px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand img { width: clamp(136px, 15vw, 186px); height: auto; display: block }
+.github, #again {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 17px;
+  font-weight: 650;
+  min-height: 44px;
+}
+.github .icon { width: 16px }
+main {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  min-height: calc(100svh - var(--top));
+  padding: 0 0 max(30px, 5svh);
+  text-align: center;
+}
+.heading { padding: 0 16px }
+h1 {
+  font-size: clamp(36px, min(6.7vw, 8.4svh), 96px);
+  letter-spacing: -.06em;
+  line-height: 1.08;
+  font-weight: 800;
+  margin: 0;
+  text-wrap: balance;
+}
+h1 span { position: relative; display: inline-block }
+h1 svg { position: absolute; bottom: -.09em; width: 101%; height: .22em; left: 0; z-index: -1 }
+.heading p {
+  font-size: clamp(17px, 2.45svh, 24px);
+  line-height: 1.34;
+  font-weight: 450;
+  letter-spacing: -.02em;
+  margin: .92em auto .45em;
+  max-width: 38em;
+  color: #785143;
+  text-wrap: balance;
+}
+#scene {
+  width: min(98%, max(380px, calc((100svh - var(--top) - 109px - 21svh) * 1.76)), 1240px);
+  position: relative;
+  flex: none;
+}
+#factory { transform-origin: top left }
+#stage { width: 100%; aspect-ratio: 1200/680; position: relative; overflow: hidden; isolation: isolate; cursor: pointer }
+.launch { position: relative; margin-top: 8px }
+.primary {
+  background-color: var(--cb-yellow);
+  color: var(--cb-espresso);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .52em;
+  font-size: clamp(20px, 2.7svh, 25px);
+  font-weight: 800;
+  letter-spacing: -.025em;
+  padding: .65em 1.1em;
+  border: 3px solid;
+  border-radius: 100px;
+  box-shadow: 0 4px 0 var(--cb-espresso);
+  transition: transform .16s var(--out), box-shadow .16s var(--out);
+}
+.duration {
+  font: 600 .67em var(--cb-font-mono);
+  border-left: 2px solid #542d2259;
+  padding-left: .9em;
+  margin-left: .12em;
+}
+.note {
+  position: absolute;
+  left: calc(100% + 15px);
+  top: 32%;
+  color: var(--cb-chestnut);
+  font: 650 clamp(24px, 3.5svh, 34px)/1 Caveat, cursive;
+  white-space: nowrap;
+  transform: rotate(-7deg);
+}
+.note svg { width: 2.3em; vertical-align: middle }
+@media (hover: hover) and (pointer: fine) {
+  .primary:hover { transform: translateY(-2px); box-shadow: 0 6px 0 var(--cb-espresso) }
+  .github:hover, #again:hover { text-decoration: underline; text-underline-offset: .22em }
+  #controls button:hover, #exit:hover { background-color: var(--cb-cream) }
+}
+.primary:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--cb-espresso) }
+
+/* The same stage stays mounted as the poster expands into the player. */
+.watching { --top: clamp(52px, 8dvh, 76px) }
+.watching main { min-height: calc(100dvh - var(--top)); padding-bottom: max(12px, env(safe-area-inset-bottom)) }
+.watching #scene { width: min(100%, calc((100dvh - var(--top) - 148px) * 1.7647), 1590px) }
+#captions {
+  font-weight: 550;
+  font-size: clamp(18px, min(2.25vw, 3.2dvh), 30px);
+  letter-spacing: -.015em;
+  line-height: 1.22;
+  display: grid;
+  place-items: center;
+  height: 2.8em;
+  max-width: min(42em, 96%);
+  text-wrap: balance;
+}
+#controls {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1vw, 18px);
+  width: min(96%, 940px);
+  font: 600 14px var(--cb-font-mono);
+  margin-top: 7px;
+}
+#controls button, #exit {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 50%;
+  font-size: 24px;
+}
+#cc span { font: 800 14px/1.1 var(--cb-font-text); border: 2px solid var(--cb-espresso); border-radius: 4px; padding: 1px 3px }
+#cc[aria-pressed=true] span { background: var(--cb-espresso); color: var(--cb-paper) }
+#seek {
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+  width: 0;
+  min-width: 0;
+  flex: 1;
+  height: 44px;
+  margin: 0;
+  --progress: 0%;
+  --track: linear-gradient(to right, var(--cb-espresso) var(--progress), #e7d9ca var(--progress));
+}
+#seek::-webkit-slider-runnable-track { background: var(--track); border-radius: 8px; height: 6px }
+#seek::-moz-range-track { background: var(--track); border-radius: 8px; height: 6px }
+#seek::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border: 3px solid var(--cb-espresso); background: var(--cb-yellow); border-radius: 50% }
+#seek::-moz-range-thumb { width: 12px; height: 12px; border: 3px solid var(--cb-espresso); background: var(--cb-yellow); border-radius: 50% }
+#notice:not(:empty) { font-size: 14px; margin: .3em auto }
+#finish {
+  background: #fffbf3f7;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 3dvh, 32px);
+}
+#finish strong { font-size: clamp(19px, 3vw, 36px); letter-spacing: -.04em }
+#finish img { width: min(60%, 360px); height: auto }
+.install-command { max-width: 98%; display: grid; justify-items: center; gap: 8px }
+.install-command small { font-size: clamp(13px, 1.4vw, 19px); font-weight: 600 }
+.install-command code {
+  font: 600 clamp(11px, min(3.55vw, 2.35dvh), 24px) var(--cb-font-mono);
+  letter-spacing: -.035em;
+  padding: .7em .9em;
+  background: var(--cb-night);
+  color: var(--cb-paper);
+  border-radius: 9px;
+  user-select: all;
+}
+@media (max-width: 660px) {
+  main { padding-bottom: 4svh }
+  .note { display: none }
+  .heading p { font-size: clamp(15px, 4.5vw, 20px); max-width: 23em; margin: .8em auto }
+  h1 { font-size: min(12vw, 7.7svh) }
+  .launch { margin-top: 24px }
+  .watching #scene { width: 100% }
+  #controls { gap: 6px; font-size: 12px }
+  #controls button:focus-visible { outline-offset: 0 }
+  #captions { margin-block: 20px }
+  #finish { gap: 12px }
+  #finish .primary { font-size: 17px }
+}
+/* On phones the notes get their own space above the factory. */
+@media (max-width: 660px) and (orientation: portrait) {
+  .watching #scene { max-width: calc((100dvh - var(--top) - 162px) * .92) }
+  .watching #stage { aspect-ratio: 1200 / 1290 }
+  .watching #factory, .watching #stage .tour-overlay {
+    position: absolute;
+    left: 0;
+    height: calc(100% * 680 / 1290);
+  }
+  .watching #factory { bottom: 0 }
+  .watching .tour-overlay { top: 0; overflow: visible }
+  .tour-board { transform: translateY(-14px) scale(1.41) }
+  #tour-plans { transform: translate(0, -296px) }
+  .watching #finish { gap: min(2vh, 18px) }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  body:not(.watching) { --top: 52px }
+  body:not(.watching) main {
+    display: grid;
+    grid-template-columns: 40% 60%;
+    grid-template-rows: auto auto;
+    align-content: center;
+    padding: 0 2vw 5svh;
+    align-items: end;
+    justify-items: center;
+  }
+  .intro.heading { padding: 0 6px }
+  h1 { font-size: min(5vw, 9svh) }
+  .heading p { font-size: min(2.2vw, 4.1svh); margin: 1em auto 0; max-width: 19em }
+  .launch { align-self: start; margin-top: 18px }
+  #run { font-size: min(2.8vw, 5.2svh) }
+  body:not(.watching) #scene { grid-area: 1/2/3/3; align-self: center; width: min(100%, 130svh) }
+  .note { display: none }
+  .watching header { position: absolute; right: 0; z-index: 2; padding: 4px }
+  .watching .brand { display: none }
+  .watching main { min-height: 100dvh; padding-bottom: 0 }
+  .watching #exit { background: var(--cb-paper) }
+  .watching #scene { width: min(100%, calc((100dvh - 88px) * 1.7647)) }
+  #captions { font-size: 15px; margin: 0 }
+  #controls { margin: 0 }
+  #finish { gap: 5px }
+  #finish .install-command { gap: 3px }
+  #finish img { width: min(48%, 52svh) }
+  #finish .primary { font-size: 16px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .primary, .primary:hover, .primary:active { transition: none; transform: none }
+}
