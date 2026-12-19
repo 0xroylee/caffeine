@@ -23,9 +23,27 @@ When the whole run ends, after the final report, write `run-end.json` beside `ru
 
 A host can archive the run's remaining agents, including the coordinator, after `finished`, and keeps them while `waiting`. On resume, update the run record first, which makes the old marker stale, then write a new marker when the run ends again. A run without a marker is still running.
 
-For a confirmed Caffeine implementation-to-PR run, follow the [reviewed PR handoff](../../intake-task/references/review-to-pr.md). Advance to publication when the review and the confirmed checks pass on the same candidate. Record the verified PR URL and reviewed head before reporting completion.
-
 For CI failures, inspect the affected job's steps, logs, annotations and documented timeout. With [bounded output](../SKILL.md#bounded-output), link the job attempt and cite the failing step. Record the observed cause or mark it unknown. Retry a confirmed transient failure only within the run's existing authorization and retry limit.
+
+### Record the delivery
+
+For a PR route, follow the [reviewed PR handoff](../../intake-task/references/review-to-pr.md) once the review and required checks pass on the same tree. The helper records the managed Paseo delivery before it returns the verified URL, including for a draft. Save the URL and reviewed head in the run record.
+
+For managed Paseo, run `caffeine workflow paseo current --run "$run" --settings "$required_checks"` before writing `finished`. Require `flow.stage` to be `end`. At `end`, skip `advance`.
+
+If `current` still shows the deliver action after publication, verify that the PR head matches the reviewed commit. Save the following decision to `"$decision"`. Use the stage, checkpoint and round from `current` and the full reviewed tree OID.
+
+```json
+{"stage":"deliver","checkpoint":"CP1","round":1,"outcome":"pass","tree":"<reviewed-tree-oid>"}
+```
+
+```sh
+caffeine workflow paseo advance --run "$run" --settings "$required_checks" --decision "$decision"
+```
+
+For a local Paseo route, submit the same decision from the project root after you accept the local result. Require `caffeine delivery status --run "$run"` to print `PASS`.
+
+If the brief authorizes merge, merge at the reviewed head after the delivery is recorded. Record the merge and write `finished` after it completes. Write `waiting` while a person must act. For a PR route without merge authorization, finish after you record the delivery and verified URL.
 
 ### Delivery PR body
 

@@ -1,5 +1,11 @@
 # Bug FAQ
 
+## Why did a merged Paseo run stay at the Deliver stage on the board?
+
+Runs #204, #205 and #218 published and merged their PRs, but `caffeine board` showed them in progress. Their `paseo-state.json` stayed at `stage: deliver` with no deliver event, because nothing submitted the final `deliver` decision before `run-end.json` said `finished`. Run `caffeine workflow paseo current --run DIR --settings DIR/required-checks.json` on such a run to see the stage.
+
+The [PR helper](../apps/cli/src/open-reviewed-pr-main.ts) now records the `deliver` pass through [`recordPaseoDelivery`](../packages/delivery/src/paseo.ts) after it verifies the PR and before it prints the URL. [Record the delivery](../skills/deliver-task/references/finish.md#record-the-delivery) covers local routes and a run whose helper predates the change. The [publication tests](../tests/runtime/publication-plugins.test.ts) check one deliver event after a rerun and after an interruption between the PR and the record. Existing run directories are not migrated, and runs closed by an owner waiver past the round cap stay out of scope.
+
 ## Why did a core-only install gain messaging after the rename?
 
 Build with `--core-only` at `1e8a54f` and run `bean update` against the first Caffeine revision. In a local replay the installer looked for the manifest only under the new package directory, selected the full build and added listeners.

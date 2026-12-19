@@ -66,6 +66,28 @@ const stale: string[] = [];
 const assets = ["runtime/workers/herdr-submit.ts"];
 for (const asset of assets)
   if (!existsSync(resolve(root, asset))) throw new Error(`Missing worker asset: ${asset}`);
+// Store shared modules once while keeping a local copy in each layout.
+const yamlExports = 'export { CST, Document, Lexer, Parser, Scalar, isAlias, isMap, isPair, isScalar, isSeq, parse, parseDocument, stringify, visit } from "yaml";';
+const yamlEntry = resolve(root, "bundled-yaml.mjs");
+const coreModules = ["workflow/blueprint", "intake-task/checkpoint-review"];
+const shared = new Map<string, { contents: string; runtime: string; intake: string }>();
+for (const [name, input] of [
+  ["yaml", yamlEntry],
+  ...coreModules.map(name => ["@caffeine/core/" + name, resolve(root, "packages/core/src", name + ".ts")] as const),
+] as const) {
+  const result = await Bun.build({
+    root,
+    ...(input === yamlEntry ? { files: { [yamlEntry]: yamlExports } } : {}),
+    entrypoints: [input],
+    target: "node",
+    format: "esm",
+    minify,
+  });
+  const contents = await result.outputs[0]!.text();
+  const filename = "caffeine-" + createHash("sha256").update(contents).digest("hex").slice(0, 8) + ".mjs";
+  shared.set(name, { contents, runtime: runtimeChunks + "/" + filename, intake: skillDir + "/" + filename });
+}
+
 // Intake can be copied or symlinked without the rest of Caffeine. Split its
 // scripts together so all their dependencies travel with the skill.
 function build(group: readonly (readonly [string, string])[], chunkDir: string) {
@@ -90,8 +112,18 @@ function build(group: readonly (readonly [string, string])[], chunkDir: string) 
     metafile: check,
     minify,
     naming: { entry: "[dir]/[name].mjs", chunk: chunkDir + "/caffeine-[hash].mjs" },
+    plugins: [{
+      name: "shared-core",
+      setup(build) {
+        build.onResolve({ filter: /^\..*\/(?:blueprint|checkpoint-review)\.ts$/ }, ({ importer, path }) => {
+          const source = resolve(dirname(importer), path);
+          const match = coreModules.find(name => source === resolve(root, "packages/core/src", name + ".ts"));
+          if (match) return { path: "@caffeine/core/" + match, external: true };
+        });
+      },
+    }],
     external: [
-      "yaml",
+      ...shared.keys(),
       "chat",
       "@chat-adapter/slack",
       "@chat-adapter/state-memory",
@@ -104,37 +136,29 @@ function build(group: readonly (readonly [string, string])[], chunkDir: string) 
     ],
   });
 }
-// Runtime chunks and copied intake scripts work in separate layouts. Give
-// both a local name for the same self-contained YAML chunk.
-const yamlEntry = resolve(root, "bundled-yaml.mjs");
-// Limit this private bundle to the YAML exports used by the shipped commands.
-const yamlBuild = await Bun.build({
-  root,
-  files: { [yamlEntry]: 'export { CST, Document, Lexer, Parser, Scalar, isAlias, isMap, isPair, isScalar, isSeq, parse, parseDocument, stringify, visit } from "yaml";' },
-  entrypoints: [yamlEntry],
-  target: "node",
-  format: "esm",
-  minify,
-});
-const yamlBytes = await yamlBuild.outputs[0]!.text();
-const yamlName = "caffeine-" + createHash("sha256").update(yamlBytes).digest("hex").slice(0, 8) + ".mjs";
-const runtimeYaml = `${runtimeChunks}/${yamlName}`;
-const skillYaml = `${skillDir}/${yamlName}`;
 const result = await build(commands, runtimeChunks);
 const skill = await build(intake, skillDir);
-const bundles = new Map([[runtimeYaml, yamlBytes], [skillYaml, yamlBytes]]);
-for (const [buildResult, shared] of [[result, runtimeYaml], [skill, skillYaml]] as const) {
+const bundles = new Map<string, string>();
+const aliases = new Map<string, { canonical: string; label: string }>();
+for (const [name, { contents, runtime, intake }] of shared) {
+  bundles.set(runtime, contents);
+  bundles.set(intake, contents);
+  aliases.set(intake, { canonical: runtime, label: name === "yaml" ? "YAML" : name });
+}
+for (const [buildResult, layout] of [[result, "runtime"], [skill, "intake"]] as const) {
   for (const output of buildResult.outputs) {
     const destination = relative(root, resolve(root, output.path));
-    const yaml = relative(dirname(destination), shared);
-    const specifier = yaml.startsWith(".") ? yaml : "./" + yaml;
-    const contents = (await output.text()).replace(/\bfrom\s*["']yaml["']/g, `from"${specifier}"`);
+    const contents = (await output.text()).replace(/\bfrom\s*["']([^"']+)["']/g, (match, name: string) => {
+      const chunk = shared.get(name);
+      if (!chunk) return match;
+      const specifier = relative(dirname(destination), chunk[layout]);
+      return 'from"' + (specifier.startsWith(".") ? specifier : "./" + specifier) + '"';
+    });
     bundles.set(destination, contents);
   }
 }
 const entries: string[] = outputs.map(([, path]) => path);
-const chunks = [runtimeYaml, skillYaml, ...[...bundles.keys()]
-  .filter(path => !entries.includes(path) && path !== runtimeYaml && path !== skillYaml).sort()];
+const chunks = [...bundles.keys()].filter(path => !entries.includes(path)).sort();
 for (const [source, destination] of outputs) {
   const contents = bundles.get(destination);
   if (contents === undefined) throw new Error(`Missing build output: ${destination}`);
@@ -145,10 +169,9 @@ for (const [source, destination] of outputs) {
 }
 if (check) {
   const limitKiB = { minimal: 880, "core-only": 960, full: 1280 }[profile];
-  // The manifest carries both YAML paths, but the file is stored once.
+  // The manifest carries both paths for each shared file.
   const bytes =
-    [...bundles.values()].reduce((n, text) => n + Buffer.byteLength(text), 0) -
-    Buffer.byteLength(yamlBytes) +
+    [...bundles].reduce((n, [path, text]) => n + (aliases.has(path) ? 0 : Buffer.byteLength(text)), 0) +
     assets.reduce((n, path) => n + statSync(resolve(root, path)).size, 0);
   if (bytes > limitKiB * 1024)
     throw new Error(`${profile} runtime is ${bytes} bytes, over ${limitKiB} KiB`);
@@ -157,10 +180,11 @@ if (check) {
   if (!minimal) {
     if (!result.metafile) throw new Error("Missing bundle metadata");
     const paths = new Set(["./runtime/performance/cli.mjs"]);
+    const sharedPaths = new Set([...aliases.values()].map(alias => "./" + alias.canonical));
     let size = 0;
     for (const path of paths) {
-      if (path === "./" + runtimeYaml) {
-        size += Buffer.byteLength(yamlBytes);
+      if (sharedPaths.has(path)) {
+        size += Buffer.byteLength(bundles.get(path.slice(2))!);
         continue;
       }
       const output = result.metafile.outputs[path];
@@ -168,7 +192,7 @@ if (check) {
       size += Buffer.byteLength(bundles.get(path.slice(2))!);
       for (const dep of output.imports) {
         if (dep.path.startsWith("./")) paths.add(dep.path);
-        else if (dep.path === "yaml") paths.add("./" + runtimeYaml);
+        else if (shared.has(dep.path)) paths.add("./" + shared.get(dep.path)!.runtime);
       }
     }
     if (size > 24 * 1024) throw new Error(`Performance CLI is ${size} bytes, over 24 KiB`);
@@ -182,16 +206,17 @@ function sameFile(left: string, right: string) {
 }
 
 // Publish chunks before their importers and retire the previous generation last.
-for (const destination of [...chunks, ...entries]) {
+for (const destination of [...chunks.filter(path => !aliases.has(path)), ...aliases.keys(), ...entries]) {
   const path = resolve(root, destination);
   const contents = bundles.get(destination)!;
   if (check) {
     if (!existsSync(path) || readFileSync(path, "utf8") !== contents) stale.push(destination);
   } else {
     mkdirSync(dirname(path), { recursive: true });
-    if (destination !== skillYaml) writeFileSync(path, contents);
+    const alias = aliases.get(destination);
+    if (!alias) writeFileSync(path, contents);
     else {
-      const canonical = resolve(root, runtimeYaml);
+      const canonical = resolve(root, alias.canonical);
       if (!sameFile(canonical, path)) {
         const next = path + "." + randomUUID();
         linkSync(canonical, next);
@@ -201,8 +226,9 @@ for (const destination of [...chunks, ...entries]) {
     }
   }
 }
-if (check && !sameFile(resolve(root, runtimeYaml), resolve(root, skillYaml)))
-  stale.push(skillYaml + " (YAML aliases must share one file)");
+if (check) for (const [path, { canonical, label }] of aliases)
+  if (!sameFile(resolve(root, canonical), resolve(root, path)))
+    stale.push(path + " (" + label + " aliases must share one file)");
 // Only remove known generated files. A previous full build may share this checkout.
 const obsolete = [runtimeChunks, skillDir].flatMap((dir) => {
   const path = resolve(root, dir);
