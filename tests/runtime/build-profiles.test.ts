@@ -1,4 +1,5 @@
 import { test } from "bun:test";
+import { resolveRoutes } from "@caffeine/core/routes/resolve";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -9,6 +10,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -67,6 +69,45 @@ test("switching profiles in place removes stale commands and preserves saved che
       inventory()
         .filter((path) => path.startsWith("runtime/chunks/"))
         .sort();
+    const yamlChunk = (paths: string[]) => {
+      const prefix = "runtime/chunks/";
+      const intake = "skills/intake-task/scripts/";
+      const shared = paths.filter(path => path.startsWith(prefix) && paths.includes(intake + path.slice(prefix.length)));
+      assert.equal(shared.length, 1);
+      return shared[0]!;
+    };
+    const yamlPaths = (paths: string[]) => {
+      const runtime = yamlChunk(paths);
+      return [runtime, runtime.replace("runtime/chunks/", "skills/intake-task/scripts/")] as const;
+    };
+    const assertSharedYaml = (directory: string, paths: string[]) => {
+      const [runtimeYaml, skillYaml] = yamlPaths(paths);
+      const runtime = statSync(join(directory, runtimeYaml));
+      const intake = statSync(join(directory, skillYaml));
+      assert.equal(runtime.dev, intake.dev);
+      assert.equal(runtime.ino, intake.ino);
+    };
+    assertSharedYaml(pkg, files);
+
+    // The release copy must preserve one physical YAML chunk for both layouts.
+    const archive = join(dir, "bundles.tar");
+    const extracted = join(dir, "extracted");
+    mkdirSync(extracted);
+    execFileSync("tar", ["-cf", archive, "-T", "-"], { cwd: pkg, input: files.join("\n") + "\n" });
+    execFileSync("tar", ["-xf", archive, "-C", extracted]);
+    assertSharedYaml(extracted, files);
+
+    // The intake skill may be copied on its own, without the runtime tree.
+    const standalone = join(dir, "standalone");
+    cpSync(join(extracted, "skills/intake-task"), standalone, { recursive: true });
+    const routesPin = join(dir, "routes.json");
+    const pinnedRoutes = resolveRoutes();
+    writeFileSync(routesPin, JSON.stringify({ routes: pinnedRoutes }));
+    const routes = execFileSync("node", [join(standalone, "scripts/routes.mjs"), "ls", "--pin", routesPin, "--json"], {
+      cwd: standalone, env, encoding: "utf8",
+    });
+    assert.deepEqual(JSON.parse(routes).build.route, pinnedRoutes.build.route);
+
     const fullChunks = chunks();
     assert.ok(fullChunks.length);
     const chunk = join(pkg, fullChunks[0]!);
@@ -78,6 +119,14 @@ test("switching profiles in place removes stale commands and preserves saved che
       assert.notEqual(result.status, 0);
       assert.ok(result.stderr.includes(reason), result.stderr);
     };
+    const skillAlias = join(pkg, yamlPaths(files)[1]);
+    const aliasBytes = readFileSync(skillAlias);
+    rmSync(skillAlias);
+    writeFileSync(skillAlias, aliasBytes);
+    rejected("YAML aliases must share one file");
+    build();
+    assertSharedYaml(pkg, files);
+
     rmSync(chunk);
     rejected(fullChunks[0]!);
     assert.equal(existsSync(chunk), false);
@@ -129,6 +178,7 @@ test("switching profiles in place removes stale commands and preserves saved che
     build("--minimal");
     build("--minimal", "--check");
     const minimalChunks = chunks();
+    assertSharedYaml(pkg, inventory());
     assert.ok(fullChunks.some((path) => !minimalChunks.includes(path)));
     assert.deepEqual(
       readdirSync(join(pkg, "runtime/chunks")).sort(),

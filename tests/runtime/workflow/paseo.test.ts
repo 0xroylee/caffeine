@@ -1508,3 +1508,64 @@ test("recovery case · partial legacy adjudication keeps the original grouped ev
     writeFileSync(path, JSON.stringify(baseState));
   }
 });
+
+test("recovery case: verifyBuilder requires the approval for a named billing switch in either direction", () => {
+  const f = fixture();
+  const adaptive = {
+    ...settings,
+    adaptive: { complexity: "routine", recoveryPolicy: { ineffectiveCorrection: "escalate" as const } },
+  };
+  const api = { provider: "pi", model: "vendor/model", effort: "low" } as const;
+  const subscription = { provider: "claude", model: "haiku", effort: "low" } as const;
+  const accepted: Record<string, boolean> = {};
+  for (const [primary, fallback] of [[subscription, api], [api, subscription]] as const) {
+    for (const approval of ["missing", "wrong-index", "intact"]) {
+      const run = join(f.dir, primary.provider + "-" + approval);
+      mkdirSync(run);
+      const pin = join(run, "required-checks.json");
+      const routeFile = join(run, "routes.json");
+      const routes = resolveRoutes();
+      routes.build = {
+        ...routes.build, route: primary, namedBlueprint: true,
+        ...(primary === api ? { billingBaseline: "subscription" as const } : {}),
+        candidates: [
+          { route: primary, billing: primary === api ? "api" : "subscription" },
+          { route: fallback, billing: fallback === api ? "api" : "subscription" },
+        ],
+      };
+      writeFileSync(pin, JSON.stringify(adaptive));
+      writeFileSync(routeFile, JSON.stringify({ baseline_commit: base, adaptive: adaptive.adaptive, routes }));
+      initPaseo(run, adaptive, ["CP1"], pin);
+      const initial = { role: "build", kind: "selected", candidate: 0, route: primary } as const;
+      const changed = { role: "build", kind: "selected", candidate: 1, route: fallback } as const;
+      appendEvents(routeFile, routes, "pick", [
+        ...(primary === api ? [{ ...initial, kind: "approved", approval: "Initial API route" }] : []),
+        initial,
+        { ...initial, kind: "failed", reason: "Provider error" },
+        { ...changed, kind: "needs-approval" },
+        ...(approval === "missing" ? [] : [{
+          ...changed, kind: "approved", approval: "Approved change in billing",
+          candidate: approval === "intact" ? 1 : 0,
+        }]),
+        changed,
+        changed, // An attempted restore cannot erase the original billing boundary.
+      ]);
+      appendEvents(routeFile, routes, "verify", [
+        { role: "build", kind: "verified", agentId: "builder", route: fallback, result: "match" },
+      ]);
+      try {
+        advancePaseo(run, adaptive, {
+          stage: "make", checkpoint: "CP1", tree, round: 1, outcome: "pass", workerRunId: "builder",
+        });
+        accepted[primary.provider + "-" + approval] = true;
+      } catch (error) {
+        expect((error as Error).message).toMatch(/Verify the current pinned build route/);
+        accepted[primary.provider + "-" + approval] = false;
+      }
+    }
+  }
+  expect(accepted).toEqual({
+    "claude-missing": false, "claude-wrong-index": false, "claude-intact": true,
+    "pi-missing": false, "pi-wrong-index": false, "pi-intact": true,
+  });
+});

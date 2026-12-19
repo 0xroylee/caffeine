@@ -21,11 +21,13 @@ export type Route = {
   mode?: string;
   fast?: boolean;
 };
-export type RouteSource = "default" | "host" | "repo" | "brief" | "explicit" | "legacy";
+export type RouteSource = "default" | "host" | "repo" | "blueprint" | "brief" | "explicit" | "legacy";
 export type ResolvedRoute = {
   route: Route;
   candidates?: Candidate[];
   effortDowngrade?: boolean;
+  billingBaseline?: Candidate["billing"];
+  namedBlueprint?: true;
   sources: {
     provider: RouteSource;
     model: RouteSource;
@@ -36,7 +38,7 @@ export type ResolvedRoute = {
 };
 export type RouteOverride = Partial<Route> & { fallback?: (Partial<Route> & Pick<Route, "provider" | "model">)[]; effortDowngrade?: boolean };
 export const workerRoles: readonly RoleId[] = ["plan", "plan-specialist", "build", "build-mechanical", "review"];
-export type Candidate = { route: Route; billing: "subscription" | "api" };
+export type Candidate = { route: Route; billing: "subscription" | "api"; warning?: string };
 export function billingFor(route: Route): Candidate["billing"] {
   const map = defaults.billing.subscription as Record<string, string[]>;
   return Object.hasOwn(map, route.provider) && map[route.provider]!.some((pattern) => pattern === "*" || (pattern.endsWith("*") && route.model.startsWith(pattern.slice(0, -1)))) ? "subscription" : "api";
@@ -51,6 +53,7 @@ export type RouteLayers = {
   host?: RouteLayer | undefined;
   explicit?: RouteLayer | undefined;
   repo?: RouteSettings;
+  blueprint?: RouteLayer | undefined;
   brief?: RouteSettings;
 };
 type Defaults = { schemaVersion: number; roles: Record<RoleId, { label: string; route: Route }> };
@@ -137,15 +140,15 @@ export function resolveRoutes(layers: RouteLayers = {}): Record<RoleId, Resolved
     };
     if (route.mode !== undefined) sources.mode = "default";
     if (route.fast !== undefined) sources.fast = "default";
-    for (const source of ["host", "repo", "brief", "explicit"] as const) {
+    for (const source of ["host", "repo", "blueprint", "brief", "explicit"] as const) {
       const layer = layers[source];
       const legacyRole = id.startsWith("coordinator-") ? "coordinator" : id;
       const legacy =
-        source === "host" || source === "explicit"
+        source === "host" || source === "blueprint" || source === "explicit"
           ? undefined
           : (layer as RouteLayers["repo"])?.models?.[legacyRole];
       const override =
-        source === "host" || source === "explicit"
+        source === "host" || source === "blueprint" || source === "explicit"
           ? (layer as RouteLayer | undefined)?.[id]
           : (layer as RouteLayers["repo"])?.routes?.[id];
       if (legacy && ["coordinator", "plan", "build", "review"].includes(legacyRole)) {
@@ -214,4 +217,14 @@ export function resolveRoutes(layers: RouteLayers = {}): Record<RoleId, Resolved
     result[id] = { route, sources, ...(fallback !== undefined ? { candidates: [{route, billing: billingFor(route)}, ...fallback.map((entry) => { const candidate: Route = { ...entry, effort: entry.effort ?? route.effort }; return { route: candidate, billing: billingFor(candidate) }; })] } : {}), ...(effortDowngrade !== undefined ? { effortDowngrade } : {}) };
   }
   return result;
+}
+
+// Paseo's fast-mode evidence is available only for Codex routes.
+export function normalSpeed(route: Route): { route: Route; warning?: string } {
+  if (route.provider === "codex" || route.fast === undefined) return { route };
+  const { fast, ...effective } = route;
+  return {
+    route: effective,
+    ...(fast ? { warning: `${route.provider} does not support fast mode. Using normal speed.` } : {}),
+  };
 }

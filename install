@@ -1,2 +1,24 @@
 #!/bin/sh
-exec "$(dirname "$0")/scripts/install-skills.sh" "$@"
+source_dir=$(dirname "$0")
+
+first_install() {
+    [ "${1:-}" != --update ] || return 1
+    for name in caffeine bean skill-mono; do
+        link=$HOME/.local/bin/$name
+        if [ -e "$link" ] || [ -L "$link" ]; then return 1; fi
+    done
+    # A checkout elsewhere can be an installation even if its launcher is missing.
+    for checkout in "${CAFFEINE_HOME:-$HOME/.caffeine}" "${COFFEE_BEAN_HOME:-$HOME/.coffee-bean}" \
+        "$HOME/.caffeine" "$HOME/.coffee-bean" "$HOME/.skill-mono"; do
+        if ! [ "$checkout" -ef "$source_dir" ] &&
+            { [ -e "$checkout/.git" ] || [ -f "$checkout/.node-runtime" ]; }; then
+            return 1
+        fi
+    done
+    return 0
+}
+
+CAFFEINE_FIRST_INSTALL=0
+if first_install "$@"; then CAFFEINE_FIRST_INSTALL=1; fi
+export CAFFEINE_FIRST_INSTALL
+exec "$source_dir/scripts/install-skills.sh" "$@"

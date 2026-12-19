@@ -1,8 +1,9 @@
+import { linkedRuntime } from "@caffeine/core/host/settings";
 import { deliveryRuntime } from "@caffeine/core/shared/runtime-selection";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { Effect } from "effect";
-import { pinConfigEffect, resolveBaseline, resolveRouteSnapshotEffect } from "@caffeine/core/intake-task/repo-config";
+import { chooseBlueprint, pinConfigEffect, resolveBaseline, resolveRouteSnapshotEffect } from "@caffeine/core/intake-task/repo-config";
 import { checkRoutes, localPaseo } from "@caffeine/core/routes/catalog";
 import { validateOverride, roleIds } from "@caffeine/core/routes/resolve";
 import { appendEvents, CatalogFailure, pick, pinView, readEvents, selection, verificationRoute } from "@caffeine/core/routes/pick";
@@ -24,6 +25,7 @@ try {
     options: {
       repo: { type: "string" },
       base: { type: "string" },
+      blueprint: { type: "string" },
       task: { type: "string" },
       pin: { type: "string" },
       out: { type: "string" },
@@ -48,6 +50,8 @@ try {
       attempt: { type: "string" },
     },
   }).values;
+  if (v.blueprint !== undefined && (v.pin || (command !== "ls" && command !== "pin")))
+    throw new Error("--blueprint applies only to new route settings.");
   if (v["failed-attempt"] !== undefined && command !== "pick") throw new Error("Invalid failed reviewer attempt.");
   if (command === "pick") {
     if (!v.pin || v.repo || v.base || v.task || v.out || v.check || v.agent || v.token || v.provider || v.model || v.effort || v.mode || v.fast || (v.approve !== undefined && !/^\d+$/.test(v.approve))) throw new Error("Invalid pick options.");
@@ -114,7 +118,9 @@ try {
     } else {
       const { repo, base } = resolveBaseline(v.repo ?? process.cwd(), v.base);
       const task = v.task ? JSON.parse(readFileSync(v.task, "utf8")) : { requiredChecks: [] };
-      const snapshot = Effect.runSync(resolveRouteSnapshotEffect(repo, base, task));
+      const choice = v.blueprint === undefined ? undefined : chooseBlueprint(repo, base, v.blueprint);
+      if (choice && choice.preset !== "delivery") throw new Error("Route pins require a delivery Blueprint.");
+      const snapshot = Effect.runSync(resolveRouteSnapshotEffect(repo, base, task, choice?.named, choice?.named ? linkedRuntime : undefined));
       routes = snapshot.routes;
       if (command === "ls") {
         routes = Object.fromEntries(Object.entries(routes).map(([id, item]) => {

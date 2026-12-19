@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { gitEnv, resolveBaseline, resolveLocalDelivery } from "@caffeine/core/intake-task/repo-config";
+import { chooseBlueprint, gitEnv, resolveBaseline, resolveLocalDelivery } from "@caffeine/core/intake-task/repo-config";
 import {
   advance,
   correct,
@@ -19,7 +19,9 @@ import { jobStatePath, localProfile, Refused, workerSettings } from "@caffeine/c
 import { piRuntimes } from "@caffeine/delivery/jobs";
 import { openJobs } from "@caffeine/core/jobs/store";
 import { buildGuidance, planningGuidance } from "@caffeine/core/workflow/blueprint";
-import { checkTarget } from "@caffeine/core/shared/runtime-selection";
+import { linkedRuntime } from "@caffeine/core/host/settings";
+import type { NamedBlueprint } from "@caffeine/core/workflow/named-blueprints";
+import { checkTarget, runtimeName } from "@caffeine/core/shared/runtime-selection";
 import { initPaseo, localPaseoStatus, showPaseo, type Settings } from "@caffeine/delivery/paseo";
 import {
   createWorkflow,
@@ -35,10 +37,10 @@ import { triggeredRun } from "@caffeine/core/workflow/trigger";
 import { deliveryPreset } from "@caffeine/core/workflow/presets";
 
 const usage = `Usage: caffeine delivery start --run NEW_DIR --repo DIR --brief FILE --task FILE
-       caffeine blueprint run delivery --run DIR --repo DIR --brief FILE --task FILE [--trigger manual | --schedule CRON]
+       caffeine blueprint run NAME --run DIR --repo DIR --brief FILE --task FILE [--trigger manual | --schedule CRON]
        caffeine delivery resume|status --run DIR
        caffeine delivery correct --run DIR --brief FILE (local Pi workers)
-Options: --json, --checkpoints FILE (JSON array of goals), --max-attempts N (default 20)
+Options: --json, --runtime NAME, --checkpoints FILE (JSON array of goals), --max-attempts N (default 20)
 Local delivery only. Start from a clean checkout with an external run directory.
 Paseo: the coordinator dispatches work and records decisions with caffeine workflow paseo advance.
 Herdr: also supply --checks FILE --implementer-pane w1:p1 --reviewer-pane w2:p1.
@@ -55,12 +57,21 @@ function start(
   run: string,
   options: Record<string, string>,
   reviewerPanes: string[],
+  context?: { repo: string; base: string; named: NamedBlueprint },
 ): Delivery | undefined {
-  const { repo, base } = resolveBaseline(options.repo!);
+  const { repo, base } = context ?? resolveBaseline(options.repo!);
+  const taskSettings = options.task ? JSON.parse(readFileSync(options.task, "utf8")) : { requiredChecks: [] };
+  if (options.runtime !== undefined) {
+    if (!taskSettings || typeof taskSettings !== "object" || Array.isArray(taskSettings))
+      throw new Refused("Expected task settings.");
+    taskSettings.runtime = runtimeName(options.runtime);
+  }
   const { settings, routes } = resolveLocalDelivery(
     repo,
     base,
-    JSON.parse(readFileSync(options.task!, "utf8")),
+    taskSettings,
+    linkedRuntime,
+    context?.named,
   );
   const runtime = settings.runtime ?? "paseo";
   checkTarget("local", settings.workflow_policy?.delivery?.target);
@@ -300,6 +311,7 @@ async function main() {
     options: {
       run: { type: "string" },
       repo: { type: "string" },
+      runtime: { type: "string" },
       brief: { type: "string" },
       task: { type: "string" },
       checks: { type: "string" },
@@ -331,7 +343,8 @@ async function main() {
     !["start", "resume", "status", "correct"].includes(cmd) ||
     !values.run ||
     (cmd !== "start" &&
-      (values.checks !== undefined ||
+      (values.runtime !== undefined ||
+        values.checks !== undefined ||
         values["implementer-pane"] !== undefined ||
         reviewerPanes.length !== 0 ||
         values.checkpoints !== undefined ||
@@ -340,7 +353,7 @@ async function main() {
     wait < 0 ||
     args.some((k) =>
       cmd === "start" || (cmd === "correct" && k === "brief")
-        ? !options[k]
+        ? !options[k] && !(k === "task" && requested === "run" && positionals[1] !== deliveryPreset.name)
         : options[k] !== undefined,
     )
   )
@@ -353,15 +366,22 @@ async function main() {
   )
     throw new Refused(usage);
   let selectedRun = values.run;
+  let context: { repo: string; base: string; named: NamedBlueprint } | undefined;
   if (cmd === "start") {
-    if (requested === "run" && positionals[1] !== deliveryPreset.name)
-      throw new Refused("Expected delivery preset.");
+    if (requested === "run" && positionals[1] !== deliveryPreset.name) {
+      const baseline = resolveBaseline(options.repo!);
+      const { preset, named } = chooseBlueprint(baseline.repo, baseline.base, positionals[1]!);
+      if (preset !== "delivery" || !named) throw new Refused("Expected a delivery Blueprint.");
+      if (named.target === "pr") throw new Refused("This Blueprint requests PR delivery. A confirmed PR handoff is required.");
+      context = { ...baseline, named };
+    }
     const entry = triggeredRun(deliveryPreset.name, {
       repo: options.repo!,
       run: selectedRun,
       trigger: values.trigger,
       eventId: values["event-id"],
       schedule: values.schedule,
+      blueprintId: context && `${context.named.pin.origin}:${context.named.pin.name}`,
     });
     if (!entry) {
       console.log(values.json ? '{"status":"not-due"}' : "Not due");
@@ -378,7 +398,7 @@ async function main() {
   const file = join(root, "delivery-" + createHash("sha256").update(run).digest("hex") + ".sqlite");
   if (cmd === "start" && existsSync(file))
     throw new Refused("A local delivery record already exists for this run.");
-  const initial = cmd === "start" ? start(run, options, reviewerPanes) : undefined;
+  const initial = cmd === "start" ? start(run, options, reviewerPanes, context) : undefined;
   if (!initial && existsSync(join(run, "paseo-state.json"))) {
     if (existsSync(file)) throw new Refused("Conflicting delivery records for this run.");
     return paseoDelivery(run, cmd, !!values.json);

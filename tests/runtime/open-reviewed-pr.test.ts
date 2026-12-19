@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync} from 'node:fs';
+import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -249,6 +249,33 @@ test('does not copy before successful verification and warns if copy cannot be s
     assert.equal(openReviewedPr(task, ok.api, {stateDir: ok.stateDir, reviewStateDir: bad}), url);
     assert.match(warnings.join(' '), /could not save review report/);
   } finally { console.error = original; }
+});
+
+test('recovery case: GitHub publication succeeds while the default review-copy parent is inaccessible', () => {
+  const f = fixture();
+  const root = mkdtempSync(join(testStateRoot, 'reviews-permissions-'));
+  const parent = join(root, 'caffeine');
+  mkdirSync(join(parent, 'reviews'), {recursive: true, mode: 0o700});
+  const originalStateHome = process.env.XDG_STATE_HOME;
+  const originalConsole = console.error;
+  const warnings: string[] = [];
+  process.env.XDG_STATE_HOME = root;
+  console.error = (...args: unknown[]) => warnings.push(args.join(' '));
+  try {
+    chmodSync(parent, 0o000);
+    assert.throws(() => readFileSync(join(parent, 'reviews', 'probe')), {code: 'EACCES'});
+    assert.equal(openReviewedPr(task, f.api, {stateDir: f.stateDir}), url);
+    assert.match(warnings.join(' '), /could not save review report/);
+    chmodSync(parent, 0o700);
+    assert.equal(openReviewedPr(task, f.api, {stateDir: f.stateDir}), url);
+    assert.equal(f.creates.length, 1);
+    assert.equal(readFileSync(join(parent, 'reviews', 'demo', 'product', 'pr-17', 'review.md'), 'utf8'), task.review);
+  } finally {
+    chmodSync(parent, 0o700);
+    console.error = originalConsole;
+    if (originalStateHome === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = originalStateHome;
+  }
 });
 
 test('non-pass, head mismatch, closed and pending publication leave no review copy', () => {

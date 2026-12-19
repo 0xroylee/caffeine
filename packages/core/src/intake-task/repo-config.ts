@@ -5,7 +5,7 @@ import {selectAdaptive,validateRouting,type Workload,type Routing} from "../rout
 import { mergeWorkflowPolicy, parseWorkflowPolicy, type WorkflowPolicy } from "../workflow/policy.ts";
 import { deliveryRuntime, selectRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
 import { loadHostSnapshot } from "../routes/host.ts";
-import { billingFor } from "../routes/resolve.ts";
+import { billingFor, normalSpeed } from "../routes/resolve.ts";
 import type { ResolvedRoute, RoleId, RouteSettings } from "../routes/resolve.ts";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -15,7 +15,9 @@ import { pinSync } from "../shared/files.ts";
 import { exec } from "../shared/process.ts";
 import { runLegacy } from "./compat.ts";
 import { intakeSkillDir } from "./resources.ts";
-import { readFactorySettings, resolveFactoryRoutes } from "./factory-settings.ts";
+import { readFactorySettings, resolveFactoryRoutes, yaml } from "./factory-settings.ts";
+
+import { effectiveRuntime, readPersonalBlueprints, selectBlueprint, type NamedBlueprint } from "../workflow/named-blueprints.ts";
 
 type Rule = {
   $ref?: string;
@@ -138,7 +140,38 @@ function git(repo: string, ...args: string[]) {
     Effect.mapError((error) => io(error.cause ?? error)),
   );
 }
-const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = git, local = false, useUpgrade = true) =>
+const factoryAt = (repo: string, base: string, runGit = git) => Effect.gen(function* () {
+  const tree = yield* runGit(repo, "ls-tree", "-r", "-t", "-z", base, "--", ...settingsRoots);
+  const settings = yield* readFactorySettings(
+    Effect.succeed(tree),
+    (id, path) => runGit(repo, "cat-file", "blob", id).pipe(Effect.mapError(error => io(new Error(`${path}: ${(error as Error).message}`)))),
+  ).pipe(Effect.mapError(error => invalid(error)));
+  return { tree, settings };
+});
+
+export function repositoryPublication(repo: string, base: string) {
+  return runLegacy(factoryAt(repo, base)).settings?.publication;
+}
+
+export function blueprintCatalog(repo?: string, base?: string) {
+  const project = repo && base ? runLegacy(factoryAt(repo, base)).settings?.blueprints : undefined;
+  return { project: project ?? {}, personal: readPersonalBlueprints(yaml) };
+}
+
+export function chooseBlueprint(repo: string, base: string, name: string) {
+  if (name === "delivery" || name === "review" || name === "triage")
+    return selectBlueprint(name, {}, { entries: {} });
+  const { project, personal } = blueprintCatalog(repo, base);
+  return selectBlueprint(name, project, personal);
+}
+
+type LocalSelection = {
+  linked?: (() => RuntimeName | undefined) | undefined;
+  named?: NamedBlueprint | undefined;
+  preview?: boolean;
+  managed?: boolean;
+};
+const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = git, local = false, useUpgrade = true, selection: LocalSelection = {}) =>
   Effect.gen(function* () {
     const schema = yield* Effect.try({
       try: () =>
@@ -153,11 +186,8 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
     ) {
       return yield* Effect.fail(invalid(new Error("Supply the full baseline commit SHA.")));
     }
-    const factoryTree = yield* runGit(repo, "ls-tree", "-r", "-t", "-z", base, "--", ...settingsRoots);
-    const factorySettings = yield* readFactorySettings(
-      Effect.succeed(factoryTree),
-      (id, path) => runGit(repo, "cat-file", "blob", id).pipe(Effect.mapError((error) => io(new Error(`${path}: ${(error as Error).message}`)))),
-    ).pipe(Effect.mapError((error) => invalid(error)));
+    const { tree: factoryTree, settings: factorySettings } = yield* factoryAt(repo, base, runGit);
+    const { named, linked, preview } = selection;
     const config: Settings = factorySettings ? { routes: factorySettings.routes, requiredChecks: factorySettings.requiredChecks } : {};
     yield* Effect.try({
       try: () =>
@@ -166,30 +196,38 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
     });
     yield* Effect.try({
       try: () => {
-        if (config.routes || task.routes) resolveFactoryRoutes({ repo: config, brief: task });
+        if (config.routes || task.routes || named?.routes) resolveFactoryRoutes({ repo: config, blueprint: named?.routes, brief: task });
       },
       catch: invalid,
     });
     const workflowPolicy = yield* Effect.try({
-      try: () => mergeWorkflowPolicy(factorySettings?.workflowPolicy, Object.hasOwn(task, "workflowPolicy") ? parseWorkflowPolicy(task.workflowPolicy, "task.workflowPolicy") : undefined),
+      try: () => mergeWorkflowPolicy(
+        named?.target
+          ? mergeWorkflowPolicy(factorySettings?.workflowPolicy, { delivery: { target: named.target } })
+          : factorySettings?.workflowPolicy,
+        Object.hasOwn(task, "workflowPolicy") ? parseWorkflowPolicy(task.workflowPolicy, "task.workflowPolicy") : undefined,
+      ),
       catch: invalid,
     });
-    const requested = task.runtime ?? factorySettings?.runtime;
-    if ((requested === "herdr" || requested === "orca") && workflowPolicy?.delivery?.target === "pr")
+    const choice = yield* Effect.try({
+      try: () => effectiveRuntime({ explicit: task.runtime, blueprint: named?.runtime, repo: factorySettings?.runtime, linked }),
+      catch: invalid,
+    });
+    if (!preview && choice.name !== "paseo" && workflowPolicy?.delivery?.target === "pr")
       return yield* Effect.fail(invalid(new Error("Herdr and Orca do not support a PR delivery target.")));
     if (!local && workflowPolicy?.delivery?.target === "local")
       return yield* Effect.fail(invalid(new Error("A local-only delivery target cannot use the publish path.")));
     const runtime = yield* Effect.try({
-      try: () => local ? selectRuntime(requested ?? "paseo", "local") : deliveryRuntime(requested),
+      try: () => local ? selectRuntime(choice.name, "local") : deliveryRuntime(choice.name),
       catch: invalid,
     });
-    if (runtime !== "paseo" && [config.routes, task.routes, task.models].some(layer => Object.keys(layer ?? {}).length))
+    if (!preview && runtime !== "paseo" && [config.routes, named?.routes, task.routes, task.models].some(layer => Object.keys(layer ?? {}).length))
       return yield* Effect.fail(invalid(new Error("Local Pi delivery uses the host Pi profile. Remove conflicting role overrides.")));
     const adaptive = yield* Effect.try({
-      try:()=> selectAdaptive(task.routing===undefined?factorySettings?.routing:validateRouting(task.routing),task.workload,config,task),
+      try:()=> selectAdaptive(task.routing===undefined?factorySettings?.routing:validateRouting(task.routing),task.workload,config,named?.routes ? {...task, routes: {...named.routes,...task.routes}} : task),
       catch:invalid,
     });
-    if (adaptive && runtime!=="paseo") return yield* Effect.fail(invalid(new Error("Adaptive role profiles require Paseo. Use fixed routing with the approved Pi host profile.")));
+    if (!preview && adaptive && runtime!=="paseo") return yield* Effect.fail(invalid(new Error("Adaptive role profiles require Paseo. Use fixed routing with the approved Pi host profile.")));
     if(adaptive)config.routes={...config.routes,...adaptive.routes};
     const scopes = yield* Effect.try({
       try: () => mergeScopes(factorySettings?.reviewScopes, task.reviewScopes),
@@ -207,14 +245,16 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
     }
     return { pin: {
       ...(factorySettings ? { schemaVersion: 2, baseline_commit: base, settings_tree: factorySettings.settingsTree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
-      ...(requested === undefined ? {} : { runtime }),
+      ...(choice.source === "legacy" && !named ? {} : { runtime }),
+      ...(named ? { blueprint_selection: named.pin } : {}),
+      ...(factorySettings?.publication ? { publication: factorySettings.publication } : {}),
       ...(factorySettings?.reviewScopes || task.reviewScopes ? { review_scopes: scopes } : {}),
       required_checks: requiredChecks,
       ...(adaptive?{adaptive}:{}),
       ...(blueprint ? { blueprint } : {}),
       ...(workflowPolicy === undefined ? {} : { workflow_policy: workflowPolicy }),
       models,
-    }, config };
+    }, config, choice, named };
 
   });
 
@@ -223,8 +263,8 @@ export function resolveBaseLocalConfig(repo: string, base: string, task: Task) {
 }
 
 // Explicit local mode never grants permission to enter the managed PR route.
-export function resolveLocalConfig(repo: string, base: string, task: Task, runGit = git) {
-  return runLegacy(resolveSettingsEffect(repo, base, task, runGit, true)).pin;
+export function resolveLocalConfig(repo: string, base: string, task: Task, runGit = git, linked?: () => RuntimeName | undefined) {
+  return runLegacy(resolveSettingsEffect(repo, base, task, runGit, true, true, { linked })).pin;
 }
 
 export const resolveConfigEffect = (repo: string, base: string, task: Task, runGit = git) =>
@@ -285,29 +325,96 @@ export function resolveBaseline(directory: string, revision = "HEAD") {
 }
 
 // Route snapshots share the same committed-blob validation as repo-config.
-export const resolveRouteSnapshotEffect = (repo: string, base: string, task: Task) =>
-  resolveSettingsEffect(repo, base, task).pipe(Effect.flatMap(result => routeSnapshot(base, task, result)));
+export const resolveRouteSnapshotEffect = (
+  repo: string,
+  base: string,
+  task: Task,
+  named?: NamedBlueprint,
+  linked?: () => RuntimeName | undefined,
+) => resolveSettingsEffect(repo, base, task, git, !!named, true, { named, linked }).pipe(
+  Effect.flatMap(result => Effect.try({
+    try: () => deliveryRuntime(result.pin.runtime),
+    catch: invalid,
+  }).pipe(Effect.flatMap(() => routeSnapshot(base, task, result)))),
+);
 
-export function resolveLocalDelivery(repo: string, base: string, task: Task) {
-  const result = runLegacy(resolveSettingsEffect(repo, base, task, git, true));
+export function resolveLocalDelivery(repo: string, base: string, task: Task, linked?: () => RuntimeName | undefined, named?: NamedBlueprint) {
+  const result = runLegacy(resolveSettingsEffect(repo, base, task, git, true, true, { linked, named }));
   // A Herdr run owns its host profile. Never load Paseo host preferences for it.
   const routes = result.pin.runtime === "herdr" || result.pin.runtime === "orca" ? undefined : runLegacy(routeSnapshot(base, task, result));
   return { settings: result.pin, routes };
 }
 
+export function previewBlueprint(repo: string, base: string, task: Task, options: LocalSelection) {
+  const result = runLegacy(resolveSettingsEffect(repo, base, task, git, !options.managed, true, { ...options, preview: true }));
+  return { ...result, routes: runLegacy(resolvedRoutes(task, result, result.choice.name === "paseo")).routes };
+}
+
+export const defaultAdvisoryModel = "claude-haiku-5-5";
+
+export function isAdvisoryModel(model: unknown): model is string {
+  return typeof model === "string" && /^(claude-[a-z0-9.-]+|sonnet|opus|haiku)$/.test(model);
+}
+
+export function resolveAdvisoryBlueprint(
+  repo: string,
+  base: string,
+  task: Task,
+  named?: NamedBlueprint,
+  explicitModel?: string,
+  linked?: () => RuntimeName | undefined,
+) {
+  const result = runLegacy(resolveSettingsEffect(repo, base, task, git, true, true, { named, linked, preview: true }));
+  let { routes } = runLegacy(resolvedRoutes(task, result, false));
+  const override = routes.review.sources.model === "blueprint" || routes.review.sources.model === "brief";
+  // A legacy model-only override may inherit its provider from the host. A
+  // paired override or direct Claude model already determines the judge.
+  if (explicitModel === undefined && override && routes.review.sources.provider === "default")
+    routes = runLegacy(resolvedRoutes(task, result)).routes;
+
+  const review = routes.review.route;
+  const model = explicitModel ?? (override
+    ? review.provider === "claude" ? review.model : undefined
+    : defaultAdvisoryModel);
+  if (model !== undefined && !isAdvisoryModel(model))
+    throw new Error("Use an approved Claude model for advisory work.");
+  return { ...result, routes, model };
+}
+
+const resolvedRoutes = (
+  task: Task,
+  result: Effect.Success<ReturnType<typeof resolveSettingsEffect>>,
+  useHost = true,
+) => Effect.gen(function* () {
+  const host = yield* Effect.try({ try: () => useHost ? loadHostSnapshot() : undefined, catch: invalid });
+  const routes = yield* Effect.try({
+    try: () => resolveFactoryRoutes({ host: host?.roles, repo: result.config, blueprint: result.named?.routes, brief: task }),
+    catch: invalid,
+  });
+  return { host, routes };
+});
+
 const routeSnapshot = (base: string, task: Task, result: Effect.Success<ReturnType<typeof resolveSettingsEffect>>) =>
   Effect.gen(function* () {
-    const { pin: config, config: settings } = result;
-    const host = yield* Effect.try({ try: () => loadHostSnapshot(), catch: invalid });
-    const routes = yield* Effect.try({
-      try: () => resolveFactoryRoutes({ host: host?.roles, repo: settings, brief: task }),
-      catch: invalid,
-    });
+    const { pin: config, named } = result;
+    const { host, routes } = yield* resolvedRoutes(task, result);
     return {
       ...("settings_tree" in config ? { schemaVersion: 2, baseline_commit: base, settings_tree: config.settings_tree } : { schemaVersion: 1, baseline_commit: base, config_blob: null }),
       ...(config.runtime ? { runtime: config.runtime } : {}),
+      ...(config.blueprint_selection ? { blueprint_selection: config.blueprint_selection } : {}),
       ...(config.adaptive?{adaptive:config.adaptive}:{}),
       host_file: host ? { path: host.path, sha256: host.sha256 } : null,
-      routes: Object.fromEntries(Object.entries(routes).map(([id, item]) => [id, { ...item, candidates: item.candidates ?? [{route: item.route, billing: billingFor(item.route)}], effortDowngrade: item.effortDowngrade ?? false }])) as Record<RoleId, ResolvedRoute>,
+      routes: Object.fromEntries(Object.entries(routes).map(([id, item]) => {
+        const candidates = item.candidates ?? [{route: item.route, billing: billingFor(item.route)}];
+        if (!named) return [id, { ...item, candidates, effortDowngrade: item.effortDowngrade ?? false }];
+        return [id, {
+          ...item,
+          namedBlueprint: true as const,
+          route: normalSpeed(item.route).route,
+          candidates: candidates.map(candidate => ({ ...candidate, ...normalSpeed(candidate.route) })),
+          effortDowngrade: item.effortDowngrade ?? false,
+          ...(candidates[0]?.billing === "api" ? { billingBaseline: "subscription" } : {}),
+        }];
+      })) as Record<RoleId, ResolvedRoute>,
     };
   });

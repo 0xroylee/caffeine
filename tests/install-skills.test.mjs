@@ -2,7 +2,7 @@ import "./state.mjs";
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -20,7 +20,7 @@ function fixture(t) {
   const tools = join(dir, 'tools');
   mkdirSync(tools);
   symlinkSync(process.execPath, join(tools, 'node'));
-  const env = { ...process.env, HOME: home, PATH: [bin, tools, '/usr/bin', '/bin'].join(':'), CODEX_HOME: join(dir, 'codex'), CLAUDE_CONFIG_DIR: join(dir, 'claude') };
+  const env = { ...process.env, HOME: home, PATH: [bin, tools, '/usr/bin', '/bin'].join(':'), XDG_CONFIG_HOME: join(dir, 'config'), CODEX_HOME: join(dir, 'codex'), CLAUDE_CONFIG_DIR: join(dir, 'claude') };
   const git = (cwd, ...args) => execFileSync('git', args, { cwd, env, stdio: 'pipe' });
   git(dir, 'init', '--quiet', '-b', 'main', upstream);
   function write(relative, contents) {
@@ -141,12 +141,13 @@ test('installed CLI uses the caller directory for board paths or offers checkpoi
   mkdirSync(join(pkg, 'runtime/workers'), { recursive: true });
   const manifest = readFileSync(join(project, '.node-runtime'), 'utf8').split('\n');
   const minimal = manifest[1] === 'profile=minimal';
-  const chunks = manifest.filter(path => path.startsWith('runtime/chunks/'));
+  const chunks = manifest.filter(path => /^(runtime\/chunks\/|skills\/intake-task\/scripts\/caffeine-)/.test(path));
   assert.ok(chunks.length);
   mkdirSync(join(pkg, 'runtime/chunks'));
   const bundles = ['runtime/workflow/checkpoint.mjs', 'runtime/workers/job.mjs', ...chunks];
   if (!minimal) bundles.push('runtime/workflow/board.mjs');
   for (const bundle of bundles) {
+    mkdirSync(dirname(join(pkg, bundle)), { recursive: true });
     copyFileSync(join(project, bundle), join(pkg, bundle));
   }
   const revision = f.git(f.clone, 'rev-parse', 'HEAD').toString();
@@ -366,21 +367,240 @@ test('a prebuilt archive needs its manifest and every listed chunk before linkin
   assert.equal(f.run('all').status, 0);
 });
 
+function copyRuntimeCommand(destination) {
+  const manifest = readFileSync(join(project, '.node-runtime'), 'utf8').split('\n');
+  const bundles = ['runtime/workers/runtime.mjs', ...manifest.filter(path => /^(runtime\/chunks\/|skills\/intake-task\/scripts\/caffeine-)/.test(path))];
+  for (const file of bundles) {
+    mkdirSync(dirname(join(destination, file)), { recursive: true });
+    copyFileSync(join(project, file), join(destination, file));
+  }
+  return bundles;
+}
+
+test('fresh piped source install gives a runtime link hint without opening a prompt or writing settings', t => {
+  const f = fixture(t);
+  const bundles = copyRuntimeCommand(f.upstream);
+  f.write('scripts/build-runtime.sh', [
+    'set -eu', 'cd "$(dirname "$0")/.."', 'git rev-parse HEAD > .node-runtime',
+    'printf "%s\\n" profile=full ' + bundles.join(' ') + ' >> .node-runtime',
+  ].join('\n'));
+  f.commit('Add the built runtime fixture');
+  const upstream = { ...f.env, CAFFEINE_REPO: f.upstream };
+  delete upstream.CAFFEINE_RUNTIME;
+  const bootstrap = readFileSync(join(project, 'install.sh'));
+  const path = join(f.env.XDG_CONFIG_HOME, 'caffeine', 'host.json');
+  const install = (caffeineHome, overrides = {}) => spawnSync('sh', ['-s', '--', 'codex'], {
+    input: bootstrap, cwd: f.dir, env: { ...upstream, CAFFEINE_HOME: caffeineHome, ...overrides },
+    encoding: 'utf8', timeout: 10000,
+  });
+  const checkout = join(f.dir, 'installed');
+  const fresh = install(checkout);
+  assert.equal(fresh.status, 0, fresh.stderr);
+  assert.match(fresh.stdout, /Runtime not linked\. Run caffeine runtime link\./);
+  assert.doesNotMatch(fresh.stdout, /Default runtime/);
+  assert.equal(existsSync(path), false);
+  // Bootstrap upgrades take the update path even if the caller supplies an answer.
+  const updateBeforeLink = install(checkout, { CAFFEINE_RUNTIME: 'herdr' });
+  assert.equal(updateBeforeLink.status, 0, updateBeforeLink.stderr);
+  assert.doesNotMatch(updateBeforeLink.stdout, /Default runtime|Runtime not linked/);
+  assert.equal(existsSync(path), false);
+
+  const direct = (args = [], overrides = {}) => spawnSync(join(checkout, 'install'), args, {
+    env: { ...upstream, ...overrides }, cwd: f.dir, encoding: 'utf8', timeout: 10000,
+  });
+  const repeat = direct(['codex'], { CAFFEINE_RUNTIME: 'later' });
+  assert.equal(repeat.status, 0, repeat.stderr);
+  assert.doesNotMatch(repeat.stdout, /Default runtime|Runtime not linked|Deferred runtime setup/);
+  assert.equal(existsSync(path), false);
+
+  const runtimeLink = name => spawnSync(join(checkout, 'scripts/caffeine'), ['runtime', 'link', name], {
+    env: upstream, cwd: f.dir, encoding: 'utf8', timeout: 10000,
+  });
+  const later = runtimeLink('later');
+  assert.equal(later.status, 0, later.stderr);
+  assert.match(later.stdout, /Deferred runtime setup/);
+  const bytes = readFileSync(path);
+  assert.deepEqual(JSON.parse(bytes), { schemaVersion: 1, runtime: { default: null, decided: true } });
+  const again = direct(['codex'], { CAFFEINE_RUNTIME: 'herdr' });
+  assert.equal(again.status, 0, again.stderr);
+  assert.doesNotMatch(again.stdout, /Default runtime|Runtime not linked|Linked herdr/);
+  assert.deepEqual(readFileSync(path), bytes);
+
+  const link = runtimeLink('paseo');
+  assert.equal(link.status, 0, link.stderr);
+  const hash = () => createHash('sha256').update(readFileSync(path)).digest('hex');
+  const before = hash();
+  const updateAfterLink = direct(['--update', 'codex'], { CAFFEINE_RUNTIME: 'herdr' });
+  assert.equal(updateAfterLink.status, 0, updateAfterLink.stderr);
+  assert.doesNotMatch(updateAfterLink.stdout, /Default runtime|Runtime not linked|Linked herdr/);
+  assert.equal(hash(), before);
+});
+
+function runInstaller(runner, env, terminal, cwd) {
+  const options = { cwd, env: { ...env, SHELL: '/bin/sh', CP1_RUNNER: runner }, encoding: 'utf8',
+    timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] };
+  if (!terminal) return spawnSync(runner, [], options);
+  const args = process.platform === 'darwin'
+    ? ['-q', '/dev/null', runner]
+    : ['-q', '-e', '-c', 'exec "$CP1_RUNNER"', '/dev/null'];
+  return spawnSync('/usr/bin/script', args, options);
+}
+
+test('older upgrades skip runtime setup through every installer entry point', async t => {
+  const git = '/usr/bin/git';
+  const versions = [
+    ['48e1f7a', 'caffeine', '.caffeine'],
+    ['fd1f944', 'bean', '.coffee-bean'],
+    ['4fc7ccf', 'skill-mono', '.skill-mono'],
+  ];
+  const upgradedFiles = ['install', 'scripts/install-skills.sh', 'scripts/caffeine', 'scripts/bean', 'scripts/skill-mono'];
+  for (const [revision, launcher, directory] of versions) {
+    const original = Object.fromEntries(['install', `scripts/${launcher}`, 'scripts/install-skills.sh'].map(path =>
+      [path, execFileSync(git, ['show', `${revision}:${path}`], { cwd: project })]));
+    for (const [entry, installed] of [
+      ['launcher', true], ['direct', true], ['direct', false], ['bootstrap', true], ['bootstrap', false],
+    ]) {
+      for (const terminal of [true, false]) {
+        const name = `${revision} ${entry} ${installed ? 'installed' : 'unlinked'} ${terminal ? 'PTY' : 'closed stdin'}`;
+        await t.test(name, subtest => {
+          const f = fixture(subtest);
+          const checkout = join(f.env.HOME, directory);
+          mkdirSync(f.env.HOME, { recursive: true });
+          renameSync(f.clone, checkout);
+          const env = { ...f.env, CP1_CHECKOUT: checkout, CP1_UPGRADE_ENTRY: entry, CP1_LAUNCHER: launcher };
+          for (const key of ['CI', 'CAFFEINE_FIRST_INSTALL', 'CAFFEINE_SKIP_RUNTIME_SETUP', 'CAFFEINE_RUNTIME', 'COFFEE_BEAN_HOME'])
+            delete env[key];
+          // Exercise the documented default-directory migration for the installed bean.
+          if (launcher === 'bean' && installed) delete env.CAFFEINE_HOME;
+          else env.CAFFEINE_HOME = checkout;
+
+          for (const [path, bytes] of Object.entries(original))
+            writeFileSync(join(checkout, path), bytes, { mode: 0o755 });
+          if (installed) {
+            const first = spawnSync(join(checkout, 'install'), ['codex'], { cwd: f.dir, env, encoding: 'utf8' });
+            assert.equal(first.status, 0, first.stderr);
+            assert.ok(lstatSync(join(f.bin, launcher)).isSymbolicLink());
+          }
+
+          const afterPull = join(f.dir, 'after-pull');
+          for (const path of upgradedFiles) {
+            mkdirSync(dirname(join(afterPull, path)), { recursive: true });
+            copyFileSync(join(project, path), join(afterPull, path));
+          }
+          copyFileSync(join(project, 'install.sh'), join(f.dir, 'bootstrap.sh'));
+          const bundles = copyRuntimeCommand(checkout);
+          const head = f.git(checkout, 'rev-parse', 'HEAD').toString().trim();
+          writeFileSync(join(checkout, '.node-runtime'), [head, 'profile=full', ...bundles, ''].join('\n'));
+
+          env.CP1_AFTER_PULL = afterPull;
+          env.CP1_PULLED = join(f.dir, 'pulled');
+          env.CP1_BOOTSTRAP = join(f.dir, 'bootstrap.sh');
+          if (!terminal) env.CAFFEINE_RUNTIME = 'later';
+          // The real older updater consumes --update and execs the replacement.
+          writeFileSync(join(f.dir, 'tools/git'), [
+            '#!/bin/sh', 'set -eu',
+            'if [ "$#" -eq 4 ] && [ "$1" = -C ] && [ "$3" = pull ] && [ "$4" = --ff-only ]; then',
+            '    cp "$CP1_AFTER_PULL/install" "$2/install"',
+            '    cp "$CP1_AFTER_PULL"/scripts/* "$2/scripts/"',
+            '    touch "$CP1_PULLED"',
+            'else',
+            `    exec ${git} "$@"`,
+            'fi',
+          ].join('\n'), { mode: 0o755 });
+
+          const runner = join(f.dir, 'run-upgrade');
+          writeFileSync(runner, [
+            '#!/bin/sh', 'set -eu',
+            'if [ -t 0 ] && [ -t 1 ] && { true </dev/tty; } 2>/dev/null; then echo "PTY ready"; fi',
+            'case "$CP1_UPGRADE_ENTRY" in',
+            '    direct) cd "$CP1_CHECKOUT"; exec ./install --update codex ;;',
+            '    launcher) exec "$CP1_LAUNCHER" update codex ;;',
+            '    bootstrap) exec sh "$CP1_BOOTSTRAP" codex ;;',
+            'esac',
+          ].join('\n'), { mode: 0o755 });
+          const result = runInstaller(runner, env, terminal, f.dir);
+          const output = result.stdout + result.stderr;
+          assert.equal(result.status, 0, String(result.error ?? output));
+          assert.equal(existsSync(env.CP1_PULLED), true, output);
+          assert.ok(existsSync(join(env.CODEX_HOME, 'skills/one/SKILL.md')), output);
+          assert.equal(realpathSync(join(f.bin, 'caffeine')), realpathSync(join(checkout, 'scripts/caffeine')));
+          if (terminal) assert.match(output, /PTY ready/);
+          assert.deepEqual({
+            runtimeSetup: /Default runtime|Runtime not linked|Deferred runtime setup|Linked (paseo|herdr|orca) in/.test(output),
+            hostSettings: existsSync(join(env.XDG_CONFIG_HOME, 'caffeine', 'host.json')),
+          }, { runtimeSetup: false, hostSettings: false }, output);
+        });
+      }
+    }
+  }
+});
+
+test('only a fresh public install can offer runtime setup', async t => {
+  for (const [name, terminal, prior, allowed] of [
+    ['fresh public PTY', true, undefined, true],
+    ['fresh public with answer', false, undefined, true],
+    ['internal linker with answer', false, 'internal', false],
+    ['public with legacy launcher', false, 'bean', false],
+    ['public with existing checkout', false, 'checkout', false],
+  ]) {
+    await t.test(name, subtest => {
+      const f = fixture(subtest);
+      const bundles = copyRuntimeCommand(f.clone);
+      const head = f.git(f.clone, 'rev-parse', 'HEAD').toString().trim();
+      writeFileSync(join(f.clone, '.node-runtime'), [head, 'profile=full', ...bundles, ''].join('\n'));
+      const env = { ...f.env, CP1_CHECKOUT: f.clone, CP1_INSTALL_ENTRY: prior === 'internal' ? 'scripts/install-skills.sh' : 'install' };
+      for (const key of ['CI', 'CAFFEINE_FIRST_INSTALL', 'CAFFEINE_RUNTIME', 'CAFFEINE_HOME', 'COFFEE_BEAN_HOME'])
+        delete env[key];
+      if (!terminal) env.CAFFEINE_RUNTIME = 'later';
+      if (prior === 'bean') {
+        mkdirSync(f.bin, { recursive: true });
+        symlinkSync(join(f.env.HOME, '.coffee-bean/scripts/bean'), join(f.bin, 'bean'));
+      } else if (prior === 'checkout') {
+        mkdirSync(join(f.env.HOME, '.coffee-bean/.git'), { recursive: true });
+      }
+      const runner = join(f.dir, 'run-install');
+      writeFileSync(runner, [
+        '#!/bin/sh', 'set -eu',
+        'if [ -t 0 ] && [ -t 1 ] && { true </dev/tty; } 2>/dev/null; then echo "PTY ready"; fi',
+        'exec "$CP1_CHECKOUT/$CP1_INSTALL_ENTRY" codex',
+      ].join('\n'), { mode: 0o755 });
+      const result = runInstaller(runner, env, terminal, f.dir);
+      const output = result.stdout + result.stderr;
+      assert.equal(result.status, 0, String(result.error ?? output));
+      const host = join(env.XDG_CONFIG_HOME, 'caffeine', 'host.json');
+      if (terminal) {
+        assert.match(output, /PTY ready/);
+        assert.match(output, /Default runtime.*Set up later/);
+        assert.equal(existsSync(host), false, output);
+      } else if (allowed) {
+        assert.match(output, /Deferred runtime setup/);
+        assert.deepEqual(JSON.parse(readFileSync(host, 'utf8')), {
+          schemaVersion: 1, runtime: { default: null, decided: true },
+        });
+      } else {
+        assert.doesNotMatch(output, /Default runtime|Runtime not linked|Deferred runtime setup/);
+        assert.equal(existsSync(host), false, output);
+      }
+    });
+  }
+});
+
 test('minimal bootstrap verifies the selected release before installing without Git, Bun or npm', t => {
   const f = fixture(t);
   const tools = join(f.dir, 'tools');
   const home = join(f.dir, 'custom minimal home');
   const name = 'caffeine-node-minimal.tar.gz';
   const source = f.clone;
-  // Reuse the fixture checkout as an extracted runtime, with a single test command.
+  // Reuse the fixture checkout as an extracted runtime with the runtime command and a test job command.
   rmSync(join(source, '.git'), { recursive: true });
   const pkg = source;
   mkdirSync(join(pkg, 'runtime/workers'), { recursive: true });
   writeFileSync(join(pkg, 'runtime/workers/job.mjs'), 'console.log("minimal jobs")');
+  const runtime = copyRuntimeCommand(pkg);
   writeFileSync(join(source, '.caffeine-version'), 'v1.2.3\n');
   const checksums = join(f.dir, 'SHA256SUMS');
   const pack = profile => {
-    writeFileSync(join(pkg, '.node-runtime'), 'abcdef123\nprofile=' + profile + '\nruntime/workers/job.mjs\n');
+    writeFileSync(join(pkg, '.node-runtime'), 'abcdef123\nprofile=' + profile + '\nruntime/workers/job.mjs\n' + runtime.join('\n') + '\n');
     execFileSync('tar', ['-czf', name, 'caffeine'], { cwd: f.dir });
     const sha = createHash('sha256').update(readFileSync(join(f.dir, name))).digest('hex');
     writeFileSync(checksums, '0'.repeat(64) + '  caffeine-node.tar.gz\n' + sha + '  ' + name + '\n');
@@ -396,8 +616,10 @@ test('minimal bootstrap verifies the selected release before installing without 
   const env = { ...f.env, CAFFEINE_HOME: home, STUB_DIR: f.dir };
   delete env.CAFFEINE_REPO;
   delete env.COFFEE_BEAN_REPO;
-  const install = () => spawnSync('sh', ['-s', '--', '--minimal', 'codex'], {
-    input: readFileSync(join(project, 'install.sh')), cwd: f.dir, env, encoding: 'utf8',
+  delete env.CAFFEINE_RUNTIME;
+  const install = (overrides = {}) => spawnSync('sh', ['-s', '--', '--minimal', 'codex'], {
+    input: readFileSync(join(project, 'install.sh')), cwd: f.dir, env: { ...env, ...overrides },
+    encoding: 'utf8', timeout: 10000,
   });
   const rejected = reason => {
     const result = install();
@@ -415,8 +637,17 @@ test('minimal bootstrap verifies the selected release before installing without 
   writeFileSync(checksums, valid.replace(/^[0-9a-f]{64}  caffeine-node-minimal/m, '0'.repeat(64) + '  caffeine-node-minimal'));
   rejected(/checksum mismatch/);
   writeFileSync(checksums, valid);
-  const result = install();
+  const result = install({ CAFFEINE_RUNTIME: 'later' });
   assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Deferred runtime setup/);
+  const list = JSON.parse(execFileSync('caffeine', ['runtime', 'list', '--json'], { env, encoding: 'utf8' }));
+  assert.equal(list.decided, true);
+  assert.equal(list.default, null);
+  assert.deepEqual(list.runtimes.map(({ runtime, detected, reason }) => [runtime, detected, reason]), [
+    ['paseo', false, 'paseo was not found on PATH.'],
+    ['herdr', false, 'herdr was not found on PATH.'],
+    ['orca', false, 'orca was not found on PATH.'],
+  ]);
   assert.equal(execFileSync('caffeine', ['job', 'list'], { env, encoding: 'utf8' }).trim(), 'minimal jobs');
   assert.equal(existsSync(join(env.CODEX_HOME, 'skills/one/SKILL.md')), true);
   assert.equal(existsSync(env.CLAUDE_CONFIG_DIR), false);

@@ -57,7 +57,7 @@ else
 
     if [ -d "$home/.git" ]; then
         say "Updating $home"
-        exec "$home/install" --update "$@"
+        CAFFEINE_FIRST_INSTALL=0 exec "$home/install" --update "$@"
     elif [ -e "$home" ]; then
         fail "$home exists but is not a Caffeine checkout. Move it, or set CAFFEINE_HOME to another folder."
     fi
@@ -65,6 +65,7 @@ else
     say "Downloading Caffeine to $home"
     git clone --quiet --branch main "$repo_url" "$home"
 fi
+# The new checkout's install entry checks for prior installations before setup.
 say "Linking skills for Claude Code and Codex"
 "$home/install" "$@" || fail "Installation failed. Check the output above and rerun $home/install."
 cat <<'DONE'
@@ -72,5 +73,5 @@ cat <<'DONE'
 ☕ Caffeine is ready.
    1. Open Claude Code or Codex in a project you want to change.
    2. Type  /intake-task  (Claude Code) or  $intake-task  (Codex) and describe the task.
-   3. Run  caffeine --help  to see local commands.
+   3. Run  caffeine --help  to see local commands, including runtime setup.
 DONE

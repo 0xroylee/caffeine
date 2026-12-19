@@ -1,3 +1,4 @@
+import { parseNamedBlueprints, type BlueprintDefinitions } from "../workflow/named-blueprints.ts";
 import { settingsRoots } from "../shared/paths.ts";
 import { validateRouting, type Routing } from "../routes/adaptive.ts";
 import { IncompatibleRuntime, runtimeName, type RuntimeName } from "../shared/runtime-selection.ts";
@@ -185,7 +186,7 @@ export function yaml(text: string, path: string): Obj {
   jsonTree(value, path);
   return object(value, path);
 }
-function factory(text: string, p: string): {requiredChecks: string[]; reviewScopes?: ReviewScope[]; runtime?: RuntimeName; blueprint?: unknown; routing?: Routing; workflowPolicy?: WorkflowPolicy} {
+function factory(text: string, p: string): {requiredChecks: string[]; reviewScopes?: ReviewScope[]; runtime?: RuntimeName; blueprint?: unknown; blueprints?: BlueprintDefinitions; publication?: { plugin: "github-publication" | "file-publication" }; routing?: Routing; workflowPolicy?: WorkflowPolicy} {
   const f = yaml(canonicalYamlFile(text, p), p);
   for (const [k, value] of Object.entries(f)) if (k !== "x-caffeine" && k !== "blueprint") noNestedNamespace(value, p);
   fields(f, ["schemaVersion", "name", "description", "repositories", "codeForges", "workerDefaults", "x-caffeine", "blueprint"], ["secrets", "mcpServers", "networkPolicy", "cloudProviders", "integrations", "scorerDefaults"], p);
@@ -208,12 +209,23 @@ function factory(text: string, p: string): {requiredChecks: string[]; reviewScop
   const d = object(f.workerDefaults, p);
   if (d.model !== "auto" || Object.keys(d).some(k => k === "x-caffeine" || (k !== "model" && !k.startsWith("x-")))) fail(p, "workerDefaults must be {model: auto}; a literal default would move every unlisted role onto one model.");
   const ext = f["x-caffeine"] === undefined ? {} : object(f["x-caffeine"], p);
-  if (Object.keys(ext).some(k => k !== "requiredChecks" && k !== "reviewScopes" && k !== "runtime" && k !== "workflowPolicy" && k !== "routing")) fail(p, "unknown field x-caffeine.");
+  if (Object.keys(ext).some(k => k !== "requiredChecks" && k !== "reviewScopes" && k !== "runtime" && k !== "workflowPolicy" && k !== "routing" && k !== "blueprints" && k !== "publication")) fail(p, "unknown field x-caffeine.");
+  let publication: { plugin: "github-publication" | "file-publication" } | undefined;
+  if (Object.hasOwn(ext, "publication")) {
+    const path = p + " x-caffeine.publication";
+    const value = object(ext.publication, path);
+    for (const key of Object.keys(value)) if (key !== "plugin") fail(path, `unknown field ${key}.`);
+    if (value.plugin === "github-publication" || value.plugin === "file-publication")
+      publication = { plugin: value.plugin };
+    else fail(path, "expected a known publication plugin.");
+  }
   const checks = ext.requiredChecks ?? [];
   if (!Array.isArray(checks) || new Set(checks).size !== checks.length || checks.some(x => typeof x !== "string" || !/^\S(?:[\s\S]*\S)?(?![\s\S])/u.test(x))) fail(p, "invalid x-caffeine.requiredChecks.");
   const settings = {
     requiredChecks: checks as string[],
     ...(Object.hasOwn(f, "blueprint") ? { blueprint: f.blueprint } : {}),
+    ...(publication ? { publication } : {}),
+    ...(Object.hasOwn(ext, "blueprints") ? { blueprints: parseNamedBlueprints(ext.blueprints, p + " x-caffeine.blueprints") } : {}),
     ...(Object.hasOwn(ext,"routing") ? {routing:validateRouting(ext.routing)} : {}),
     ...(ext.workflowPolicy === undefined && !Object.hasOwn(ext, "workflowPolicy") ? {} : { workflowPolicy: parseWorkflowPolicy(ext.workflowPolicy, p + " x-caffeine.workflowPolicy") }),
     ...(ext.runtime === undefined ? {} : { runtime: runtimeName(ext.runtime) }),

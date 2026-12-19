@@ -6,9 +6,14 @@ function snapshot(root) {
   const [, ...entries] = readFileSync(join(root, ".node-runtime"), "utf8").trimEnd().split("\n");
   const bytes = new Map();
   let total = 0;
+  const seen = new Set();
   for (const file of entries) {
     if (file.startsWith("profile=")) continue;
-    const size = statSync(join(root, file)).size;
+    const stat = statSync(join(root, file));
+    const identity = `${stat.dev}:${stat.ino}`;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    const size = stat.size;
     // Chunk hashes change when an import changes. Compare their combined size.
     const key = file.replace(/^runtime\//, "").replace(/\/caffeine-[a-z0-9]{8}\.mjs$/, "/caffeine-*.mjs");
     bytes.set(key, (bytes.get(key) ?? 0) + size);

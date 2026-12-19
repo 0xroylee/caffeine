@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -252,4 +252,33 @@ test("a disabled backend cannot strand a new operation after refusing a send", (
     store.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("job start with no worker default still uses Paseo when Herdr is linked", () => {
+  const home = mkdtempSync(join(tmpdir(), "caffeine-job-linked-"));
+  const state = join(home, "jobs");
+  try {
+    const config = join(home, "caffeine");
+    mkdirSync(config);
+    writeFileSync(join(config, "host.json"), '{"schemaVersion":1,"runtime":{"default":"herdr","decided":true}}');
+    const workers = join(config, "workers.yaml");
+    const brief = join(home, "brief");
+    writeFileSync(brief, "Check standalone backend choice");
+    writeFileSync(workers, `schemaVersion: 1
+backends:
+  paseo: { enabled: false }
+  herdr: { enabled: true, provider: test, model: fixture }
+`);
+    const result = spawnSync("node", [
+      join(import.meta.dirname, "../../../runtime/workers/job.mjs"),
+      "start", "--key", "linked-default", "--brief", brief, "--checkout", home, "--json",
+    ], {
+      env: { HOME: home, PATH: process.env.PATH, XDG_CONFIG_HOME: home,
+        CAFFEINE_WORKER_CONFIG: workers, CAFFEINE_WORKER_STATE: state },
+      encoding: "utf8", timeout: 5000,
+    });
+    expect(result.status).toBe(3);
+    const output = JSON.parse(result.stdout);
+    expect(output.error).toMatch(/paseo.*disabled/i);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });

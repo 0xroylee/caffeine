@@ -49,6 +49,11 @@ export function invalidDeclarations(
   // @ts-expect-error Callers cannot redirect a pinned target.
   target.head = "another-branch";
   const { repo, base, headRepo, head, sha, tree } = target;
+  const _missingVerification: Plugin<typeof githubPublicationManifest> = {
+    manifest: { id: "github-publication", version: "1.0.0", apiVersion: 1, capabilities: ["publication"] },
+    // @ts-expect-error Publication bindings must implement receipt verification.
+    implementations: { publication: { publish: publication.publish } },
+  };
   // @ts-expect-error Pin fields by themselves do not confer publication authorization.
   publication.publish({ repo, base, headRepo, head, sha, tree });
 }

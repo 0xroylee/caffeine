@@ -24,16 +24,50 @@ The manual command starts a [reviewed local delivery](runtime-adapter-plan.md#lo
 
 The `ticket.ready` trigger uses the existing GitHub issue and delivery queue. In a configured Lark thread the requester can reply `確認並開始` on the latest delivery-enabled brief or use `開始實作` after filing the issue separately. The listener checks the issue again before dispatch. Previewing that trigger grants no authority to publish. A ticket preview accepts only the runtime, review scopes and the worker's checks. Its task file must set `requiredChecks` to `[]` or `["confirmed-acceptance"]`. See [chat and ticket plugins](plugins.md) for team preapproval.
 
+### Named Blueprints
+
+Add an entry under `x-caffeine.blueprints` in the committed factory. It inherits the selected preset, including the project's delivery graph and policies.
+
+```yaml
+x-caffeine:
+  blueprints:
+    fast-ship:
+      extends: delivery
+      description: Review a local change with a dedicated build route
+      runtime: paseo
+      target: local
+      routes:
+        build:
+          provider: codex
+          model: gpt-6.3-astra
+          effort: high
+          fast: true
+```
+
+Personal entries use the same definitions under `blueprints` in `~/.config/caffeine/blueprints.yaml` (or `$XDG_CONFIG_HOME/caffeine/blueprints.yaml`) with top-level `schemaVersion: 1`. Names start with a lowercase letter and can contain lowercase letters, digits and hyphens, up to 64 characters. The three built-in names are reserved. If both scopes contain `fast-ship`, select `project:fast-ship` or `personal:fast-ship`. List reports a damaged personal file with its path while still showing the available built-in and project entries.
+
+```sh
+caffeine blueprint list --repo .
+caffeine blueprint preview project:fast-ship --repo . --json
+caffeine blueprint run project:fast-ship --repo . --runtime paseo --task /path/to/task.json --brief /path/to/confirmed-brief.txt --run /path/to/new-run
+```
+
+`--runtime` wins over task settings. Task settings win over the Blueprint, followed by the committed repository preference, linked machine default and Paseo. Role settings layer host, repository, Blueprint and task in that order. The run saves its effective choices for resume. Use `caffeine route ls --blueprint project:fast-ship --repo .` to inspect the route layers before pinning them.
+
+Preview shows the requested route and effective settings. On Paseo, add `--check` to compare the model and effort with the local catalog. Effort stays strict unless a role opts in with `effortDowngrade: true`. If fast mode is unavailable, the role uses normal speed and records a warning when picked. API-billed routes require approval. Herdr and Orca local delivery use their configured Pi profiles. Review and triage use the direct Claude judge.
+
+Named delivery runs locally. The CLI refuses to start a named Blueprint with `target: pr`, even with a confirmed PR handoff. Managed tickets use the built-in `delivery` Blueprint. The committed repository configuration selects the publication plugin shown in preview.
+
 ### Review and triage
 
-Run these advisory presets with a signed-in Claude CLI. They use the existing tool-free scorer client, with `claude-haiku-5-5` by default. Choose another approved Claude model with `--model`. Each invocation sends the brief and, for review, the tracked Git diff against the selected base to the model. Review excludes untracked files. Use only material the model is authorized to read.
+Run these advisory presets with a signed-in Claude CLI. They use the existing tool-free scorer client, with `claude-haiku-5-5` by default. Choose another approved Claude model with `--model`. Named advisory previews accept the same model flag and task overrides. A model-only review override inherits its provider from the route layers. An explicit Claude model or a paired Claude route can resolve the judge without reading the host routes file. Each invocation sends the brief and, for review, the tracked Git diff against the selected base to the model. Review excludes untracked files. Use only material the model is authorized to read.
 
 ```sh
 caffeine blueprint run triage --repo . --brief /tmp/ticket.txt --run /tmp/triage-1
 caffeine blueprint run review --repo . --base main --brief /tmp/brief.txt --run /tmp/review-1
 ```
 
-The output is a report, saved in `report.json` outside the checkout. Repeating the same request returns the saved report. If a request was interrupted before the report arrived, inspect that attempt before using a new run directory. Advisory results cannot authorize a delivery or replace independent verification.
+The output is a report, saved in `report.json` outside the checkout. Repeating the same request returns the saved report using its pinned Blueprint and model. If a request was interrupted before the report arrived, inspect that attempt before using a new run directory. Advisory results cannot authorize a delivery or replace independent verification.
 
 ### Events and schedules
 
@@ -52,7 +86,7 @@ For a timed run, have the host scheduler invoke the command once a minute. Caffe
 caffeine blueprint run triage --repo . --brief /tmp/ticket.txt --run /tmp/caffeine-runs --schedule '0 9 * * 1-5'
 ```
 
-For event and scheduled runs, create the parent directory first. Caffeine chooses a stable child directory per project, preset and event or scheduled minute. Missed ticks are skipped. Repeated ticks cannot launch a second delivery for the same minute. Scheduled delivery uses the usual local task and approved brief. Keep managed ticket approvals in the chat integration.
+For event and scheduled runs, create the parent directory first. Caffeine chooses a stable child directory per checkout, Blueprint name and scope, and event or scheduled minute. Editing what a named Blueprint extends does not start a second run for the same event or minute. Missed ticks are skipped. Repeated ticks cannot launch a second delivery for the same minute. Scheduled delivery uses the usual local task and approved brief. Keep managed ticket approvals in the chat integration.
 
 ### Preview a custom delivery
 

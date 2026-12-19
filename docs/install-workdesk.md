@@ -38,6 +38,7 @@ Follow the setup instructions in this block directly in the current session. The
    Remove the temporary script and keep the checkout. After fixing the cause of a partial install, retry `"$caffeine_checkout/install" "$caffeine_target"` if local changes are safe. Preserve conflicts. Updates and `--backup-existing` require a separate request. [Troubleshooting](cli-reference.md#troubleshooting)
 
    Verify `caffeine where`, `caffeine --version`, and `caffeine --help`. Check the active assistant's `intake-task`, `deliver-task`, and `feature-map-sync` links or equivalent copies. Report partial success.
+   After installation, follow the [runtime selection instructions](../skills/intake-task/SKILL.md#intake-a-task) to offer the detected tools and Set up later. Save the choice on the host. Never overwrite unreadable settings.
 3. **Ask before writing project files.** Number the suggestions. Say what each change does and name its path. Recheck local changes and apply only approved items. Skip edits already in place.
 
    - Create or sync a map when real features have entry points and evidence. Keep the map's location and IDs. Default to `docs/feature-map.md`. [Feature map skill](../skills/create-product-feature-map/SKILL.md)
@@ -46,6 +47,6 @@ Follow the setup instructions in this block directly in the current session. The
    - Offer `git init` when it helps a standalone unversioned project.
 
    Follow approved skills' `SKILL.md` files directly from the verified install. Check the diff, links and settings schema. Report the install path, version, changes, checks and gaps.
-4. **Try a task in chat.** Use `intake-task` in `intake-only` mode even if the requester skips setup changes. Draft a brief with a goal, who it helps, and an observable check. If installation is incomplete, explain the gap and use a readable verified skill source if available. Give a copyable follow-up with `$intake-task` for Codex or `/intake-task` for Claude Code. Leave application files, runtime setup, commits, issues and PRs for a separate request.
+4. **Try a task in chat.** Use `intake-task` in `intake-only` mode even if the requester skips setup changes. Draft a brief with a goal, who it helps, and an observable check. If installation is incomplete, explain the gap and use a readable verified skill source if available. Give a copyable follow-up with `$intake-task` for Codex or `/intake-task` for Claude Code. Leave application files, third-party tool installation, commits, issues and PRs for a separate request.
 
 </details>

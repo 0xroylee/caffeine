@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { test, expect } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -173,9 +174,11 @@ function exercise(target: "pr" | "local") {
     const baseline = git("rev-parse", "HEAD");
     json(task, { runtime: "paseo", requiredChecks: [] });
     const local = target === "local";
+    const env = { ...process.env, HOME: scratch, XDG_CONFIG_HOME: join(scratch, "config") };
+    const host = join(env.XDG_CONFIG_HOME, "caffeine", "host.json");
     const delivery = (cmd: string, args: string[] = [], expected = 2) => {
       const out = spawnSync(caffeine, ["delivery", cmd, "--run", run, "--json", ...args], {
-        cwd: repo,
+        cwd: repo, env,
         encoding: "utf8",
       });
       expect([out.status, out.status === expected ? "" : out.stdout]).toEqual([expected, ""]);
@@ -184,7 +187,7 @@ function exercise(target: "pr" | "local") {
     const invoke = (...args: string[]) =>
       JSON.parse(
         execFileSync(caffeine, args, {
-          cwd: repo,
+          cwd: repo, env,
           encoding: "utf8",
           stdio: ["ignore", "pipe", "pipe"],
         }),
@@ -193,7 +196,7 @@ function exercise(target: "pr" | "local") {
     if (local) {
       const rawPreview = (...args: string[]) =>
         spawnSync(caffeine, ["blueprint", "preview", ...args, "--repo", repo], {
-          cwd: repo,
+          cwd: repo, env,
           encoding: "utf8",
         });
       const implicit = rawPreview("--task", task, "--json");
@@ -320,7 +323,7 @@ function exercise(target: "pr" | "local") {
       json(task, prTask);
       expect(delivery("start", start, 3).error).toMatch(/target|local/i);
       expect(
-        spawnSync(caffeine, ["runtime", "check", "--for", "local", "--repo", repo, "--task", task])
+        spawnSync(caffeine, ["runtime", "check", "--for", "local", "--repo", repo, "--task", task], { env })
           .status,
       ).not.toBe(0);
       json(task, { ...prTask, workflowPolicy: { delivery: { target: "local" } } });
@@ -330,7 +333,7 @@ function exercise(target: "pr" | "local") {
     }
     const named = (...names: string[]) =>
       spawnSync(caffeine, ["blueprint", "run", ...names, "--run", run, "--json", ...start], {
-        cwd: repo,
+        cwd: repo, env,
         encoding: "utf8",
       });
     if (local) {
@@ -362,19 +365,44 @@ function exercise(target: "pr" | "local") {
         stage: "plan",
         round: 1,
       });
+      const originalPin = readFileSync(pin, "utf8");
+      const originalRoutes = readFileSync(join(run, "routes.json"), "utf8");
+      expect(spawnSync(caffeine, ["runtime", "link", "orca"], { env }).status).toBe(0);
       json(task, { runtime: "herdr", requiredChecks: [] });
       const resumed = delivery("resume");
+      expect(resumed.runtime).toBe("paseo");
+      expect(readFileSync(pin, "utf8")).toBe(originalPin);
+      expect(readFileSync(join(run, "routes.json"), "utf8")).toBe(originalRoutes);
+
+      // Corrupt the host settings after one run starts. A new explicitly pinned
+      // run still starts, while the same request without a choice is refused.
+      writeFileSync(host, "{damaged");
+      const hash = () => createHash("sha256").update(readFileSync(host)).digest("hex");
+      const damaged = hash();
+      expect(delivery("resume").runtime).toBe("paseo");
+      const newStart = (name: string) => spawnSync(caffeine, [
+        "delivery", "start", "--json", "--run", join(scratch, name), ...start,
+      ], { cwd: repo, env, encoding: "utf8" });
+      json(task, { runtime: "paseo", requiredChecks: [] });
+      const explicit = newStart("explicit");
+      expect(explicit.status).toBe(2);
+      expect(JSON.parse(explicit.stdout).runtime).toBe("paseo");
+      json(task, { requiredChecks: [] });
+      const implicit = newStart("implicit");
+      expect(implicit.status).toBe(3);
+      expect(JSON.parse(implicit.stdout).error).toContain(host);
+      expect(hash()).toBe(damaged);
       expect(resumed.goal).toBe(goals[0]);
       expect(resumed.coordinator.requiresWorkerIdentity).toBe(true);
       expect(JSON.parse(readFileSync(resumed.routes, "utf8")).runtime).toBe("paseo");
-      expect(spawnSync(caffeine, ["runtime", "check", "--pin", resumed.routes]).status).toBe(3);
+      expect(spawnSync(caffeine, ["runtime", "check", "--pin", resumed.routes], { env }).status).toBe(3);
       expect(invoke("route", "ls", "--pin", resumed.routes, "--json")).toBeDefined();
       const saved = readFileSync(resumed.routes, "utf8");
       writeFileSync(resumed.routes, "{}");
       expect(delivery("resume", [], 3).error).toMatch(/route pin/);
       writeFileSync(resumed.routes, saved);
-      expect(spawnSync(caffeine, ["runtime", "check", "--pin", pin]).status).toBe(3);
-      expect(spawnSync(caffeine, ["runtime", "check", "--for", "local", "--pin", pin]).status).toBe(0);
+      expect(spawnSync(caffeine, ["runtime", "check", "--pin", pin], { env }).status).toBe(3);
+      expect(spawnSync(caffeine, ["runtime", "check", "--for", "local", "--pin", pin], { env }).status).toBe(0);
     }
     const send = (outcome: string, extra: Record<string, unknown> = {}) => {
       const decision = {

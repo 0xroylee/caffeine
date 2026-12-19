@@ -93,6 +93,10 @@ Run `caffeine --version` to see the installed version and short commit. Git inst
 
 Coffee Bean Factory is now Caffeine. For a Git installation, run `bean update` once from your usual terminal. If you installed for one assistant, add `codex` or `claude` after `update`. Check `caffeine --version` and `caffeine where`. Keep your existing checkout in place. Existing `bean` links still work. Fresh installs add only `caffeine`.
 
+On a fresh interactive install, choose Paseo, Herdr, Orca or Set up later. Set `CAFFEINE_RUNTIME` to `paseo`, `herdr`, `orca` or `later` to answer in an unattended install. Without an answer or terminal, setup is deferred until you link a runtime. Updates preserve your choice.
+
+A new local delivery uses the task runtime, then the committed repository preference, then the linked machine default, then Paseo. Saved runs use their original pin. Managed PR delivery requires Paseo.
+
 Use `CAFFEINE_HOME` and `CAFFEINE_REPO` to customize the installer. The old `COFFEE_BEAN_HOME` and `COFFEE_BEAN_REPO` still work. For runtime settings, replace the `COFFEE_` prefix with `CAFFEINE_`. The new names take precedence.
 
 Caffeine reads existing project settings under `.coffee-bean/` and recognizes `x-coffee-bean`. New projects use `.caffeine/` and `x-caffeine`. Keep one settings directory per project. If you rename it, move the entire directory together and commit the change. Existing host settings and saved runs stay in place.
@@ -109,6 +113,9 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine blueprint preview --repo .` | Inspect the [executable workflow](executable-blueprints.md) and check its configuration before starting a worker |
 | `caffeine blueprint run delivery --repo . --task FILE --brief FILE --run DIR` | Start a [reviewed local change](executable-blueprints.md#try-it) from a confirmed brief |
 | `caffeine blueprint run triage --repo . --brief FILE --run DIR` | Produce a read-only ticket assessment. Use `review` for a tracked diff. |
+| `caffeine blueprint list --repo .` | List built-in, project and personal Blueprints. |
+| `caffeine blueprint preview NAME --repo . --json` | Show a named Blueprint's graph, runtime source, role settings, checks and publication plugin. |
+| `caffeine blueprint run NAME` | Start the Blueprint with an external run directory and brief. Pass `--runtime` to override the runtime for this invocation. See [named Blueprints](executable-blueprints.md#named-blueprints). |
 | `caffeine bench preview --policy FILE --candidate FILE` | See which Blueprints will run, how many trials are planned, and whether automatic promotion is enabled |
 | `caffeine bench run --policy FILE --candidate FILE --output FILE` | [Compare a candidate with the active Blueprint](benchmark-upgrade.md#propose-and-run) and save the evidence |
 | `caffeine upgrade propose --stage build --prompt-file FILE --output FILE` | Save a candidate Blueprint with additional guidance for the build stage |
@@ -125,6 +132,9 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine board` | Terminal view of the workflow, active workers, and local jobs |
 | `caffeine job list` | Jobs on this host, with the runtime and status of each one |
 | `caffeine board --run <run-directory> --snapshot` | Plain text progress, blockers, and decisions for one run |
+| `caffeine runtime list` | Show detected tools and versions, the linked default and supported operations |
+| `caffeine runtime link NAME` | Set the machine default in `~/.config/caffeine/host.json`. Use `later` to defer or omit the name for an interactive prompt. |
+| `caffeine runtime check --for local` | Check compatibility with reviewed local delivery using the linked default. Use `--repo DIR` to include the repository preference. |
 | `caffeine runtime check --repo .` | Whether the committed runtime supports managed delivery. This reads settings without contacting a daemon. |
 | `caffeine route ls --repo .` | Each role's agent, model, effort, and source of each setting |
 | `caffeine route ls --repo . --check` | Local Paseo's provider and model availability for each role. This cannot prove a login works or a worker will launch. |

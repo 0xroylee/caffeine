@@ -1,67 +1,185 @@
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { linkedRuntime } from "@caffeine/core/host/settings";
+import { runtimeName } from "@caffeine/core/shared/runtime-selection";
+import { workerSettings } from "@caffeine/core/jobs/runtime";
+import { normalSpeed } from "@caffeine/core/routes/resolve";
+import { previewPick } from "@caffeine/core/routes/pick";
+import { localPaseo } from "@caffeine/core/routes/catalog";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { resolveBaseline, resolveConfig, resolveLocalConfig } from "@caffeine/core/intake-task/repo-config";
+import { blueprintCatalog, chooseBlueprint, defaultAdvisoryModel, gitEnv, previewBlueprint, resolveAdvisoryBlueprint, resolveBaseline, resolveConfig, resolveLocalConfig, repositoryPublication } from "@caffeine/core/intake-task/repo-config";
 import { defaultBlueprint } from "@caffeine/core/workflow/blueprint";
-import { advise } from "@caffeine/core/workflow/advisory";
-import { previewTrigger, triggeredRun } from "@caffeine/core/workflow/trigger";
+import { advise, replayNamedAdvisory } from "@caffeine/core/workflow/advisory";
+import { namedRunLookup, previewTrigger, triggeredRun } from "@caffeine/core/workflow/trigger";
+import { selectBlueprint } from "@caffeine/core/workflow/named-blueprints";
+import { selectPublisherId } from "@caffeine/publication/selection";
 import { presets, ticketTask } from "@caffeine/core/workflow/presets";
+
+function previewPublication(repo: string, setting?: { plugin: string }) {
+  const remote = spawnSync("git", ["-C", repo, "remote", "get-url", "origin"], {
+    encoding: "utf8", env: gitEnv(),
+  }).stdout?.trim();
+  const identity = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+)$/i
+    .exec(remote?.replace(/\.git$/i, "") ?? "")?.[1];
+  try {
+    if (!identity && setting?.plugin === "file-publication")
+      throw new Error("The GitHub origin is required to check the host publication binding.");
+    return { plugin: selectPublisherId(identity ?? "", setting) };
+  } catch (error) {
+    return { plugin: setting?.plugin ?? "github-publication", blocked: (error as Error).message };
+  }
+}
+
+function taskSettings(path?: string, runtime?: string, raw?: string) {
+  const task = path ? JSON.parse(raw ?? readFileSync(path, "utf8")) : { requiredChecks: [] };
+  if (runtime !== undefined) {
+    if (!task || typeof task !== "object" || Array.isArray(task)) throw new Error("Expected task settings.");
+    task.runtime = runtimeName(runtime);
+  }
+  return task;
+}
+
+function list(args: string[]) {
+  const { values, positionals } = parseArgs({
+    args, allowPositionals: true,
+    options: { repo: { type: "string" }, base: { type: "string" }, json: { type: "boolean" } },
+  });
+  if (positionals.length > 1)
+    throw new Error("Usage: caffeine blueprint list [NAME] [--repo DIR] [--base REV] [--json]");
+  let baseline;
+  if (values.repo || values.base) baseline = resolveBaseline(values.repo ?? process.cwd(), values.base);
+  else {
+    try { baseline = resolveBaseline(process.cwd()); } catch { /* Personal catalog outside a checkout. */ }
+  }
+  const { project, personal } = blueprintCatalog(baseline?.repo, baseline?.base);
+  const entries = [
+    ...presets,
+    ...(["project", "personal"] as const).flatMap(origin =>
+      Object.entries(origin === "project" ? project : personal.entries).map(([name, entry]) => ({
+        name: `${origin}:${name}`, origin, ...entry,
+        triggers: presets.find(preset => preset.name === entry.extends)!.triggers
+          .filter(trigger => trigger !== "ticket.ready"),
+      }))),
+  ];
+  const requested = positionals[0];
+  const choice = requested ? selectBlueprint(requested, project, personal) : undefined;
+  const filtered = choice ? entries.filter(entry => entry.name === (choice.named
+    ? `${choice.named.pin.origin}:${choice.named.pin.name}`
+    : choice.preset)) : entries;
+  if (values.json) {
+    console.log(JSON.stringify(personal.repair
+      ? { blueprints: filtered, personal: { status: "needs-repair", ...personal.repair } }
+      : filtered, null, 2));
+  } else {
+    for (const entry of filtered) {
+      const triggers = entry.triggers.map(t => t === "ticket.ready" ? "ticket.ready (managed queue)" : t);
+      console.log([entry.name, entry.description, triggers.join(", ")].filter(Boolean).join(" · "));
+    }
+    if (personal.repair)
+      console.log(`Personal Blueprints need repair at ${personal.repair.path}: ${personal.repair.reason}`);
+  }
+}
+
+function run(args: string[]) {
+  const { values: v, positionals: n } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      repo: { type: "string" },
+      base: { type: "string" },
+      run: { type: "string" },
+      brief: { type: "string" },
+      trigger: { type: "string" },
+      schedule: { type: "string" },
+      "event-id": { type: "string" },
+      model: { type: "string" },
+      task: { type: "string" },
+      runtime: { type: "string" },
+      checks: { type: "string" },
+      "implementer-pane": { type: "string" },
+      "reviewer-pane": { type: "string", multiple: true },
+      checkpoints: { type: "string" },
+      "max-attempts": { type: "string" },
+      "wait-ms": { type: "string" },
+      json: { type: "boolean" },
+    },
+  });
+  if (n.length !== 1 || !v.repo || !v.brief || !v.run)
+    throw new Error(
+      "Usage: caffeine blueprint run review|triage --repo DIR --brief FILE --run DIR [--base REV] [--schedule CRON | --trigger EVENT --event-id ID] [--json]",
+    );
+  const requested = n[0]!;
+  const builtin = presets.some(entry => entry.name === requested);
+  const baseline = builtin ? undefined : resolveBaseline(v.repo, v.base);
+  const triggerOptions = { repo: baseline?.repo ?? v.repo, run: v.run, trigger: v.trigger, schedule: v.schedule, eventId: v["event-id"] };
+  const now = new Date();
+  const rawTask = baseline && v.task ? readFileSync(v.task, "utf8") : undefined;
+  const deliveryOptions = [v.checks, v["implementer-pane"], v["reviewer-pane"], v.checkpoints, v["max-attempts"], v["wait-ms"]];
+  const requestHash = baseline && createHash("sha256").update(
+    JSON.stringify([v.base, v.model, v.runtime, rawTask, v.schedule, v["event-id"], ...deliveryOptions]),
+  ).digest("hex");
+  const present = (report: { report: string; run: string }) => console.log(v.json ? JSON.stringify(report) : report.report);
+  const notDue = () => console.log(v.json ? '{"status":"not-due"}' : "Not due");
+
+  if (baseline && requestHash) {
+    const lookup = namedRunLookup(requested, triggerOptions, now);
+    if (!lookup) return notDue();
+    const saved = replayNamedAdvisory({
+      repo: baseline.repo, ...lookup, requested, brief: v.brief, model: v.model, requestHash,
+    });
+    if (saved) {
+      if (deliveryOptions.some(value => value !== undefined)) throw new Error("These options require a delivery Blueprint.");
+      return present(saved);
+    }
+  }
+  const choice = baseline ? chooseBlueprint(baseline.repo, baseline.base, requested) : undefined;
+  const preset = choice?.preset ?? requested;
+  const named = choice?.named;
+  if (preset === "delivery") {
+    const child = spawnSync(process.execPath, [
+      fileURLToPath(new URL("../workers/delivery.mjs", import.meta.url)), "run", ...args,
+    ], { stdio: "inherit" });
+    if (child.error) throw child.error;
+    process.exitCode = child.status ?? 3;
+    return;
+  }
+  if (deliveryOptions.some(value => value !== undefined) || (!named && (v.task || v.runtime)))
+    throw new Error("These options require a delivery or named Blueprint.");
+  if (named?.target === "pr") throw new Error("This Blueprint requests PR delivery. A confirmed PR handoff is required.");
+  const entry = triggeredRun(preset, {
+    ...triggerOptions, blueprintId: named && `${named.pin.origin}:${named.pin.name}`,
+  }, now);
+  if (!entry) return notDue();
+  let model = v.model;
+  if (named && baseline) {
+    const advisory = resolveAdvisoryBlueprint(
+      baseline.repo, baseline.base, taskSettings(v.task, v.runtime, rawTask), named, v.model, linkedRuntime,
+    );
+    const { pin } = advisory;
+    if (pin.workflow_policy?.delivery?.target === "pr")
+      throw new Error("This Blueprint requests PR delivery. A confirmed PR handoff is required.");
+    model = advisory.model;
+    if (!model) throw new Error("Advisory runs use the direct Claude judge. Supply a Claude --model.");
+  }
+  const result = advise({
+    ...entry,
+    repo: v.repo,
+    base: baseline?.base ?? v.base ?? "HEAD",
+    brief: v.brief,
+    model: model ?? defaultAdvisoryModel,
+    blueprint: named?.pin,
+    requestHash,
+  });
+  present({ ...result, run: entry.run });
+}
 
 try {
   const [command, ...args] = process.argv.slice(2);
-  if (command === "list") {
-    if (args.length > 1 || (args.length === 1 && args[0] !== "--json"))
-      throw new Error("Usage: caffeine blueprint list [--json]");
-    console.log(
-      args[0] === "--json"
-        ? JSON.stringify(presets, null, 2)
-        : presets
-            .map((p) => {
-              const triggers = p.triggers.map((t) =>
-                t === "ticket.ready" ? "ticket.ready (managed queue)" : t,
-              );
-              return [p.name, p.description, triggers.join(", ")].join(" · ");
-            })
-            .join("\n"),
-    );
-  } else if (command === "run") {
-    const { values: v, positionals: n } = parseArgs({
-      args,
-      allowPositionals: true,
-      options: {
-        repo: { type: "string" },
-        base: { type: "string" },
-        run: { type: "string" },
-        brief: { type: "string" },
-        trigger: { type: "string" },
-        schedule: { type: "string" },
-        "event-id": { type: "string" },
-        model: { type: "string" },
-        json: { type: "boolean" },
-      },
-    });
-    if (n.length !== 1 || !v.repo || !v.brief || !v.run)
-      throw new Error(
-        "Usage: caffeine blueprint run review|triage --repo DIR --brief FILE --run DIR [--base REV] [--schedule CRON | --trigger EVENT --event-id ID] [--json]",
-      );
-    const entry = triggeredRun(n[0]!, {
-      repo: v.repo,
-      run: v.run,
-      trigger: v.trigger,
-      schedule: v.schedule,
-      eventId: v["event-id"],
-    });
-    if (!entry) console.log(v.json ? '{"status":"not-due"}' : "Not due");
-    else {
-      const result = advise({
-        ...entry,
-        repo: v.repo,
-        base: v.base ?? "HEAD",
-        brief: v.brief,
-        model: v.model ?? "claude-haiku-5-5",
-      });
-      console.log(v.json ? JSON.stringify({ ...result, run: entry.run }) : result.report);
-    }
-  } else {
+  if (command === "list") list(args);
+  else if (command === "run") run(args);
+  else {
     if (command !== "preview")
       throw new Error(
         "Usage: caffeine blueprint list | preview [delivery|review|triage] --repo DIR [--schedule EXPR | --trigger EVENT [--event-id ID]] [--base REV] [--task FILE] [--json]",
@@ -72,6 +190,9 @@ try {
         repo: { type: "string" },
         base: { type: "string" },
         task: { type: "string" },
+        runtime: { type: "string" },
+        check: { type: "boolean" },
+        model: { type: "string" },
         json: { type: "boolean" },
         trigger: { type: "string" },
         schedule: { type: "string" },
@@ -83,7 +204,11 @@ try {
       throw new Error(
         "Usage: caffeine blueprint preview [delivery|review|triage] --repo DIR [--schedule EXPR | --trigger EVENT [--event-id ID]] [--base REV] [--task FILE] [--json]",
       );
-    const { selection, schedule } = previewTrigger(positionals[0] ?? "delivery", {
+    const { repo, base } = resolveBaseline(options.repo, options.base);
+    const { preset, named } = chooseBlueprint(repo, base, positionals[0] ?? "delivery");
+    if (named && options.trigger === "ticket.ready")
+      throw new Error("Managed tickets use built-in delivery.");
+    const { selection, schedule } = previewTrigger(preset, {
       trigger: options.trigger,
       schedule: options.schedule,
       eventId: options["event-id"],
@@ -91,19 +216,103 @@ try {
     const scheduleText = schedule
       ? `${schedule.expression} · ${schedule.timezone} · ${schedule.due ? "due now" : "not due now"}`
       : undefined;
-    const { repo, base } = resolveBaseline(options.repo, options.base);
-    if (selection.name !== "delivery") {
+    if (preset === "delivery" && options.model !== undefined)
+      throw new Error("The --model option selects the advisory judge. Use task routes for delivery.");
+    if (named || options.runtime !== undefined || options.check || options.model !== undefined) {
+      const task = taskSettings(options.task, options.runtime);
+      const advisory = preset === "delivery" ? undefined
+        : resolveAdvisoryBlueprint(repo, base, task, named, options.model, named ? linkedRuntime : undefined);
+      const { pin, choice, routes } = advisory ?? previewBlueprint(repo, base,
+        selection.trigger === "ticket.ready" ? ticketTask(task) : task,
+        { named, managed: selection.trigger === "ticket.ready", linked: selection.trigger === "ticket.ready" ? undefined : linkedRuntime });
+      const graph = preset === "delivery" ? pin.blueprint ?? defaultBlueprint
+        : { start: "judge", stages: { judge: { action: preset, worker: "review" } } };
+      const warnings: string[] = [];
+      let piProfile: { provider: string; model: string; thinking?: string } | undefined;
+      if (advisory) {
+        warnings.push(advisory.model ? "Advisory runs use the direct Claude judge."
+          : "Advisory runs use the direct Claude judge. Supply a Claude --model.");
+      }
+      else if (choice.name !== "paseo") {
+        warnings.push("Local delivery on this runtime uses its Pi host profile. Per-role overrides require Paseo.");
+        try {
+          const profile = workerSettings()[choice.name];
+          if (profile.enabled && profile.model) piProfile = profile;
+        } catch (error) {
+          warnings.push((error as Error).message);
+        }
+      }
+      const roles = Object.fromEntries(Object.entries(routes).filter(([id]) =>
+        preset === "delivery" ? id !== "grill" : id === "review"
+      ).map(([id, item]) => {
+        const requested = { ...item.route, fast: item.route.fast ?? false };
+        const choices = { sources: item.sources, requested, ...(item.candidates ? { candidates: item.candidates } : {}) };
+        if (advisory) return [id, {
+          ...choices,
+          effective: advisory.model ? { provider: "claude", model: advisory.model, effort: null, fast: false } : null,
+        }];
+        if (choice.name !== "paseo") return [id, {
+          ...choices,
+          effective: piProfile ? { provider: piProfile.provider, model: piProfile.model, effort: piProfile.thinking ?? null, fast: false } : null,
+        }];
+        if (options.check) {
+          try {
+            const checked = previewPick(item, localPaseo, !!named);
+            if (checked.status === "blocked") return [id, { ...choices, ...checked, effective: null }];
+            if (checked.warning) warnings.push(`${id}: ${checked.warning}`);
+            if (checked.downgrade) warnings.push(`${id}: effort ${checked.downgrade}.`);
+            const route = { ...checked.route, fast: checked.route.fast ?? false };
+            return [id, {
+              ...choices, status: checked.status, candidate: checked.candidate,
+              ...(checked.status === "needs-approval" ? { effective: null, pending: route } : { effective: route }),
+            }];
+          } catch (error) {
+            return [id, { ...choices, status: "provider-unavailable", reason: (error as Error).message, effective: null }];
+          }
+        }
+        const { route, warning } = normalSpeed(item.route);
+        if (warning) warnings.push(`${id}: ${warning}`);
+        return [id, { ...choices, status: "unchecked", effective: { ...route, fast: route.fast ?? false } }];
+      }));
+      if (named?.target === "pr" || (preset !== "delivery" && pin.workflow_policy?.delivery?.target === "pr"))
+        warnings.push("Run refused: this Blueprint requests PR delivery and requires a confirmed PR handoff.");
+      const output = {
+        selection: { ...selection, ...(named ? { blueprint: named.pin } : {}) },
+        base, graph, runtime: choice,
+        target: pin.workflow_policy?.delivery?.target ?? (selection.trigger === "ticket.ready" ? "pr" : "local"),
+        roles, checks: pin.required_checks, publication: previewPublication(repo, pin.publication), warnings,
+        ...(pin.workflow_policy ? { workflow_policy: pin.workflow_policy } : {}),
+        ...(pin.adaptive ? { adaptive: pin.adaptive } : {}),
+        ...(schedule ? { schedule } : {}),
+      };
+      if (options.json) console.log(JSON.stringify(output, null, 2));
+      else {
+        console.log(`Blueprint ${named?.pin.name ?? preset} (${selection.trigger})`);
+        console.log(`Runtime ${choice.name} (${choice.source}) · ${output.target}`);
+        for (const [id, stage] of Object.entries(graph.stages)) console.log(`${id} ${JSON.stringify(stage)}`);
+        for (const [id, route] of Object.entries(roles)) console.log(`${id} ${JSON.stringify(route)}`);
+        console.log(`Checks ${output.checks.join(", ")}`);
+        console.log(`Publication plugin ${output.publication.plugin}`);
+        if (output.publication.blocked) console.log(`Publication blocked: ${output.publication.blocked}`);
+        if (scheduleText) console.log(`Schedule ${scheduleText}`);
+        for (const warning of warnings) console.log(`Warning: ${warning}`);
+      }
+    } else if (selection.name !== "delivery") {
       if (options.task) throw new Error("Only delivery accepts task settings.");
       const preset = presets.find((p) => p.name === selection.name)!;
+      const publication = repositoryPublication(repo, base);
+      const effective = previewPublication(repo, publication);
       console.log(
         options.json
           ? JSON.stringify({
               selection,
               base,
               description: preset.description,
+              ...(publication || effective.blocked ? { publication: effective } : {}),
               ...(schedule ? { schedule } : {}),
             })
-          : [selection.name, selection.trigger, preset.description, base, scheduleText]
+          : [selection.name, selection.trigger, preset.description, base, scheduleText,
+            publication || effective.blocked ? `Publication plugin ${effective.plugin}` : undefined, effective.blocked]
               .filter(Boolean)
               .join(" · "),
       );
@@ -114,8 +323,9 @@ try {
       const pin =
         selection.trigger === "ticket.ready"
           ? resolveConfig(repo, base, ticketTask(task))
-          : resolveLocalConfig(repo, base, task);
+          : resolveLocalConfig(repo, base, task, undefined, linkedRuntime);
       const blueprint = pin.blueprint ?? defaultBlueprint;
+      const publication = previewPublication(repo, pin.publication);
       if (options.json)
         process.stdout.write(
           JSON.stringify(
@@ -126,6 +336,7 @@ try {
                 : {}),
               ...(schedule ? { schedule } : {}),
               ...(pin.adaptive ? { adaptive: pin.adaptive } : {}),
+              ...(pin.publication || publication.blocked ? { publication } : {}),
               ...(pin.workflow_policy === undefined
                 ? {}
                 : { workflow_policy: pin.workflow_policy }),
@@ -139,6 +350,10 @@ try {
           `Blueprint ${selection.name} (${selection.trigger}) ${blueprint.digest} (start: ${blueprint.start})\n`,
         );
         if (scheduleText) process.stdout.write(`Schedule ${scheduleText}\n`);
+        if (pin.publication || publication.blocked) {
+          process.stdout.write(`Publication plugin ${publication.plugin}\n`);
+          if (publication.blocked) process.stdout.write(`Publication blocked: ${publication.blocked}\n`);
+        }
         if (pin.workflow_policy?.acceptance)
           process.stdout.write(
             "Acceptance " + JSON.stringify(pin.workflow_policy.acceptance) + "\n",

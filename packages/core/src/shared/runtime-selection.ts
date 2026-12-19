@@ -1,5 +1,5 @@
 // An adapter can support local jobs without proving managed delivery or review.
-const capabilities = {
+export const capabilities = {
   paseo: { delivery: true, local: true, job: true },
   herdr: { delivery: false, local: true, job: true },
   orca: { delivery: false, local: true, job: true },

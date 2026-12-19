@@ -57,11 +57,9 @@ git -C "$repo" archive "$revision" -- \
     scorers "$@" \
     tests/runtime/fixtures/dispatch-paseo.ts > "$scratch/source.tar"
 tar -xf "$scratch/source.tar" -C "$release"
-for bundle in $bundles; do
-    path="$release/$bundle"
-    mkdir -p "$(dirname "$path")"
-    cp "$bundle" "$path"
-done
+# Copy all generated files in one archive so shared chunks retain their hard links.
+printf '%s\n' "$bundles" | tar -cf "$scratch/bundles.tar" -T -
+tar -xf "$scratch/bundles.tar" -C "$release"
 { printf '%s\n' "$revision"; sed '1d' .node-runtime; } > "$release/.node-runtime"
 node "$repo/scripts/release/archive-docs.mjs" "$release" "$revision"
 if [ -n "$version" ]; then

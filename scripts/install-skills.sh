@@ -41,7 +41,7 @@ if [ "$update" = true ]; then
     repo_env=$(git rev-parse --local-env-vars)
     unset $repo_env
     git -C "$repo" pull --ff-only
-    exec "$repo/scripts/install-skills.sh" "$@"
+    CAFFEINE_FIRST_INSTALL=0 exec "$repo/scripts/install-skills.sh" "$@"
 fi
 runtime_ready() {
     [ -f "$repo/.node-runtime" ] || return 1
@@ -170,5 +170,14 @@ if [ -L "$legacy" ] && [ ! -e "$legacy" ] && [ "$(readlink "$legacy")" = "$repo/
 fi
 if [ "$launcher" -ef "$source_launcher" ] && ! command -v caffeine >/dev/null 2>&1; then
     echo 'To use caffeine in this shell, run: export PATH="$HOME/.local/bin:$PATH"'
+fi
+# Older updaters re-exec this script without --update or the first-install mark.
+if [ "${CAFFEINE_FIRST_INSTALL:-0}" = 1 ] && [ "$conflicts" -eq 0 ] &&
+    [ -f "$repo/runtime/workers/runtime.mjs" ]; then
+    if [ -t 1 ] && [ -z "${CI+x}" ] && { true </dev/tty; } 2>/dev/null; then
+        "$source_launcher" runtime link --install-setup </dev/tty || :
+    else
+        "$source_launcher" runtime link --install-setup </dev/null || :
+    fi
 fi
 exit "$conflicts"
