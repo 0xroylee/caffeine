@@ -723,7 +723,7 @@ export function boardFrame(
   const label = view.localRun ? "Local run" : (view.sourceLabel ?? "Workflow");
   const countSuffix = !view.localRun && count ? " · " + count : "";
   const headerGroup = view.localRun ? label : count && width < 44 ? count : clip(label, Math.max(1, width - 9 - stringWidth(countSuffix))) + countSuffix;
-  const mark = (l: string[]) => l.map((p, i) => pages[i] === page ? "[" + p + "]" : p);
+  const mark = (l: readonly string[]) => l.map((p, i) => pages[i] === page ? "[" + p + "]" : p);
   const fits = (l: string[]) => stringWidth("caffeine  " + l.join("  ") + "  " + headerGroup) <= width;
   const tabs = [mark(pages.map((p, i) => i + 1 + " " + p))].find(fits) ?? mark(pages);
   const tabText = tabs.join("  ");
