@@ -114,6 +114,18 @@ If a transfer fails, rerun with the same inputs while the preview is current. Th
 
 To configure `main` after a successful PR, require pull requests, select the GitHub Actions check named `required` under CI, and require branches to be up to date. The workflow itself does not edit branch protection.
 
+## Publish the npm package
+
+Download `caffeine-node-minimal.tar.gz`, `release-manifest.json`, and `SHA256SUMS` from the same published GitHub release. Run the [npm packer](scripts/npm/README.md#pack-a-published-release) and test the resulting tarball through npx and bunx. Check that `--version` reports the selected release, `blueprint list --json` returns the built-in Blueprints, and `install codex` links the command and skills in an isolated home.
+
+Sign in to npm as a maintainer. Publish the tested tarball with its release version in the filename, as in this example.
+
+```sh
+npm publish ./getcaffeine-0.3.0.tgz --access public --tag latest --ignore-scripts --registry=https://registry.npmjs.org/
+```
+
+Verify `npm view getcaffeine@latest version bin dist.integrity` against the tested tarball, then run `npx getcaffeine@latest --version` and `bunx getcaffeine@latest --version` with fresh caches. If a publish attempt ends without a clear result, check the registry for that version and tarball integrity before retrying.
+
 ## Change a skill
 
 Every bundled skill follows the [authoring guide](skills/author-skill/SKILL.md). Check one request that should trigger the skill and one that should take a different route. For a read-only assessment, use the [review guide](skills/review-skill/SKILL.md).

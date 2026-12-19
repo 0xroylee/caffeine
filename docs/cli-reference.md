@@ -68,6 +68,15 @@ Answer any questions in the same chat. With `intake-only`, confirming the brief 
 
 ### Install options
 
+- **npm or Bun.** On macOS or Linux with Node.js 24+, run a command against the minimal release from your project directory. [npm package guide](../scripts/npm/README.md)
+
+  ```sh
+  npx getcaffeine@latest blueprint list
+  bunx getcaffeine@latest blueprint list
+  ```
+
+  To link the command and skills, replace `blueprint list` with `install [codex|claude|all]`. `install` defaults to both assistants and uses a new directory at `~/.caffeine` or `CAFFEINE_HOME`. After linking, run `caffeine --version`.
+
 - **One assistant.** Append `-s -- codex` or `-s -- claude` after `sh` in the install command. Use the same name for updates, such as `caffeine update codex`.
 - **Custom location.** Replace the final `sh` with `CAFFEINE_HOME=/path/to/folder sh`.
 - **From a clone.** Run `git clone https://github.com/0xroylee/caffeine.git && cd caffeine && ./install`. Keep the checkout in place.

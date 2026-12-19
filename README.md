@@ -80,16 +80,30 @@ When you’re ready to build, configure a [runtime](#supported-runtimes-and-mode
 <a id="2-install-and-verify-caffeine"></a>
 <a id="install-options"></a>
 
-<details>
-<summary>Install from a terminal instead</summary>
+### Install with npm or Bun
 
-The terminal installer builds from `main` and sets up both assistants. You need a Unix shell, curl, Git, and Node.js 24 or later with npm. [Installation prerequisites](docs/cli-reference.md#install-from-a-terminal)
+On macOS or Linux with Node.js 24 or later, run this in a terminal to install the minimal release for Codex and Claude Code. [getcaffeine on npm](https://www.npmjs.com/package/getcaffeine)
+
+```sh
+npx getcaffeine@latest install
+```
+
+With Bun, use this command.
+
+```sh
+bunx getcaffeine@latest install
+```
+
+Append `codex` or `claude` after `install` to set up one assistant. Run `caffeine where` to check the installation path, then open a new chat in your project. [Install options](docs/cli-reference.md#install-options)
+
+<details>
+<summary>Build the full version from source</summary>
+
+The script builds from `main` and links both assistants. It needs a Unix shell, curl, Git, and Node.js 24 or later with npm. [Installation prerequisites](docs/cli-reference.md#install-from-a-terminal)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/0xroylee/caffeine/main/install.sh | sh
 ```
-
-Run `caffeine where` to check the installation path, then open a new chat in your project. For prebuilt archives or a single-assistant install, see [install options](docs/cli-reference.md#install-options).
 
 </details>
 
