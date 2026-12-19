@@ -56,7 +56,7 @@ caffeine blueprint run project:fast-ship --repo . --runtime paseo --task /path/t
 
 Preview shows the requested route and effective settings. On Paseo, add `--check` to compare the model and effort with the local catalog. Effort stays strict unless a role opts in with `effortDowngrade: true`. If fast mode is unavailable, the role uses normal speed and records a warning when picked. API-billed routes require approval. Herdr and Orca use per-role Claude Code, Codex or Pi settings when explicitly selected. Legacy local Pi profiles still work. Named or linked review and triage use the selected runtime. `--direct` selects the direct Claude judge.
 
-Named delivery runs locally. The CLI refuses to start a named Blueprint with `target: pr`, even with a confirmed PR handoff. Managed tickets use the built-in `delivery` Blueprint. The committed repository configuration selects the publication plugin shown in preview.
+Use `target: local` for a reviewed change in the checkout. For Herdr or Orca, a named delivery Blueprint can use `target: pr` with a [confirmed PR handoff](cli-reference.md#authorize-a-host-pr). The committed repository configuration selects the publication plugin shown in preview. The [Slack and Lark queue](plugins.md#select-the-delivery-host) can select a named Blueprint on a registered Herdr or Orca host. Managed Paseo tickets use built-in `delivery`.
 
 ### Review and triage
 

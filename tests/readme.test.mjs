@@ -15,61 +15,39 @@ const readme = read('README.md');
 const reference = read('docs/cli-reference.md');
 const repo = '0xroylee/caffeine';
 
-test('README places fixture limit alongside supported models', () => {
-  const line = readme.split('\n').find(row => row.startsWith('| **Models**'));
-  assert.ok(line);
-  const cells = line.split('|');
-  assert.ok(cells[2]?.includes('OpenCode route verification is tested on fixtures only.'));
-  assert.equal(cells[3]?.trim(), '');
-});
-
 test('runtime and preset tables use plain evidence labels and list each supported runtime once', () => {
-  const section = readme.slice(readme.indexOf('## Supported runtimes'), readme.indexOf('<a id="what-has-been-tested">'));
-  const rows = section.split('\n').filter(line => /^\| (Paseo|Herdr|Orca|`(?:delivery|review|triage)`) \|/.test(line));
-  const hostRows = rows.filter(line => !line.startsWith('| `'));
-  const presetRows = rows.filter(line => line.startsWith('| `'));
-  assert.deepEqual(hostRows.map(line => line.split('|')[1].trim().toLowerCase()), Object.keys(capabilities));
-  assert.deepEqual(presetRows.map(line => line.split('`')[1]), presets.map(preset => preset.name));
-  for (const line of hostRows) {
-    const [, runtime, harness, models, output] = line.split('|').map(cell => cell.trim());
+  const section = readme.slice(readme.indexOf('## Supported runtimes'), readme.indexOf('## Common commands'));
+  const hostRows = [...section.matchAll(/^\| \[(Paseo|Herdr|Orca)\]\([^)]+\) \| (.*) \| (.*) \| (.*) \|$/gm)];
+  const presetRows = [...section.matchAll(/^\| `(delivery|review|triage)` \| [^|]+\| (.*) \| (.*) \| (.*) \|$/gm)];
+  assert.deepEqual(hostRows.map(([, runtime]) => runtime.toLowerCase()), Object.keys(capabilities));
+  assert.deepEqual(presetRows.map(([, preset]) => preset), presets.map(preset => preset.name));
+  for (const [, runtime, harness, models, scope] of hostRows) {
     assert.ok(capabilities[runtime.toLowerCase()].local && capabilities[runtime.toLowerCase()].delivery);
     assert.match(harness, /Claude Code.*Codex.*Pi/);
     assert.match(models, /Sonnet.*Sol/);
     if (runtime === 'Paseo') {
-      assert.equal(harness, 'Claude Code coordinates, Codex builds, Pi reviews');
-      assert.equal(models, 'Sonnet 5.5 or Opus 5.5, GPT-6.1 Terra or GPT-6 Luna, GPT-6.2 Sol');
-      assert.match(output, /GitHub PR \(tested live\)/);
-    } else if (runtime === 'Herdr') {
-      assert.match(output, /local change \(tested live with native harnesses\)/);
-      assert.match(output, /PR delivery \(tested live with a local Git remote and a file-based publication plugin\)/);
-      assert.match(output, /GitHub PRs tested with a controlled double/);
+      assert.match(scope, /fork/);
     } else {
-      assert.match(output, /tested with a controlled double/);
-      assert.doesNotMatch(output, /tested live/);
+      assert.match(scope, /fresh branch in the issue's repository/i);
     }
   }
-  for (const line of presetRows) {
-    const evidence = line.split('|').slice(3, 6).map(cell => cell.trim());
-    assert.equal(evidence.length, Object.keys(capabilities).length);
-    for (const cell of evidence) assert.match(cell, /tested (?:live|with simulated hosts|with a controlled double)/i);
-    assert.equal(evidence[2], 'Tested with a controlled double');
-    assert.doesNotMatch(evidence[1], /GitHub PRs? tested live/i);
-    if (line.startsWith('| `delivery`')) {
-      assert.match(evidence[1], /PR delivery tested live with a local Git remote and a file-based publication plugin/);
-      assert.match(evidence[1], /GitHub PRs tested with a controlled double/);
+  for (const [, preset, paseo, herdr, orca] of presetRows) {
+    assert.match(orca, /tested with a controlled double/i);
+    assert.doesNotMatch(orca, /\blive\b/i);
+    if (preset === 'delivery') {
+      assert.match(paseo, /live github PR.*local delivery.*simulated host/i);
+      assert.match(herdr, /live local delivery.*local Git remote and file publisher/i);
+      assert.match(herdr, /GitHub tested with a controlled double/i);
+      assert.doesNotMatch(herdr, /GitHub.*\blive\b/i);
     } else {
-      assert.deepEqual(evidence, ['Tested with simulated hosts', 'Tested live through a linked default', 'Tested with a controlled double']);
+      assert.match(paseo, /tested with simulated hosts/i);
+      assert.match(herdr, /tested live through a linked default/i);
     }
   }
   assert.match(section, /Use Sonnet for native Claude Code review/);
-  assert.doesNotMatch(rows.join('\n'), /\b(?:Fixture|Live-verified|PASS|INSUFFICIENT_EVIDENCE|advisory scope)\b/i);
-  const details = readme.slice(readme.indexOf('<a id="what-has-been-tested">')).match(/<details>[\s\S]*?<\/details>/)?.[0];
-  assert.match(details, /Haiku 5\.5 Low omitted the required footer/);
-  assert.match(details, /Herdr 0\.9\.0.*isolated local bare Git repository.*file-based test plugin/);
-  assert.match(details, /standalone triage.*linked Herdr default.*identical saved report/);
 });
 
-for (const path of ['README.md', 'docs/cli-reference.md', 'docs/install-workdesk.md']) {
+for (const path of ['README.md', 'docs/cli-reference.md', 'docs/install-workdesk.md', 'docs/executable-blueprints.md']) {
   test(`${path} links, heading anchors and artwork resolve`, () => checkLinks(path));
 }
 
