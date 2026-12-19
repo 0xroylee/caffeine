@@ -119,6 +119,10 @@ To configure `main` after a successful PR, require pull requests, select the Git
 
 Every bundled skill follows the [authoring guide](skills/author-skill/SKILL.md). Check one request that should trigger the skill and one that should take a different route. For a read-only assessment, use the [review guide](skills/review-skill/SKILL.md).
 
+## Audit tests and agent instructions
+
+Use the [agent overbuilding audit](docs/agent-overbuilding-audit.md) to check what tests and `AGENTS.md` instructions protect before proposing removals.
+
 ## Benchmark two versions of a skill
 
 The [planning benchmark examples](examples/benchmarks/planning/README.md) compare two skill revisions on a price editor, an inventory CLI and a one-link README fix. Open this repo in your assistant and paste:
