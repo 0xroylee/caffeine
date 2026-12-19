@@ -5,8 +5,11 @@
   </picture>
 </h1>
 
+<p align="center"><strong>Keep your workflow. Build for 100×.</strong></p>
+
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#faq">FAQ</a> ·
   <a href="#blueprint">Blueprint</a> ·
   <a href="#benchmark">Benchmark</a> ·
   <a href="#commands">Commands</a> ·
@@ -19,9 +22,9 @@
 <a id="why-coffee-bean-factory"></a>
 <a id="why-caffeine"></a>
 
-Caffeine turns a request or GitHub issue into a reviewed code change. Once you approve the brief, Caffeine coordinates coding agents, runs your project’s checks, and gets an independent review. Keep the change local or authorize a pull request.
+Caffeine turns the way you already ship software into a **software factory**. Capture your workflow in a reusable **Blueprint**, choose a model for each role, and let coding agents work in parallel. As new models arrive, use **Benchmark** to test them on your tasks and **Upgrade** to adopt the ones that meet your standards.
 
-Define the workflow with **Blueprint**, compare versions on the same tasks with **Benchmark**, and adopt a proven improvement with **Upgrade**.
+Start with a request or GitHub issue. Once you approve the brief, Caffeine coordinates the build, runs your project’s checks, and gets an independent review. Keep the change local or authorize a pull request.
 
 <a id="workflows"></a>
 <a id="components"></a>
@@ -106,6 +109,40 @@ curl -fsSL https://raw.githubusercontent.com/0xroylee/caffeine/main/install.sh |
 ```
 
 </details>
+
+## FAQ
+
+### What does 100× mean?
+
+Our goal is to help one developer ship 100× more work. For example, one agent can triage a bug while another builds a feature and a third reviews an unrelated pull request. Your actual speedup depends on how much work can [run in parallel](skills/deliver-task/references/kickoff.md#parallel-units).
+
+### Can I start with the workflow I already have?
+
+Yes. Keep your repo, tests, and coding agents. Start with the [review preset](#built-in-blueprint-presets) to check a diff against a brief without editing files. When you want agents to build changes too, use `delivery` with your existing project checks.
+
+### How do I edit the workflow or try a new model?
+
+Edit `.caffeine/factory.yaml` to add a check, change the runtime, or save a [named Blueprint](docs/executable-blueprints.md#named-blueprints). To try a new model for one task, ask for it in the brief. To make it the default for builds, set `harness.model` in [`.caffeine/workers/build/worker.md`](skills/intake-task/references/repo-config.md). After committing, run `caffeine route ls --repo .` to check which model each role will use.
+
+### How can I reduce token use?
+
+Caffeine gives each worker a focused brief and sends only new information when that worker resumes. Set a [fresh-token cap](skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts) to budget uncached input and output across builds, reviews, and fixes. Only you can raise a cap you set.
+
+### Does every agent load every skill?
+
+Each role starts with its [default skills](skills/intake-task/references/skill-policy.json). Caffeine loads others on demand, such as a screenshot skill when a reviewer needs visual evidence. It skips skills already loaded in that worker’s session.
+
+### Can I limit which MCP tools a worker uses?
+
+Yes. Caffeine starts each assignment with zero task-specific MCP servers and adds access only for authorized work, such as updating an issue. Some launchers also expose inherited tools. If you need a strict allowlist, Caffeine [checks what the worker can access](skills/deliver-task/references/worker-context.md#apply-the-limit-at-launch) before handing over the task.
+
+### How do I know whether a change is worth keeping?
+
+Use [Benchmark](#benchmark) to replay the same tasks with both Blueprints. Compare quality, regressions, fresh tokens, and time. A faster version that breaks a test fails the comparison. [Upgrade](docs/benchmark-upgrade.md#compare-and-adopt) can apply a qualifying version to future runs with your approval or automatically under your team’s policy.
+
+### Which runtimes can I use?
+
+Caffeine supports **Paseo, Herdr, and Orca**, with more runtimes planned. Run `caffeine runtime list` to see what’s installed. All three support prompt trials. Comparing different workers in a Blueprint trial currently requires Paseo. [Compare runtime support](#supported-runtimes-and-models).
 
 <a id="how-it-works"></a>
 <a id="default-delivery-path"></a>
