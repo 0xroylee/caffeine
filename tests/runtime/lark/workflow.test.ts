@@ -574,6 +574,10 @@ test("a Lark requester clarifies and starts one existing issue after rechecking 
           .map((event) => event.kind),
         ["linked", "started", "review-ready"],
       );
+      db.exec("UPDATE implementation_jobs SET attempts=9007199254740992");
+      await bot.emit("om_large_attempts", "進度 #7", { senderId: "other" });
+      assert.match(f.receipts.at(-1)!.text, /PR 已就緒/);
+      assert.ok(f.receipts.at(-1)!.text.includes(prUrl));
       db.exec("UPDATE implementation_jobs SET state='invalid-local-value'");
       await bot.emit("om_unreadable", "進度 #7", { senderId: "other" });
       assert.match(f.receipts.at(-1)!.text, /Needs review/);

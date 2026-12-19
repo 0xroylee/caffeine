@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { linkedRuntime, readHost, writeHost } from "@caffeine/core/host/settings";
-import { resolveBaseline, resolveConfig, resolveLocalConfig } from "@caffeine/core/intake-task/repo-config";
-import { readFileSync } from "node:fs";
+import { resolveBaseline, resolveDeliveryCapability, resolveLocalConfig, resolveLocalDelivery, nativeDeliveryRoutes } from "@caffeine/core/intake-task/repo-config";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import {
   capabilities,
@@ -13,7 +14,7 @@ import {
   runtimeName,
   type RuntimeName,
 } from "@caffeine/core/shared/runtime-selection";
-import { workerSettings, localProfile, Refused } from "@caffeine/core/jobs/runtime";
+import { workerSettings, localProfile, nativeWorkerProfile, Refused } from "@caffeine/core/jobs/runtime";
 
 const usage = `Usage: caffeine runtime list [--json]
        caffeine runtime link [paseo|herdr|orca|later] [--json]
@@ -21,7 +22,8 @@ const usage = `Usage: caffeine runtime list [--json]
        caffeine runtime check --repo DIR [--base COMMIT] [--task FILE | --runtime NAME] [--json]
        caffeine runtime check --pin FILE [--json]
 Check Caffeine adapter support and local job settings without contacting a host.
-Use --for local for a reviewed local diff. Managed delivery defaults to Paseo. A saved delivery pin takes precedence on resume.`;
+Use --for local for a reviewed local diff. Delivery defaults to Paseo when no runtime is selected.
+Herdr and Orca support same-repository PR delivery with a confirmed handoff. Saved delivery pins take precedence on resume.`;
 
 const names = Object.keys(capabilities) as RuntimeName[];
 const hint = "Runtime not linked. Run caffeine runtime link.";
@@ -151,6 +153,7 @@ try {
     const select = (value: unknown = "paseo") =>
       purpose === "local" ? selectRuntime(value, "local") : deliveryRuntime(value);
     let runtime;
+    let native = false;
     if (values.pin !== undefined) {
       if (purpose === "job" || values.runtime !== undefined || values.repo !== undefined)
         throw new Error("Use --pin alone to check an existing delivery.");
@@ -161,7 +164,15 @@ try {
       )
         throw new Error("Expected a saved delivery settings or routes pin.");
       checkTarget(purpose, pin.workflow_policy?.delivery?.target);
-      runtime = select(pin.runtime);
+      const hostPr = purpose === "delivery" && pin.workflow_policy?.delivery?.target === "pr";
+      runtime = hostPr ? selectRuntime(pin.runtime ?? "paseo", "delivery") : select(pin.runtime);
+      if ((purpose === "local" || hostPr) && runtime !== "paseo") {
+        const peer = join(dirname(values.pin), "routes.json");
+        const routes = pin.routes ? pin : existsSync(peer) ? JSON.parse(readFileSync(peer, "utf8")) : undefined;
+        native = !!routes?.routes && routes.runtime === runtime &&
+          (routes.nativePolicy === runtime || (routes === pin && !!nativeDeliveryRoutes(routes.routes, false))) &&
+          (routes === pin || (Array.isArray(pin.required_checks) && routes.baseline_commit === pin.baseline_commit));
+      }
     } else if (values.repo !== undefined) {
       if (
         !values.repo ||
@@ -179,19 +190,21 @@ try {
           : JSON.parse(readFileSync(values.task, "utf8"));
       const settings = purpose === "local"
         ? resolveLocalConfig(repo, base, task, undefined, linkedRuntime)
-        : resolveConfig(repo, base, task);
+        : resolveDeliveryCapability(repo, base, task, linkedRuntime);
       checkTarget(purpose, settings.workflow_policy?.delivery?.target);
-      runtime = select(settings.runtime);
+      runtime = selectRuntime(settings.runtime ?? "paseo", purpose);
+      native = purpose === "local" && runtime !== "paseo" && !!resolveLocalDelivery(repo, base, task, linkedRuntime).native;
     } else if (purpose !== "job") {
-      runtime = select(values.runtime ?? (purpose === "local" ? linkedRuntime() : undefined));
+      runtime = selectRuntime(values.runtime ?? linkedRuntime() ?? "paseo", purpose);
     } else {
-      const settings = workerSettings();
+      const settings = workerSettings(undefined, values.runtime === undefined ? "default" : selectRuntime(values.runtime, "job"));
       runtime = selectRuntime(values.runtime ?? settings.selected, "job");
       if (!settings[runtime].enabled)
         throw new IncompatibleRuntime(runtime + " is disabled in workers.yaml.");
     }
     if (purpose === "local" && runtime !== "paseo") {
-      localProfile(runtime);
+      if (native) nativeWorkerProfile(runtime);
+      else localProfile(runtime);
       if (values.pin === undefined) {
         const tool = detect(runtime);
         if (!tool.detected) throw new IncompatibleRuntime(tool.reason);
@@ -199,7 +212,7 @@ try {
     }
     const operation =
       purpose === "delivery"
-        ? "managed delivery"
+        ? runtime === "paseo" ? "managed delivery" : "same-repository PR delivery"
         : purpose === "local"
           ? "reviewed local delivery"
           : runtime === "herdr"

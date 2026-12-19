@@ -14,8 +14,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import * as Schema from "effect/Schema";
-import { decodeRuntime, jobPaneKey, Refused } from "./runtime.ts";
+import {
+  decodeRuntime, jobPaneKey, nativeHarness, NativeDispatchDeferred, NativeLaunchExhausted,
+  operationPrompt as markedPrompt, Refused, workerCommandTimeoutMs,
+} from "./runtime.ts";
 import type { Binding, JobIdentity, Observation, Receipt, Runtime } from "./runtime.ts";
+import { localDeliveryEnded } from "./local-delivery-state.ts";
+import { turnAborted, turnFiles, turnId } from "./turn-files.ts";
 
 const jobRow = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -62,6 +67,22 @@ const operationRow = Schema.decodeUnknownSync(
   }),
 );
 export type Operation = ReturnType<typeof operationRow>;
+const nativeInterruptionFailure = "Native turn interrupted.";
+
+export function nativeTurnInterrupted(op?: Pick<Operation, "state" | "input" | "failure"> | null) {
+  return op?.state === "refused" && !!op.input && op.failure === nativeInterruptionFailure;
+}
+
+const launchExhaustedMessage = NativeLaunchExhausted.reason;
+
+export function nativeLaunchInterrupted(op?: Pick<Operation, "state" | "input" | "failure"> | null) {
+  return op?.state === "refused" && !!op.input && op.failure === launchExhaustedMessage;
+}
+
+type HeadlessReleaseProof = {
+  binding: Binding | null; seq: number; interrupted?: true; launchOnly?: true; unsent?: true;
+};
+
 export type SavedJob = JobIdentity & {
   launch: ReturnType<typeof jobRow>["launch"];
   binding: Binding | null;
@@ -76,6 +97,7 @@ export type JobView = {
   checkout: string;
   owner: Runtime["backend"];
   delivery?: { id: string; role: string };
+  native?: { harness: string; model: string; effort?: string; session?: string };
   target: string | null;
   status: string;
   observedAt: string | null;
@@ -118,6 +140,11 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
     ...(job.runtime.backend !== "paseo" && job.runtime.delivery
       ? { delivery: { id: job.runtime.delivery.id, role: job.runtime.delivery.role } }
       : {}),
+    ...(job.runtime.backend !== "paseo" && job.runtime.delivery && job.runtime.harness
+      ? { native: { harness: job.runtime.harness, model: job.runtime.model,
+        ...(job.runtime.effort ? { effort: job.runtime.effort } : {}),
+        ...(job.binding?.session ? { session: job.binding.session } : {}) } }
+      : {}),
     target: job.binding?.target ?? job.pane,
     status,
     observedAt: job.observation?.at ?? null,
@@ -150,7 +177,8 @@ function savedOperation(state: string, job: string, key: string) {
   const db = new DatabaseSync(join(state, "jobs.sqlite"), { readOnly: true, timeout: 1000 });
   try {
     return db
-      .prepare("SELECT state, prompt FROM operations WHERE job_id=? AND request_key=?")
+      .prepare(`SELECT o.state, o.prompt, o.marker, j.runtime, j.session_file
+        FROM operations o JOIN jobs j ON j.id=o.job_id WHERE o.job_id=? AND o.request_key=?`)
       .get(job, key);
   } finally {
     db.close();
@@ -159,7 +187,10 @@ function savedOperation(state: string, job: string, key: string) {
 
 export function operationSubmitted(state: string, job: string, key: string): boolean {
   const row = savedOperation(state, job, key);
-  return !!row && ["submitting", "accepted", "completed"].includes(String(row.state));
+  if (!row) return false;
+  if (row.state !== "submitting") return row.state === "accepted" || row.state === "completed";
+  if (typeof row.session_file !== "string" || !nativeHarness(decodeRuntime(JSON.parse(String(row.runtime))))) return true;
+  return !turnAborted(turnFiles({ id: job, sessionFile: row.session_file }, turnId(markedPrompt(String(row.marker), String(row.prompt)))));
 }
 
 export function operationPrompt(state: string, job: string, key: string) {
@@ -198,6 +229,8 @@ function latest(db: DatabaseSync, id: string) {
   return row ? operationRow(row) : null;
 }
 
+export const jobsWriterTimeoutMs = workerCommandTimeoutMs + 5000;
+
 export function openJobs(state: string) {
   mkdirSync(state, { recursive: true, mode: 0o700 });
   const file = join(state, "jobs.sqlite");
@@ -209,7 +242,8 @@ export function openJobs(state: string) {
   const metadata = lstatSync(file);
   if (!metadata.isFile() || metadata.uid !== process.getuid?.() || metadata.mode & 0o077)
     throw new Refused("Worker database must be private to this user.");
-  const db = new DatabaseSync(file, { timeout: 5000 });
+  // Native admission uses its own shorter writer timeout and commits before host I/O.
+  const db = new DatabaseSync(file, { timeout: jobsWriterTimeoutMs });
   db.exec(`
     PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS jobs (
@@ -217,6 +251,10 @@ export function openJobs(state: string) {
       runtime TEXT NOT NULL, pane TEXT, pane_key TEXT UNIQUE, token TEXT, socket TEXT, session_file TEXT,
       created TEXT NOT NULL, launch TEXT NOT NULL DEFAULT 'new', binding TEXT, observation TEXT, failure TEXT,
       UNIQUE(checkout,request_key)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS native_delivery_ends (
+      checkout TEXT NOT NULL, run TEXT NOT NULL, delivery_id TEXT NOT NULL,
+      PRIMARY KEY (checkout,run,delivery_id)
     ) STRICT;
     CREATE TABLE IF NOT EXISTS worker_resumes (
       job_id TEXT NOT NULL REFERENCES jobs(id), generation TEXT NOT NULL, PRIMARY KEY(job_id,generation)
@@ -254,13 +292,59 @@ export function openJobs(state: string) {
     ).run(id, seq, key, `[caffeine ${id}/${seq} ${randomUUID()}]`, content);
     return operation(id, seq);
   }
+  const closedNativeDelivery = `EXISTS (
+    SELECT 1 FROM native_delivery_ends ended
+    WHERE ended.checkout=jobs.checkout
+      AND ended.run=json_extract(jobs.runtime, '$.delivery.run')
+      AND ended.delivery_id=json_extract(jobs.runtime, '$.delivery.id')
+      AND json_extract(jobs.runtime, '$.harness') IN ('claude','codex')
+  )`;
+  function deliveryEnded(checkout: string, runtime: Runtime) {
+    if (runtime.backend === "paseo" || !runtime.delivery || !nativeHarness(runtime)) return false;
+    const marker = db.prepare("SELECT 1 FROM native_delivery_ends WHERE checkout=? AND run=? AND delivery_id=?")
+      .get(checkout, runtime.delivery.run, runtime.delivery.id);
+    return !!marker || localDeliveryEnded(state, checkout, runtime.delivery);
+  }
+  function assertDispatchOpen(job: Pick<SavedJob, "checkout" | "runtime">) {
+    if (deliveryEnded(job.checkout, job.runtime)) throw new Refused("This native delivery has ended.");
+  }
+  function nativeAbort(job: SavedJob, op: Operation) {
+    if (!nativeHarness(job.runtime) || op.input !== null) return false;
+    if (job.launch === "attempted" && op.seq === 1 && op.state === "ready")
+      return turnAborted(turnFiles(job, "ready"));
+    return job.launch === "bound" && op.state === "submitting" &&
+      turnAborted(turnFiles(job, turnId(markedPrompt(op.marker, op.prompt))));
+  }
+  function headlessReleaseProof(id: string, exhausted: boolean): HeadlessReleaseProof | undefined {
+    const job = byId(id);
+    if (!nativeHarness(job.runtime) || !db.prepare("SELECT 1 FROM jobs WHERE id=? AND pane_key IS NOT NULL").get(id))
+      return;
+    const op = latest(db, id);
+    if (!op) return;
+    const proof = { binding: job.binding, seq: op.seq };
+    if (job.binding && op.state === "completed") return proof;
+    if (exhausted && (job.binding ? nativeTurnInterrupted(op)
+      : job.launch === "refused" && op.seq === 1 && nativeLaunchInterrupted(op)))
+      return { ...proof, interrupted: true };
+    // Ready is either an unclaimed operation or a claim reset before any
+    // external call. An attempted launch with a ready managed prompt can
+    // still be live and is deliberately excluded.
+    if ((nativeAbort(job, op) ||
+        (op.state === "ready" && op.input === null && (job.binding ? job.launch === "bound" : job.launch === "new"))) &&
+        deliveryEnded(job.checkout, job.runtime))
+      return job.binding && op.seq === 1 ? { ...proof, launchOnly: true } : { ...proof, unsent: true };
+  }
   function pinSubmit(id: string, seq: number, binding: Binding) {
     return (
       db
         .prepare(`UPDATE operations SET state='submitting' WHERE job_id=? AND seq=? AND state='ready'
-        AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND binding=?)`)
+        AND EXISTS (SELECT 1 FROM jobs WHERE id=? AND binding=? AND NOT ${closedNativeDelivery})`)
         .run(id, seq, id, JSON.stringify(binding)).changes === 1
     );
+  }
+  function pinLaunch(id: string) {
+    return db.prepare(`UPDATE jobs SET launch='attempted' WHERE id=? AND launch='new' AND NOT ${closedNativeDelivery}`).run(id)
+      .changes === 1;
   }
   return {
     close: () => db.close(),
@@ -269,6 +353,61 @@ export function openJobs(state: string) {
     latest: (id: string) => latest(db, id),
     operation,
     view: (id: string, op?: Operation) => publicView(byId(id), op ?? latest(db, id)),
+    deliveryEnded,
+    admitNativeTurn(job: SavedJob, publish: () => void, claim: "launch" | "retry" | { seq: number; binding: Binding }) {
+      const admit = () => {
+        if (deliveryEnded(job.checkout, job.runtime))
+          throw new NativeDispatchDeferred("This native delivery has ended.", false);
+        if (claim !== "retry" && !(claim === "launch" ? pinLaunch(job.id) : pinSubmit(job.id, claim.seq, claim.binding)))
+          return false;
+        publish();
+        return true;
+      };
+      try {
+        db.exec("PRAGMA busy_timeout = 500");
+        try { return transaction(admit); }
+        finally { db.exec(`PRAGMA busy_timeout = ${jobsWriterTimeoutMs}`); }
+      } catch (error) {
+        if (error instanceof NativeDispatchDeferred) throw error;
+        throw new NativeDispatchDeferred((error as Error).message);
+      }
+    },
+    reconcileNativeAbort(job: SavedJob) {
+      const op = latest(db, job.id);
+      if (!op || !nativeAbort(job, op)) return job;
+      db.exec("PRAGMA busy_timeout = 500");
+      try {
+        return transaction(() => {
+          const current = byId(job.id);
+          const latestOp = latest(db, job.id);
+          if (!latestOp || !nativeAbort(current, latestOp)) return current;
+          if (current.launch === "attempted")
+            db.prepare("UPDATE jobs SET launch='new', failure=NULL WHERE id=?").run(job.id);
+          else
+            db.prepare("UPDATE operations SET state='ready', failure=NULL WHERE job_id=? AND seq=?").run(job.id, latestOp.seq);
+          return byId(job.id);
+        });
+      } catch (error) {
+        throw new NativeDispatchDeferred((error as Error).message);
+      } finally { db.exec(`PRAGMA busy_timeout = ${jobsWriterTimeoutMs}`); }
+    },
+    headlessReleaseProof,
+    endNativeDelivery(checkout: string, run: string, id: string, commit?: () => void) {
+      transaction(() => {
+        db.prepare("INSERT OR IGNORE INTO native_delivery_ends (checkout,run,delivery_id) VALUES (?,?,?)")
+          .run(checkout, run, id);
+        commit?.();
+      });
+    },
+    nativeDeliveryJobs(checkout: string, run: string, id: string) {
+      return db.prepare(`SELECT * FROM jobs WHERE checkout=? AND pane_key IS NOT NULL
+        AND CASE WHEN json_valid(runtime) THEN
+          json_extract(runtime, '$.delivery.run')=? AND json_extract(runtime, '$.delivery.id')=?
+        ELSE 0 END`).all(checkout, run, id)
+        .map(decodeJob)
+        .filter(job => job.runtime.backend !== "paseo" && nativeHarness(job.runtime) &&
+          job.runtime.delivery?.run === run && job.runtime.delivery.id === id);
+    },
     start(input: {
       checkout: string;
       key: string;
@@ -278,6 +417,7 @@ export function openJobs(state: string) {
       pane: string | undefined;
     }) {
       return transaction(() => {
+        assertDispatchOpen({ checkout: input.checkout, runtime: input.runtime });
         const hash = createHash("sha256").update(input.content).digest("hex");
         const row = db
           .prepare("SELECT * FROM jobs WHERE checkout=? AND request_key=?")
@@ -302,7 +442,7 @@ export function openJobs(state: string) {
         const pi = input.runtime.backend !== "paseo";
         if (paneKey && db.prepare("SELECT id FROM jobs WHERE pane_key=?").get(paneKey))
           throw new Refused("Worker pane or slot is reserved by another job.");
-        const socket = pi
+        const socket = pi && !nativeHarness(input.runtime)
           ? join(mkdtempSync(join(realpathSync(tmpdir()), "cbw-")), "worker.json")
           : null;
         db.prepare(`INSERT INTO jobs
@@ -324,12 +464,7 @@ export function openJobs(state: string) {
         return byId(id);
       });
     },
-    pinLaunch(id: string) {
-      return (
-        db.prepare("UPDATE jobs SET launch='attempted' WHERE id=? AND launch='new'").run(id)
-          .changes === 1
-      );
-    },
+    pinLaunch,
     bind(id: string, binding: Binding) {
       db.prepare("UPDATE jobs SET binding=?, launch='bound' WHERE id=? AND launch='attempted'").run(
         JSON.stringify(binding),
@@ -339,6 +474,7 @@ export function openJobs(state: string) {
     // The adapter proved there was no external call. Preserve the key and
     // workspace reservation and allow the next attempt to recheck inventory.
     deferBeforeDispatch(id: string, seq?: number) {
+      if (nativeHarness(byId(id).runtime)) throw new Refused("Native admissions cannot be reset.");
       if (seq === undefined)
         db.prepare(
           "UPDATE jobs SET launch='new' WHERE id=? AND launch='attempted' AND binding IS NULL",
@@ -390,6 +526,28 @@ export function openJobs(state: string) {
         );
       });
     },
+    paneOwner(paneKey: string) {
+      const row = db.prepare("SELECT id FROM jobs WHERE pane_key=?").get(paneKey);
+      return typeof row?.id === "string" ? byId(row.id) : undefined;
+    },
+    exhaustNativeLaunch(id: string, proof: NativeLaunchExhausted) {
+      transaction(() => {
+        const job = byId(id);
+        if (!nativeHarness(job.runtime) || job.launch !== "attempted" || job.binding || operation(id, 1).state !== "ready")
+          return;
+        db.prepare("UPDATE jobs SET launch='refused', failure=? WHERE id=?").run(proof.message, id);
+        // Sequence 1 was waiting for the binding. Keep the accepted launch
+        // prompt as terminal evidence without claiming the managed prompt.
+        db.prepare("UPDATE operations SET state='refused', failure=?, input=? WHERE job_id=? AND seq=1")
+          .run(proof.message, proof.acceptedPrompt, id);
+      });
+    },
+    releaseHeadless(id: string, proof: HeadlessReleaseProof) {
+      transaction(() => {
+        if (!isDeepStrictEqual(headlessReleaseProof(id, proof.interrupted === true), proof)) return;
+        db.prepare("UPDATE jobs SET pane_key=NULL WHERE id=?").run(id);
+      });
+    },
     pinSubmit,
     claimSend(id: string, key: string, content: string, binding: Binding, checkReady: () => void) {
       return transaction(() => {
@@ -409,18 +567,22 @@ export function openJobs(state: string) {
           op = insertOperation(id, key, (prior?.seq ?? 0) + 1, content);
         }
         // Both checks must succeed before a new key becomes visible to another controller.
+        const native = nativeHarness(byId(id).runtime);
+        if (native && !db.prepare("SELECT pane_key FROM jobs WHERE id=? AND pane_key IS NOT NULL").get(id))
+          throw new Refused("This completed headless worker released its slot.");
         checkReady();
-        if (!pinSubmit(id, op.seq, binding))
+        if (!native && !pinSubmit(id, op.seq, binding))
           throw new Refused("Worker binding changed. Inspect job status.");
         return { op, claimed: true };
       });
     },
     receipt(id: string, seq: number, receipt: Receipt) {
-      db.prepare(`UPDATE operations SET input=?, output=?, state=?, failure=NULL WHERE job_id=? AND seq=?
+      db.prepare(`UPDATE operations SET input=?, output=?, state=?, failure=? WHERE job_id=? AND seq=?
         AND state IN ('submitting','accepted')`).run(
         receipt.input,
         receipt.output,
-        receipt.output ? "completed" : "accepted",
+        receipt.interrupted ? "refused" : receipt.output ? "completed" : "accepted",
+        receipt.interrupted ? nativeInterruptionFailure : null,
         id,
         seq,
       );

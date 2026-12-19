@@ -101,7 +101,7 @@ Tell me who it helps and how to test it. Keep it in chat.
 | --- | --- | --- |
 | Plan a change in chat | One signed-in assistant | [Chat setup](#set-up-from-chat) |
 | Keep a reviewed change in your project | A configured host with a builder, independent review, and a project check | [Paseo or Herdr](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) · [Orca](docs/orca.md#switch-a-local-delivery) |
-| Open a reviewed GitHub pull request (PR) | Paseo, the agents for each role, and GitHub write access | [Try a small issue](docs/delivery-handbook.md) · [See a real PR](https://github.com/0xroylee/caffeine/pull/189) |
+| Open a reviewed GitHub pull request (PR) | A configured host, independently reviewed evidence and GitHub write authorization | [Paseo quick start](docs/delivery-handbook.md) · [Herdr and Orca handoff](docs/cli-reference.md#authorize-a-host-pr) |
 | Start in a group conversation | A Slack or Lark connection and a delivery host | [Chat plugins](docs/plugins.md) |
 
 Before work starts, Caffeine summarizes the change and tests in a brief. Confirm the brief and specify whether Caffeine may create an issue, commit, push, or open a PR. [Delivery permissions](skills/deliver-task/references/safety-boundaries.md#1-authorization)
@@ -160,30 +160,44 @@ This optional loop improves the Blueprint itself. For example, you can try a new
 
 Choose a runtime during installation or run `caffeine runtime link` later. Use `caffeine runtime list` to see which tools Caffeine detects on your machine.
 
-| Delivery runtime | Harnesses | Default models | Output |
-| --- | --- | --- | --- |
-| [Paseo](https://paseo.sh) | Claude Code coordinates, Codex builds, Pi reviews | Sonnet 5.5 or Opus 5.5, GPT-6.1 Terra or GPT-6 Luna, GPT-6.2 Sol | Reviewed local change or authorized PR through the [GitHub publication plugin](docs/plugins.md#select-the-publication-plugin) |
-| [Herdr](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr) | Pi in dedicated panes | Provider and model from the host’s Pi settings | Reviewed local change |
-| [Orca](docs/orca.md#switch-a-local-delivery) | Pi in a dedicated Orca profile | Provider and model from the host’s Pi settings | Reviewed local change |
+### Choose a runtime
 
-See the [Paseo account setup](docs/delivery-handbook.md#set-up-a-paseo-host) and [role settings](skills/intake-task/references/routes.md) for alternative models, reasoning effort and fast mode.
+| Delivery runtime | Harnesses | Default or example models | Output |
+| --- | --- | --- | --- |
+| Paseo | Claude Code coordinates, Codex builds, Pi reviews | Sonnet 5.5 or Opus 5.5, GPT-6.1 Terra or GPT-6 Luna, GPT-6.2 Sol | Reviewed local change (tested with simulated hosts) or GitHub PR (tested live) |
+| Herdr | Claude Code, Codex or Pi by role | Claude Sonnet, GPT Sol, or the host's configured Pi model | Reviewed local change (tested live with native harnesses) or same-repository PR delivery (tested live with a local Git remote and a file-based publication plugin). GitHub PRs tested with a controlled double. |
+| Orca | Claude Code, Codex or Pi by role | Claude Sonnet, GPT Sol, or the host's configured Pi model | Reviewed local change or same-repository PR (tested with a controlled double) |
+
+Use Sonnet for native Claude Code review. See the [fast and effort limits](docs/runtime-adapter-plan.md#native-claude-code-and-codex-delivery) and [Paseo account setup](docs/delivery-handbook.md#set-up-a-paseo-host).
 
 ### Built-in Blueprint presets
 
-| Preset | What runs | Result |
-| --- | --- | --- |
-| `delivery` | Planning, implementation, checks and independent review on the selected runtime | Reviewed change. Managed PR delivery requires Paseo and permission to publish. |
-| `review` | Claude CLI compares a tracked diff with the brief | Advisory review report |
-| `triage` | Claude CLI evaluates a ticket | Suggested next step |
+| Preset | Outcome | Paseo | Herdr | Orca |
+| --- | --- | --- | --- | --- |
+| `delivery` | Reviewed local change or separately authorized PR | PR tested live. Local delivery tested with simulated hosts | Local delivery tested live. PR delivery tested live with a local Git remote and a file-based publication plugin. GitHub PRs tested with a controlled double. | Tested with a controlled double |
+| `review` | Read-only review report | Tested with simulated hosts | Tested live through a linked default | Tested with a controlled double |
+| `triage` | Read-only ticket recommendation | Tested with simulated hosts | Tested live through a linked default | Tested with a controlled double |
 
-Review and triage use Claude Haiku 5.5 by default and run without a linked runtime. An advisory report cannot approve delivery.
+Review and triage use the chosen runtime when you select a named Blueprint or link a host. Without a runtime choice, they use the direct Claude judge. Use `--direct` to choose that judge explicitly. Advisory reports grant no publication authority.
 
-Save a [named Blueprint](docs/executable-blueprints.md#named-blueprints) in your project or personal settings. Run `caffeine blueprint list --repo .` to see both. To try a different runtime for one run, preview it first, for example `caffeine blueprint preview delivery --repo . --runtime herdr`.
+1. Install Caffeine, then use `caffeine runtime list` to check the runtime tools and `caffeine runtime link` to select a default. Install and sign in to your chosen runtime and model tools separately.
+2. Register trusted check commands and dedicated slots on the [native host](docs/runtime-adapter-plan.md#native-claude-code-and-codex-delivery). Save reusable role choices in a [named Blueprint](docs/executable-blueprints.md#named-blueprints).
+3. Preview a one-run runtime override from your project.
+
+```sh
+caffeine blueprint preview delivery --repo . --runtime herdr
+```
 
 <a id="what-has-been-tested"></a>
 
 <details>
 <summary>Default agents, models, and delivery evidence</summary>
+
+On Herdr, a live local run used Claude Code Sonnet 5.5 High for planning and review and Codex GPT-6.2 Sol Low for building. It passed with the optional review skipped. A separate live run used Haiku 5.5 Low for planning and building and Codex GPT-6.2 Sol Low for review. It also passed. Haiku 5.5 Low omitted the required footer twice when assigned to review. Caffeine held that run for insufficient evidence. Use Sonnet when Claude Code reviews a native delivery.
+
+Paseo's existing managed GitHub PR path was tested live. In a separate live Herdr 0.9.0 run, the named Blueprint used Claude Code Sonnet 5.5 High for planning and review and Codex GPT-6.2 Sol Low for building. It pushed one fresh branch to an isolated local bare Git repository and published through the file-based test plugin. The read-only status check verified the remote commit and reviewed tree. The GitHub PR path for Herdr and Orca uses controlled doubles. The new Orca Blueprint combinations also use controlled doubles.
+
+Standalone review used Claude Code Haiku 5.5 Low and standalone triage used Codex GPT-6.2 Sol Low through a linked Herdr default. Both reruns returned the identical saved report, and the checkout stayed unchanged. Those probes establish routing and replay. Use Sonnet for required native delivery review.
 
 The default Paseo workflow uses these accounts.
 
@@ -200,7 +214,7 @@ Check the [complete defaults and alternatives](skills/intake-task/references/rou
 | **Models** | Claude runs through Claude Code, GPT through Codex or Pi, and DeepSeek or GLM through OpenCode. OpenCode route verification is tested on fixtures only. |
 | Supervised delivery | [Issue #17 became PR #21](https://github.com/0xroylee/caffeine/pull/21). A [Lark request became PR #41](https://github.com/0xroylee/caffeine/pull/41) with one host recovery. |
 | Unattended delivery after confirmation | On December 18, 2026, [PR #189](https://github.com/0xroylee/caffeine/pull/189) merged about five minutes after delivery started, with independent review and no intervention after dispatch. [PR #183](https://github.com/0xroylee/caffeine/pull/183) and [PR #185](https://github.com/0xroylee/caffeine/pull/185) also merged after review. PR #185 includes the first real Benchmark run. These examples all come from this repository. |
-| Local hosts | [Runtime tests](docs/runtime-adapter-plan.md#v1-support-targets) cover specific versions on Apple silicon macOS. Herdr used a simulated model. The [Orca exercise](docs/orca.md#evidence-and-recovery) used a local test model. |
+| Local hosts | [Runtime tests](docs/runtime-adapter-plan.md#v1-support-targets) cover specific versions on Apple silicon macOS. Earlier Pi tests on Herdr used a simulated model. The [Orca exercise](docs/orca.md#evidence-and-recovery) used a local test model. |
 
 </details>
 

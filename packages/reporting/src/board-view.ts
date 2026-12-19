@@ -1,5 +1,7 @@
 import { readWorkflow, type Workflow } from "@caffeine/core/workflow/engine";
-import { latestProgress } from "@caffeine/core/checkpoints";
+import { decodeExecutionProgress, latestProgress, type ExecutionProgress } from "@caffeine/core/checkpoints";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ReportingCapability } from "@caffeine/plugin-contract";
 import type { LarkViews } from "@caffeine/core/shared/lark-views";
 import type { Blueprint } from "./board-blueprint.ts";
@@ -40,6 +42,7 @@ export type BoardView = {
   workflow?: Workflow | undefined;
   progress?: ReturnType<typeof readProgress>;
   progressNotice?: string;
+  execution?: ExecutionProgress;
   events: Event[];
   workers: { role: string; id: string; details?: string }[];
   agents: Agent[];
@@ -83,6 +86,7 @@ export function loadLocalProgress(view: BoardView, run: string) {
   try {
     view.progress = readProgress(run);
     view.workflow = readWorkflow(run);
+    loadExecution(view, run);
     // Older Orca controllers saved the Herdr default; keep snapshots immutable.
     if (view.workflow?.runtime === "orca" && view.progress?.data.title === "Local Herdr delivery")
       view.progress = {
@@ -91,5 +95,13 @@ export function loadLocalProgress(view: BoardView, run: string) {
       };
   } catch {
     view.progressNotice = "Progress unavailable. Check the run directory and latest saved revision.";
+  }
+}
+
+export function loadExecution(view: BoardView, run: string) {
+  try { view.execution = decodeExecutionProgress(JSON.parse(readFileSync(join(run, "execution.json"), "utf8"))); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      view.notices.push("Execution settings unavailable. Saved data was retained.");
   }
 }

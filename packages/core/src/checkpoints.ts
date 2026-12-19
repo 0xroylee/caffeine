@@ -27,6 +27,16 @@ const checkpoint = S.Struct({
   round: S.optionalKey(positive),
   reviews: S.optionalKey(S.NonEmptyArray(review)),
 });
+const route = S.Struct({ provider: label, model: label, effort: S.optionalKey(label), fast: S.optionalKey(S.Boolean) });
+const execution = S.Struct({
+  blueprint: S.optionalKey(label),
+  publication: S.optionalKey(S.Struct({ plugin: label, state: label, prUrl: S.optionalKey(label) })),
+  roles: S.Array(S.Struct({
+    role: label, requested: S.optionalKey(route), effective: S.optionalKey(route), session: S.optionalKey(label),
+  })),
+});
+export type ExecutionProgress = typeof execution.Type;
+export const decodeExecutionProgress = S.decodeUnknownSync(execution);
 const snapshot = S.Struct({
   schemaVersion: S.Literal(1),
   revision: positive,
@@ -34,6 +44,7 @@ const snapshot = S.Struct({
   issue: S.optionalKey(label),
   title: label,
   action: S.NullOr(label),
+  execution: S.optionalKey(execution),
   units: S.NonEmptyArray(
     S.Struct({
       id,

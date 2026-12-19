@@ -1,6 +1,6 @@
 # Caffeine
 
-Caffeine coordinates implementation, checks and independent review on Paseo or Herdr. You can keep a local change or authorize a pull request (PR) on Paseo. [Components and terms](../../README.md#components-and-terms)
+Caffeine coordinates implementation, checks and independent review on Paseo, Herdr or Orca. You can keep a reviewed local change or authorize a pull request (PR). [Components and terms](../../README.md#components-and-terms)
 
 | I want to… | Start here |
 | --- | --- |
@@ -28,7 +28,7 @@ If the reply gets lost, stay in the same chat and say **“Check the status of t
 
 ### From Lark
 
-[Install the optional Lark plugin](../../runtime/lark/README.md#install-the-listener) for group intake and reports. Delivery from a thread uses Paseo.
+[Install the optional Lark plugin](../../runtime/lark/README.md#install-the-listener) for group intake and reports. Delivery from a thread follows the [shared host selection](../../docs/plugins.md#select-the-delivery-host).
 
 1. In a new group message, select your Caffeine bot from the **@** menu and describe the task. With the [intake interview](../../runtime/lark/README.md#configure-the-intake-interview) enabled, the bot asks about unresolved decisions and gives options. A clear task goes straight to a brief.
 2. In its reply thread, mention the bot on each reply. Choose an option or answer in your own words. Team members can send **確認需求** to save their brief on the Board. The configured requester can send **確認，只建 Issue** to receive a GitHub issue link for their own task.
@@ -47,7 +47,7 @@ Follow the [delivery handbook](../../docs/delivery-handbook.md) for the workflow
 | Lost reply | Separate live Paseo tests recovered the original run after a lost launch reply and confirmed the original assignment after a lost send reply. Concurrent confirmations and missing evidence also have [automated tests with a simulated dispatcher](../../tests/runtime/dispatch-once.test.ts). |
 | Fix and review again | [PR #41's review record](https://github.com/0xroylee/caffeine/pull/41) shows that the first review found two problems. One correction fixed both and the second review passed. A live run that ends with a blocker in round 2 and opens a sub-issue remains unverified. |
 
-The [benchmark](../../packages/core/src/bench/initial-delivery.ts) measures local handoff and retry time. A fully unattended issue-to-PR run is still unverified.
+The [benchmark](../../packages/core/src/bench/initial-delivery.ts) measures local handoff and retry time. The README records the [live and fixture evidence](../../README.md#supported-runtimes-and-models) for each portable route.
 
 <details>
 <summary>Issue forms and workflow steps</summary>
@@ -114,3 +114,5 @@ node skills/intake-task/scripts/skill-scope.mjs --catalog
 ### Scorers and benchmarks
 
 Run `caffeine bench init` to add starter scorers and `caffeine bench check` to validate scorer and benchmark files. Both accept `--repo DIR`. Grades are report only; intake does not read these files. Run `caffeine score --pr 123 [--pr 456] [--scorer task-compliance] [--repo DIR] [--brief FILE] [--fresh]` to grade PRs, and `caffeine score report [--repo DIR] [--json]` to summarize saved scores. `--brief` accepts one PR; `--max-chars N` changes the limit for the rubric body, brief and diff. Scores are stored in `$XDG_STATE_HOME/caffeine/scores` (or `~/.local/state/caffeine/scores`). See [repository settings](../../skills/intake-task/references/repo-config.md#scorers-and-benchmarks).
+
+Herdr and Orca accept a [confirmed PR handoff](../../docs/cli-reference.md#authorize-a-host-pr) for same-repository publication. The delivery bundle invokes the installed publisher separately.

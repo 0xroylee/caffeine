@@ -1,3 +1,4 @@
+import { deliveryHosts } from "./delivery-hosts.ts";
 import type { PiRuntimeAdapter } from "./adapter.ts";
 import type { Plugin, PluginManifest } from "@caffeine/plugin-contract";
 import { existsSync } from "node:fs";
@@ -121,14 +122,7 @@ async function current(job: SavedJob) {
 }
 
 export const herdrRuntime: PiRuntimeAdapter = {
-  delivery: {
-    title: "Local Herdr delivery",
-    panePattern: /^w[1-9]\d*:p[1-9]\d*$/,
-    fixedTarget: true,
-    observationRefusal: "record",
-    review: { mode: "concurrent" },
-    readReply: deliveryReply,
-  },
+  delivery: { ...deliveryHosts.herdr, readReply: deliveryReply },
   async launch(job) {
     const { runtime, pane, socket, session, token } = settings(job);
     piHarness.verifySavedSession(job, session);
@@ -161,9 +155,10 @@ export const herdrRuntime: PiRuntimeAdapter = {
     );
     if (!existsSync(integration))
       throw new Refused("Install Herdr's bundled Pi integration first.");
-    call(
-      job,
+    command(
+      "herdr",
       [
+        "--session", runtime.session,
         "agent",
         "start",
         name(job),
@@ -179,7 +174,7 @@ export const herdrRuntime: PiRuntimeAdapter = {
         "--model",
         runtime.model,
         ...(runtime.delivery
-          ? ["--no-context-files", "--no-prompt-templates", "--thinking", "off"]
+          ? ["--no-context-files", "--no-prompt-templates", "--thinking", runtime.harness === "pi" ? runtime.thinking ?? "off" : "off"]
           : []),
         "--no-mcp",
         "--no-extensions",
@@ -198,7 +193,7 @@ export const herdrRuntime: PiRuntimeAdapter = {
         "--caffeine-worker-session",
         session,
       ],
-      runtime.startTimeoutMs + 2000,
+      job.checkout, runtime.startTimeoutMs + 2000,
     );
   },
   async find(job) {

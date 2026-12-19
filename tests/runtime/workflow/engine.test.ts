@@ -74,7 +74,8 @@ test("the same custom graph, correction, re-review and checkpoint trace across r
 });
 test("corrupt snapshots, capability mismatches, stale approvals and removed safeguards fail closed", () => {
   const f = make("herdr");
-  expect(() => createWorkflow({ ...f, target: "pr" })).toThrow(/Paseo/);
+  for (const runtime of ["herdr", "orca"] as const)
+    expect(createWorkflow({ ...f, runtime, target: "pr" }).target).toBe("pr");
   expect(() => createWorkflow({ ...f, policy: { delivery: { target: "pr" } } })).toThrow(/target/);
   expect(() => validateWorkflow({ ...f, stage: "end" })).toThrow(/disagree/);
   const result = replay(f);

@@ -6,11 +6,19 @@ import { runMain } from "@caffeine/core/shared/cli";
 import { checkAcceptance, isGitOid } from "@caffeine/core/intake-task/checkpoint-review";
 import { repositoryPublication, resolveBaseline } from "@caffeine/core/intake-task/repo-config";
 import { openReviewedPrEffect, verifyPublication } from "@caffeine/publication/open-reviewed-pr";
+import { selectPublisherId } from "@caffeine/publication/selection";
 import { checkTarget, deliveryRuntime } from "@caffeine/core/shared/runtime-selection";
 import { validatePaseoPublication } from "@caffeine/delivery/paseo";
 
 export { checkAcceptance };
 export { openReviewedPr } from "@caffeine/publication/open-reviewed-pr";
+// Used through this installed bundle by the host controller. The CLI path
+// below continues to require the existing Paseo evidence checks.
+export const hostPublisher = {
+  select: selectPublisherId,
+  publish: (input: Parameters<typeof openReviewedPrEffect>[0]) => Effect.runPromise(openReviewedPrEffect(input)),
+  verify: verifyPublication,
+};
 function readGateFile(file: string | undefined, format?: "json"): any {
   if (!file) return;
   try {

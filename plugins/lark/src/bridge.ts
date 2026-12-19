@@ -20,7 +20,7 @@ import { createIntake } from "./intake.ts";
 import { createIssueFlow } from "./github.ts";
 import { isCombinedConfirmation, issueReference, type Tracker } from "@caffeine/messaging/github";
 import { createDeliveryQueue } from "@caffeine/messaging/delivery-queue";
-import { createPaseoDelivery } from "@caffeine/messaging/paseo-delivery";
+import { createDeliveryBackend } from "@caffeine/messaging/host-delivery";
 import { createProgress, reportPeriod } from "./progress.ts";
 import { groupDirectory } from "./state-paths.ts";
 import { createPluginFlow } from "@caffeine/messaging/flow";
@@ -289,7 +289,7 @@ export function openBridge({
     const delivery = deliveryStateDir
       ? {
           stateDir: deliveryStateDir,
-          backend: deliveryBackend ?? createPaseoDelivery({
+          backend: deliveryBackend ?? createDeliveryBackend({
             repo: deliveryRepo,
             stateDir: deliveryStateDir,
             base: deliveryBase || undefined,

@@ -37,6 +37,7 @@ const larkImports = new Set([
   "packages/messaging/src/delivery-queue",
   "packages/messaging/src/flow",
   "packages/messaging/src/github",
+  "packages/messaging/src/host-delivery",
   "packages/messaging/src/outbound",
   "packages/messaging/src/paseo-delivery",
   "packages/messaging/src/run-paths",
@@ -81,7 +82,8 @@ function inspect(file: string, source: string, packageDir = root) {
       if (
         call &&
         !(
-          file === "packages/core/src/shared/lark-views.ts" &&
+          (file === "packages/core/src/shared/lark-views.ts" ||
+            file === "apps/cli/src/delivery-main.ts") &&
           call.getText(syntax) === "import(entry.href)"
         )
       )

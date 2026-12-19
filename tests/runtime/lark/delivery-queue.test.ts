@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { DeliveryResult } from "@caffeine/messaging/contracts";
 import { createDeliveryQueue } from "@caffeine/messaging/delivery-queue";
+import { createDeliveryBackend } from "@caffeine/messaging/host-delivery";
+import { nativeFixture } from "../workers/native-harness-fixture.ts";
+import { execFileSync } from "node:child_process";
 
 for (const reason of [
   "Independent reviewer report could not be verified.",
@@ -680,4 +683,249 @@ test("reconcile starts work before an immediate close", async () => {
     await pending;
     assert.equal(calls, 1);
   } finally { db.close(); }
+});
+
+for (const [runtime, scenario] of [
+  ["herdr", "named"], ["orca", "named"], ["herdr", "pi-default"], ["orca", "pi-default"],
+  ["herdr", "lost-publication"], ["orca", "repair-publication"],
+] as const) test(`confirmed ${runtime} queue: ${scenario} preserves scope, owner and publication recovery`, async () => {
+  const f = nativeFixture();
+  const stateDir = join(f.root, "queue");
+  const previous = Object.fromEntries([...Object.keys(f.env), "NODE_OPTIONS"].map(key => [key, process.env[key]]));
+  Object.assign(f.env, { CAFFEINE_DELIVERY_STATE: stateDir });
+  Object.assign(process.env, f.env);
+  const db = new DatabaseSync(join(f.root, "receipts.sqlite"));
+  db.exec("CREATE TABLE threads(root TEXT PRIMARY KEY,board_id TEXT)");
+  const pi = scenario === "pi-default";
+  const lost = scenario === "lost-publication";
+  const repair = scenario === "repair-publication";
+  const root = repair ? "root-b" : "root-a";
+  const peer = repair ? "root-a" : "root-b";
+  db.prepare("INSERT INTO threads VALUES(?,?)").run(root, root);
+  db.prepare("INSERT INTO threads VALUES(?,?)").run(peer, peer);
+  const notices: string[] = [];
+  let verifiedStarts = 0;
+  let beforePublish = lost;
+  let afterPublish = lost;
+  let beforeNotice = repair;
+  let afterNotice = repair;
+  let uncertain = false;
+  let confirmed = false;
+  const realBackend = createDeliveryBackend({ repo: "org/native", stateDir, base: "main" });
+  const backend = { ...realBackend, async advance(job: Parameters<typeof realBackend.advance>[0]) {
+    assert.equal(job.root, root);
+    const run = job.expectedRunId && join(stateDir, "org/native/42", job.expectedRunId);
+    if (beforePublish && run && existsSync(join(run, "publication/push.receipt.json"))) {
+      beforePublish = false;
+      throw new Error("Controller stopped before publication");
+    }
+    const outcome = await realBackend.advance(job);
+    if (afterPublish && outcome.state === "review-ready") {
+      afterPublish = false;
+      const receipt = JSON.parse(readFileSync(join(run!, "publication/push.intent.json"), "utf8"));
+      const baseline = f.git("rev-parse", "HEAD");
+      execFileSync("/usr/bin/git", ["--git-dir", join(f.root, "remote.git"), "update-ref", "refs/heads/" + receipt.branch, baseline],
+        { env: f.env });
+      throw new Error("Publication response lost before the queue saved it");
+    }
+    return outcome;
+  } };
+  const open = () => createDeliveryQueue({
+    db, stateDir, backend,
+    issues: { enabledFor: () => true, row: () => undefined },
+    verifyStart: async () => { verifiedStarts++; },
+    receipt: (_root, event) => event === "implementation-pr-v1" && uncertain && !confirmed
+      ? "pending" : notices.includes(event) ? "sent" : null,
+    send: async (recipient, event) => {
+      assert.equal(recipient, root);
+      if (event === "implementation-pr-v1" && beforeNotice) {
+        beforeNotice = false;
+        throw new Error("Notice interrupted before sending");
+      }
+      notices.push(event);
+      if (event === "implementation-pr-v1" && afterNotice) {
+        afterNotice = false;
+        uncertain = true;
+        throw new Error("Notice response lost after sending");
+      }
+      return { state: "sent", sentAt: 100 };
+    },
+  })!;
+  let queue = open();
+  try {
+    const bare = join(f.root, "remote.git"), origin = "https://github.com/org/native.git";
+    execFileSync("/usr/bin/git", ["init", "--bare", "-q", "--template=", bare], { env: f.env });
+    f.git("config", "user.name", "Fixture");
+    f.git("config", "user.email", "fixture@example.com");
+    f.git("remote", "add", "origin", origin);
+    f.git("config", "url." + bare + ".insteadOf", origin);
+    f.git("push", "-q", "origin", "HEAD:refs/heads/main");
+    const config = join(f.repo, ".caffeine");
+    mkdirSync(config);
+    writeFileSync(join(config, "factory.yaml"), `schemaVersion: "0.1"
+name: fixture
+repositories: []
+workerDefaults: {model: auto}
+x-caffeine:
+  runtime: ${runtime}
+  requiredChecks: [unit]
+  publication: {plugin: file-publication}
+  blueprints:
+    ship:
+      extends: delivery
+      target: pr
+      routes:
+        build: {provider: codex, model: codex-fixture, effort: low, fast: true}
+        review: {provider: claude, model: claude-fixture, effort: low}
+`);
+    for (const role of ["coordinator-long", "build", "plan", "review"]) {
+      const dir = join(config, "workers", role);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "worker.md"), role === "coordinator-long" ? "---\nworkerRole: foreman\n---\n" : "---\n---\n");
+    }
+    f.git("add", ".");
+    f.git("commit", "-qm", "fixture factory");
+    writeFileSync(join(f.host, "host.json"), JSON.stringify({ ...f.trusted,
+      publication: { bindings: [{ repo: "org/native", plugin: "file-publication" }] } }));
+    if (pi) {
+      const workers = f.env.CAFFEINE_WORKER_CONFIG;
+      writeFileSync(workers, readFileSync(workers, "utf8").replaceAll("enabled: true,", "enabled: true, provider: openai-codex, model: fixture,"));
+      writeFileSync(join(f.home, "pi-build"), "yes");
+    }
+    const fault = join(f.home, "publication-denied");
+    if (repair) {
+      const hook = join(f.root, "publication-denial.cjs");
+      writeFileSync(hook, `const fs = require("node:fs"), read = fs.readFileSync;
+let reads = 0;
+fs.readFileSync = function(file, ...args) {
+  if (String(file).includes("/test-file-publication/") && ++reads === 2) {
+    fs.writeFileSync(${JSON.stringify(fault)}, String(file));
+    fs.chmodSync(file, 0);
+  }
+  return read.call(this, file, ...args);
+};
+require("node:module").syncBuiltinESMExports();
+`);
+      process.env.NODE_OPTIONS = "--require=" + hook;
+    }
+    const unsupported = await realBackend.advance({ root: "unsupported", issueUrl: "https://github.com/org/native/issues/41",
+      request: "request", accepted: "Delivery blueprint: ship\nDelivery runtime: paseo", blueprint: "delivery" });
+    assert.deepEqual(unsupported, { state: "blocked", reason: "Managed tickets use built-in delivery." });
+    const foreign = join(f.home, "foreign-herdr-pane");
+    if (runtime === "herdr" && !pi) writeFileSync(foreign, "w1:p1");
+    if (!pi) writeFileSync(join(f.home, "reject-native-review"), "once");
+    db.prepare(`INSERT INTO implementation_jobs(root,issue_url,request,accepted,verify_start)
+      VALUES(?,'https://github.com/org/native/issues/42','Rename the greeting to Sunflower329.',?,1),
+            ('damaged','https://github.com/org/native/issues/43',X'BAD0','Fix this.',1)`)
+      .run(root, "Check VIOLET284." + (pi ? "" : "\nDelivery blueprint: ship"));
+    db.prepare(`INSERT INTO implementation_jobs(root,issue_url,request,accepted,state,run_id,pr_url,notified,final_notice)
+      VALUES(?,'https://github.com/org/native/issues/44','old request','old acceptance','review-ready','paseo-legacy',
+      'https://github.com/org/native/pull/49',1,'sent')`).run(peer);
+    const peerRow = () => db.prepare("SELECT * FROM implementation_jobs WHERE root=?").get(peer);
+    const completed = peerRow();
+    const poll = async () => {
+      db.prepare("UPDATE implementation_jobs SET next_at=0 WHERE root=?").run(root);
+      await queue.reconcile();
+    };
+    const damaged = db.prepare("SELECT * FROM implementation_jobs WHERE root='damaged'").get();
+    await queue.reconcile();
+    const id = queue.status(root)?.runId;
+    assert.match(id ?? "", /^host-[a-f0-9]{64}$/);
+    const deadline = db.prepare("SELECT attempts,next_at FROM implementation_jobs WHERE root=?");
+    for (let i = 0; runtime === "herdr" && !pi && i < 5 && deadline.get(root)?.attempts === 0; i++) await poll();
+    const delayed = deadline.get(root);
+    const attempts = runtime === "herdr" && !pi ? 1 : 0;
+    assert.equal(delayed?.attempts, attempts);
+    assert.ok(Number(delayed?.next_at) > Date.now());
+    assert.equal(queue.status("damaged")?.state, "needs-attention");
+    assert.deepEqual(db.prepare("SELECT * FROM implementation_jobs WHERE root='damaged'").get(), damaged);
+    const run = join(stateDir, "org/native/42", id!);
+    const record = join(f.env.CAFFEINE_WORKER_STATE, "delivery-" + createHash("sha256").update(run).digest("hex") + ".sqlite");
+    renameSync(record, record + ".unavailable");
+    try {
+      await poll();
+      assert.equal(queue.status(root)?.runId, id);
+      assert.equal(deadline.get(root)?.attempts, attempts + 1);
+    } finally { renameSync(record + ".unavailable", record); }
+    await queue.close();
+    queue = open();
+    if (runtime === "herdr" && !pi) unlinkSync(foreign);
+    for (let i = 0; i < 40 && !notices.includes("implementation-pr-v1") && queue.status(root)?.state !== "blocked"; i++) {
+      await poll();
+      assert.equal(queue.status(root)?.runId, id);
+    }
+    assert.deepEqual(peerRow(), completed);
+    if (lost) {
+      assert.equal(beforePublish || afterPublish, false);
+      assert.equal(queue.status(root)?.reason, "Remote branch head mismatch.");
+      assert.ok(!notices.includes("implementation-pr-v1"));
+      return;
+    }
+    const publicationReceipt = join(run, "publication/publish.receipt.json");
+    if (repair) {
+      assert.equal(queue.status(root)?.state, "blocked");
+      assert.ok(!notices.includes("implementation-pr-v1"));
+      const pluginRecord = readFileSync(fault, "utf8");
+      delete process.env.NODE_OPTIONS;
+      chmodSync(pluginRecord, 0o600);
+      const original = readFileSync(pluginRecord, "utf8");
+      // Publication would reopen host settings. Receipt-only recovery must not.
+      writeFileSync(join(f.host, "host.json"), "{unreadable binding");
+      assert.equal(existsSync(publicationReceipt), false);
+      const verify = f.run("delivery", "status", "--verify-publication", "--run", run, "--json");
+      assert.equal(JSON.parse(verify.stdout).publication.state, "verified-pending-receipt");
+      assert.equal(existsSync(publicationReceipt), false);
+      await queue.close();
+      queue = open();
+      for (let i = 0; i < 4 && !uncertain; i++) await poll();
+      assert.ok(uncertain);
+      await queue.close();
+      queue = open();
+      await poll();
+      assert.equal(queue.status(root)?.finalNotification, "pending");
+      confirmed = true;
+      await poll();
+      assert.equal(queue.status(root)?.finalNotification, "sent");
+      assert.equal(readFileSync(pluginRecord, "utf8"), original);
+      assert.deepEqual(peerRow(), completed);
+    }
+    assert.equal(queue.status(root)?.state, "review-ready");
+    assert.equal(verifiedStarts, 1);
+    assert.deepEqual(notices, ["implementation-start-v1", "implementation-pr-v1"]);
+    const assignments = f.calls().filter(call => /Plan the confirmed task|Implement only|Review-assignment:/.test(call.prompt));
+    assert.ok(assignments.length >= 3);
+    for (const { prompt } of assignments) assert.match(prompt, /Sunflower329[\s\S]*VIOLET284/);
+    if (!pi) assert.equal(f.calls().filter(call => call.kind === "build").length, 2);
+    assert.match(readFileSync(publicationReceipt, "utf8"), /file-publication/);
+    const scoped = f.run("job", "list", "--scope", f.root, "--json");
+    assert.equal(scoped.status, 0, scoped.stderr);
+    const managed = JSON.parse(scoped.stdout).managed;
+    assert.equal(managed.find((job: { target: string }) => job.target === id)?.owner, runtime);
+    assert.equal(managed.find((job: { target: string }) => job.target === "paseo-legacy")?.owner, "paseo");
+    if (pi) return;
+    const board = f.run("board", "--run", run, "--view", "workers", "--snapshot");
+    assert.equal(board.status, 0, board.stderr);
+    for (const text of ["project:ship", "codex-fixture", "claude-fixture", "requested", "effective", "file-publication", "published"])
+      assert.ok(board.stdout.includes(text), text + " missing from " + board.stdout);
+  } finally {
+    await queue.close();
+    db.close();
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    f.close();
+  }
+}, 60000);
+
+test("damaged queue bytes and guard fields stay untouched on Bun and Node", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "queue-row-validation-"));
+  try {
+    const fixture = join(import.meta.dirname, "damaged-queue.fixture.ts");
+    writeFileSync(join(directory, "package.json"), '{"name":"caffeine","type":"module"}\n');
+    const bundle = await Bun.build({ entrypoints: [fixture], target: "node", format: "esm", outdir: directory });
+    assert.equal(bundle.success, true, bundle.logs.join("\n"));
+    execFileSync(process.execPath, [fixture], { cwd: directory, stdio: "pipe" });
+    execFileSync("node", [bundle.outputs[0]!.path], { cwd: directory, stdio: "pipe" });
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });

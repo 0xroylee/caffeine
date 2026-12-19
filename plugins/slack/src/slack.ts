@@ -7,7 +7,7 @@ import { Chat, type Message, type Thread } from "chat";
 import { createMemoryState } from "@chat-adapter/state-memory";
 import { createSlackAdapter, type SlackAdapterConfig } from "@chat-adapter/slack";
 import { githubTracker, type Tracker } from "@caffeine/messaging/github";
-import { createPaseoDelivery } from "@caffeine/messaging/paseo-delivery";
+import { createDeliveryBackend } from "@caffeine/messaging/host-delivery";
 import { createPluginFlow } from "@caffeine/messaging/flow";
 import { durableTransport } from "@caffeine/messaging/outbound";
 import { selectTicketTracker, slackConfig, type SlackConfig } from "@caffeine/messaging/config";
@@ -139,7 +139,7 @@ export function openSlack(
         const transport = plugin.implementations.messaging;
         const backend = config.deliveryStateDir
           ? (dependencies.backend?.(channel.githubRepo, config.deliveryStateDir) ??
-              createPaseoDelivery({
+              createDeliveryBackend({
                 repo: channel.githubRepo,
                 stateDir: config.deliveryStateDir,
               }))

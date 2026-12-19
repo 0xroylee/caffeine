@@ -54,13 +54,13 @@ caffeine blueprint run project:fast-ship --repo . --runtime paseo --task /path/t
 
 `--runtime` wins over task settings. Task settings win over the Blueprint, followed by the committed repository preference, linked machine default and Paseo. Role settings layer host, repository, Blueprint and task in that order. The run saves its effective choices for resume. Use `caffeine route ls --blueprint project:fast-ship --repo .` to inspect the route layers before pinning them.
 
-Preview shows the requested route and effective settings. On Paseo, add `--check` to compare the model and effort with the local catalog. Effort stays strict unless a role opts in with `effortDowngrade: true`. If fast mode is unavailable, the role uses normal speed and records a warning when picked. API-billed routes require approval. Herdr and Orca local delivery use their configured Pi profiles. Review and triage use the direct Claude judge.
+Preview shows the requested route and effective settings. On Paseo, add `--check` to compare the model and effort with the local catalog. Effort stays strict unless a role opts in with `effortDowngrade: true`. If fast mode is unavailable, the role uses normal speed and records a warning when picked. API-billed routes require approval. Herdr and Orca use per-role Claude Code, Codex or Pi settings when explicitly selected. Legacy local Pi profiles still work. Named or linked review and triage use the selected runtime. `--direct` selects the direct Claude judge.
 
 Named delivery runs locally. The CLI refuses to start a named Blueprint with `target: pr`, even with a confirmed PR handoff. Managed tickets use the built-in `delivery` Blueprint. The committed repository configuration selects the publication plugin shown in preview.
 
 ### Review and triage
 
-Run these advisory presets with a signed-in Claude CLI. They use the existing tool-free scorer client, with `claude-haiku-5-5` by default. Choose another approved Claude model with `--model`. Named advisory previews accept the same model flag and task overrides. A model-only review override inherits its provider from the route layers. An explicit Claude model or a paired Claude route can resolve the judge without reading the host routes file. Each invocation sends the brief and, for review, the tracked Git diff against the selected base to the model. Review excludes untracked files. Use only material the model is authorized to read.
+Named or linked advisory runs use the chosen runtime. The direct advisory path uses a signed-in Claude CLI and existing tool-free scorer, with `claude-haiku-5-5` by default. Choose another approved Claude model with `--model`. Named advisory previews accept the same model flag and task overrides. A model-only review override inherits its provider from the route layers. An explicit Claude model or a paired Claude route can resolve the judge without reading the host routes file. Each invocation sends the brief and, for review, the tracked Git diff against the selected base to the model. Review excludes untracked files. Use only material the model is authorized to read.
 
 ```sh
 caffeine blueprint run triage --repo . --brief /tmp/ticket.txt --run /tmp/triage-1
@@ -177,7 +177,7 @@ workflowPolicy:
 - With `adaptive`, the coordinator chooses testable checkpoint goals based on the task. Both local runtimes default to one goal. With `explicit`, supply the goals with `--checkpoints`. Managed PR runs take the coordinator’s ordered checkpoint IDs.
 - Choose one to three reviewers. Keep correctness required. Use [review scopes](../skills/intake-task/references/repo-config.md#review-scopes) for focus and mode. Herdr uses dedicated Pi panes and can group compatible required scopes. Sequential local review prioritizes mandatory work and records skipped advisory scopes. Paseo coordinators follow the pinned parallel setting and reviewer limit.
 - `maxAttempts` sets an optional per-checkpoint implementation limit from 1 to 1000. The local CLI defaults to 20, and its flag can lower a configured limit. Investigate after two failed attempts on a checkpoint, even across different stages, or earlier if the failed-review threshold is reached. See [checkpoint recovery](model-performance.md#recover-a-failed-checkpoint). The coordinator still owns diagnosis, permission, time and token accounting across checkpoints.
-- `local` excludes publication. The `pr` target requires Paseo. Omit the target to reuse one graph on both routes. Only a separately authorized publication can open a PR.
+- `local` excludes publication. The `pr` target uses a managed Paseo handoff or an [explicit confirmed host handoff](cli-reference.md#authorize-a-host-pr) on Herdr and Orca. Omit the target to reuse one graph on both routes. Only a separately authorized publication can open a PR.
 
 ## Execution and migration
 

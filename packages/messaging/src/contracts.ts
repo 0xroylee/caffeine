@@ -6,6 +6,7 @@ export type DeliveryResult = {
   prUrl?: string | null;
   publicationPlugin?: string;
   publicationRepair?: true;
+  retry?: true;
   reason?: string | null;
 };
 export type DeliveryBackend = {

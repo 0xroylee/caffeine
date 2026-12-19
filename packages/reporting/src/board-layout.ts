@@ -267,6 +267,8 @@ function body(
   const legend = (label: string, owner: string, detail?: string) =>
     note(label + " · " + owner + (detail ? " · " + detail : ""));
   const flow = view.workflow;
+  const execution = view.progress?.data.execution ?? view.execution;
+  const publication = execution?.publication;
   const budget=flow && recovery(flow);
   const reviewStopped = flow && budget?.reviewRoundsRemaining===0 &&
     flow.blueprint.stages[flow.stage]?.action==="fix";
@@ -279,7 +281,9 @@ function body(
     (budget?.reviewRoundsRemaining!==undefined && flow.stage!=="end" && flow.blueprint.stages[flow.stage]?.action!=="deliver"
       ? note(budget.reviewRoundsRemaining===0?"Review round limit reached · Keep frozen evidence":"Review rounds remaining "+budget.reviewRoundsRemaining):[]),
     note("Blueprint " + flow.blueprint.digest.slice(0,12) + " · " + flow.history.length + " transitions" +
-      (flow.tree ? " · Tree " + flow.tree.slice(0,12) : ""))) : [];
+      (flow.tree ? " · Tree " + flow.tree.slice(0,12) : "")),
+    execution?.blueprint ? note("Selected Blueprint " + execution.blueprint) : [],
+    publication ? note(["Publication", publication.plugin, publication.state, publication.prUrl].filter(Boolean).join(" · ")) : []) : [];
   if (page === "Performance") {
     const data = view.performance;
     if (!data) return note("Performance records not loaded. Refresh to view them.");
@@ -480,6 +484,7 @@ function body(
       line(`${job.id} · ${job.owner} · ${job.delivery ? job.delivery.role+" · " : ""}${job.status}`, stateTone(job.status)),
       ], note([
         job.target,
+        job.native && [job.native.harness, job.native.model, job.native.effort, job.native.session].filter(Boolean).join(" · "),
         job.operation ? `op ${job.operation.seq} ${job.operation.state}` : null,
         job.operation?.input ? `receipt ${job.operation.input}` : null,
         job.observedAt ? `observed ${job.observedAt}` : null,
@@ -499,6 +504,12 @@ function body(
       }),
     );
     const result = workflowHeader;
+    const describe = (route: NonNullable<NonNullable<typeof execution>["roles"][number]["effective"]>) =>
+      [route.provider, route.model, route.effort, route.fast === undefined ? "" : route.fast ? "fast" : "standard speed"].filter(Boolean).join(" / ");
+    if (execution?.roles.length) append(result, [section("Pinned role settings")], execution.roles.flatMap(role => note(
+      [role.role, role.requested && "requested " + describe(role.requested),
+        role.effective && "effective " + describe(role.effective), role.session].filter(Boolean).join(" · "),
+    )));
     if (local.length) append(result, [section("Local jobs")], local, [line("")]);
     append(result, configured, [line(""), section("Agents")], roles.length
       ? table(width, ["DELIVERY ROLE", "RECORDED AGENT ID"], [14, 0], roles)

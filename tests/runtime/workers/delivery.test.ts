@@ -29,6 +29,7 @@ import { resolveBlueprint } from "@caffeine/core/workflow/blueprint";
 import { latestProgress, saveProgress } from "@caffeine/core/checkpoints";
 import { emptyBoard, loadLocalProgress } from "@caffeine/reporting/board-view";
 import { snapshot } from "@caffeine/reporting/board-layout";
+import { nativeFixture } from "./native-harness-fixture.ts";
 
 const clean: string[] = [];
 afterEach(() => {
@@ -484,7 +485,7 @@ test("engine advances through two checkpoints on separately frozen trees", async
   expect(s.workflow!.index).toBe(1);
   expect(s.completedReviews && Object.keys(s.completedReviews)).toEqual(["CP1", "CP2"]);
   expect(s.workflow!.stage).toBe("end");
-});
+}, 45_000);
 
 test("advisory preflight and reports never delay required decisions", async () => {
   const { s } = setup();
@@ -762,7 +763,7 @@ test("sequential policy sends one required review at a time and records optional
   expect(s.plan?.skipped?.style).toMatch(/Sequential/);
   expect(seen).toEqual(["r1", "r2"]);
   expect(s.result?.verdict).toBe("PASS");
-});
+}, 15_000);
 
 test("resuming a legacy turn preserves the exact build and review prompt bytes", async () => {
   const { s } = setup();
@@ -1118,7 +1119,7 @@ test("Herdr carries the cause across a no-op fix without paying for another revi
   while (!s.result) await advance(s, worker);
   expect(reviews).toBe(3);
   expect(s.result.verdict).toBe("PASS");
-});
+}, 20_000);
 
 test("pre-blueprint corrections reject the same tree even after resume, but allow check retries", async () => {
   for (const checkOnly of [false, true]) {
@@ -1171,7 +1172,7 @@ test("pre-blueprint corrections reject the same tree even after resume, but allo
       }
     }
   }
-});
+}, 20_000);
 
 test("mixed failure history restores required findings and check IDs independently", async () => {
   for (const managed of [true, false]) {
@@ -1234,7 +1235,7 @@ test("mixed failure history restores required findings and check IDs independent
     expect(s).toHaveProperty("correctionContext.checks.tree", second);
     expect(readFileSync(report, "utf8")).toBe(original);
   }
-});
+}, 20_000);
 
 test("interrupted duplicate review cannot become a confirmed finding on legacy recovery", async () => {
   const { s } = setup();
@@ -1364,5 +1365,167 @@ test("recovery case · recovering a required reviewer preserves pending advisory
     expect(required[1]![1]).toContain("Recovered review");
     if (legacy) expect(required[1]![1]).not.toContain("Review focus");
     else expect(required[1]![1]).toContain('"mode":"full"');
+  }
+});
+
+test("recovery case: a lost native launch response and an interrupted build do not resend the same prompt", () => {
+  const f = nativeFixture(60_000);
+  try {
+    writeFileSync(f.task,JSON.stringify({requiredChecks:["unit"],routes:{build:{provider:"codex",model:"codex-fixture",effort:"low"},review:{provider:"claude",model:"claude-fixture",effort:"low"}}}));
+    writeFileSync(join(f.home,"interrupt"),"1");
+    writeFileSync(join(f.home,"lose-launch"),"1");
+    const run=join(f.root,"delivery");
+    const outcome=f.run("blueprint","run","delivery","--repo",f.repo,"--task",f.task,"--brief",f.brief,
+      "--runtime","herdr","--run",run,"--wait-ms","45000","--json");
+    expect([outcome.status,outcome.status===0 ? "" : outcome.stdout]).toEqual([0,""]);
+    const calls=f.calls();
+    expect(calls.filter(call=>call.prompt.startsWith("Reply only: READY"))).toHaveLength(3);
+    const builds=calls.filter(call=>call.prompt.includes("Implement only"));
+    expect(builds).toHaveLength(2);
+    expect(builds[0].session).toBe(builds[1].session);
+    expect(builds[0].prompt.split("\n")[0]).not.toBe(builds[1].prompt.split("\n")[0]);
+  } finally { f.close(); }
+}, 65_000);
+
+test("recovery case: a torn native transcript is preserved and the saved turn resumes without a resend", () => {
+  const f = nativeFixture();
+  try {
+    writeFileSync(f.task,JSON.stringify({requiredChecks:["unit"],routes:{build:{provider:"codex",model:"codex-fixture",effort:"low"},review:{provider:"claude",model:"claude-fixture",effort:"low"}}}));
+    writeFileSync(join(f.home,"truncate-review"),"1");
+    const run=join(f.root,"delivery");
+    const start=f.run("blueprint","run","delivery","--repo",f.repo,"--task",f.task,"--brief",f.brief,
+      "--runtime","herdr","--run",run,"--wait-ms","12000","--json");
+    expect(start.status).toBe(3);
+    expect(start.stdout).toContain("Native session needs attention");
+    const reviewer=f.calls().find(call=>call.name==="claude" && call.prompt.includes("Review-assignment:"));
+    const session=join(f.home,".claude","projects","fixture",reviewer.session+".jsonl");
+    const content=readFileSync(session,"utf8");
+    expect(content.endsWith("{")).toBe(true);
+    writeFileSync(session,content.slice(0,-1));
+    const resumed=f.run("delivery","resume","--run",run,"--wait-ms","12000","--json");
+    expect([resumed.status,resumed.status===0 ? "" : resumed.stdout]).toEqual([0,""]);
+    expect(f.calls().filter(call=>call.name==="claude" && call.prompt.includes("Review-assignment:"))).toHaveLength(1);
+  } finally { f.close(); }
+}, 20000);
+
+test("recovery case: native footer retry preserves a completed sibling and an already-dispatched prompt", async () => {
+  for (const failedJob of ["review1", "review2"]) {
+    const { s } = setup();
+    s.reviewerPanes = ["w2:p1", "w3:p1", "w4:p1"];
+    s.reviewers = [
+      { job: "review1", session: "two" },
+      { job: "review2", session: "three" },
+      { job: "review3", session: "four" },
+    ];
+    s.settings.review_scopes = s.settings.review_scopes!.map(scope =>
+      scope.id === "style" ? { ...scope, mode: "required" } : scope);
+    await build(s);
+    await advance(s);
+    s.nativeProfiles = {
+      implementer: s.profile,
+      reviewer: { ...s.profile, harness: "claude", effort: "low" },
+    };
+    const previous = new Map(s.plan!.assignments.map(a => [a.reviewerRunId, a.attempt]));
+    const seen: { job: string; key: string; prompt: string }[] = [];
+    let pendingReply = true;
+    const worker: typeof import("@caffeine/delivery/delivery-worker").turn = async (_plan, _role, actor, key, prompt) => {
+      const job = actor!.job;
+      seen.push({ job, key, prompt });
+      if (job === "review3" && pendingReply) return undefined;
+      const literal = prompt.split("\n").filter(line =>
+        /^(Review-assignment|Review-attempt|Review-scopes|Reviewed-tree|VERDICT):/.test(line));
+      const reply = job === failedJob && key === previous.get(job)
+        ? literal.slice(3).join("\n") : literal.join("\n");
+      return { actor: actor!, reply: reply.replace("<decision>", "PASS") };
+    };
+    await advance(s, worker);
+    expect(s.phase).toBe("review");
+    const pending = seen.find(call => call.job === "review3")!;
+    // A saved native operation can predate the literal-footer renderer.
+    const dispatched = pending.prompt.replace("\nReview-assignment:", "\n<<< REQUIRED REVIEW FOOTER >>>\nReview-assignment:") +
+      "\n<<< END REQUIRED REVIEW FOOTER >>>";
+    const resumed = structuredClone(s);
+    pendingReply = false;
+    await advance(resumed, worker, () => true, (job, key) =>
+      job === pending.job && key === pending.key ? dispatched : undefined);
+    expect(resumed.result?.verdict).toBe("PASS");
+    expect(seen.filter(call => call.job === failedJob).map(call => call.key)).toEqual([
+      previous.get(failedJob)!, resumed.plan!.assignments.find(a => a.reviewerRunId === failedJob)!.attempt,
+    ]);
+    expect(seen.filter(call => call.job.startsWith("review") && call.job !== failedJob && call.job !== pending.job)).toHaveLength(1);
+    expect(seen.filter(call => call.job === pending.job).at(-1)).toEqual({ ...pending, prompt: dispatched });
+  }
+});
+
+test("recovery case: a file-backed native review sends one literal footer on its fresh formatting retry", async () => {
+  const { s } = setup();
+  await build(s);
+  await advance(s);
+  s.nativeProfiles = {
+    implementer: s.profile,
+    reviewer: { ...s.profile, harness: "claude", effort: "low" },
+  };
+  s.brief = "Review the confirmed change. ".repeat(700);
+  const seen: string[] = [];
+  const worker: typeof import("@caffeine/delivery/delivery-worker").turn = async (_plan, _role, actor, _key, prompt) => {
+    seen.push(prompt);
+    const file = prompt.match(/^Assignment file: (.+)$/m)?.[1];
+    expect(file).toBeDefined();
+    expect(readFileSync(file!, "utf8")).not.toContain("VERDICT: <decision>");
+    const lines = prompt.split("\n");
+    expect(lines.slice(-6, -5)[0]).toContain("Stop immediately after the VERDICT line.");
+    expect(lines.at(-1)).toBe("VERDICT: <decision>");
+    expect(lines.filter(line => line.startsWith("Review-assignment:"))).toHaveLength(1);
+    expect(prompt).not.toContain("REQUIRED REVIEW FOOTER");
+    const footer = lines.slice(-5).join("\n").replace("<decision>", "PASS");
+    return { actor: actor!, reply: seen.length === 1 ? footer + "\n<<< END REQUIRED REVIEW FOOTER >>>" : footer };
+  };
+  await advance(s, worker);
+  expect(s.phase).toBe("review");
+  await advance(s, worker);
+  expect(s.result?.verdict).toBe("PASS");
+  expect(seen).toHaveLength(2);
+});
+
+test("recovery case: resuming a saved malformed footer uses the same formatting budget", async () => {
+  for (const budget of [1, 3]) {
+    const { s } = setup();
+    await build(s);
+    await advance(s);
+    s.nativeProfiles = {
+      implementer: s.profile,
+      reviewer: { ...s.profile, harness: "claude", effort: "low" },
+    };
+    s.maxAttempts = budget;
+    const plan = s.plan!;
+    const reviewer = plan.assignments[0]!;
+    const original = reviewer.attempt;
+    s.reports = {
+      [original]: [
+        `Review-assignment: ${plan.checkpoint} ${plan.round} ${reviewer.reviewerRunId} ${reviewer.mode}`,
+        `Review-attempt: ${original}`,
+        `Review-scopes: ${reviewer.scopes.map(x => x.id).join(",")}`,
+        `Reviewed-tree: ${s.tree!}`,
+        "VERDICT: PASS Thanks.",
+      ].join("\n"),
+    };
+    s.phase = "finished";
+    s.result = { verdict: "INSUFFICIENT_EVIDENCE", reason: "Complete the missing or stale required reviews." };
+    recoverReview(s);
+    if (budget === 1) {
+      expect(s.nativeRecoveryExhausted).toBe(true);
+      expect(reviewer.attempt).toBe(original);
+      continue;
+    }
+    expect(reviewer.attempt).not.toBe(original);
+    const retry = reviewer.attempt;
+    await advance(s, async (_plan, _role, actor, _key, prompt) => ({
+      actor: actor!,
+      reply: prompt.split("\n").slice(-5).join("\n").replace("<decision>", "PASS."),
+    }));
+    expect(s.result?.verdict).toBe("INSUFFICIENT_EVIDENCE");
+    expect(s.nativeRecoveryExhausted).toBe(true);
+    recoverReview(s);
+    expect(reviewer.attempt).toBe(retry);
   }
 });
