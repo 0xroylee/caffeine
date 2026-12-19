@@ -2,7 +2,7 @@ import { setting } from "../shared/environment.ts";
 import { hostPath } from "../shared/paths.ts";
 import { mkdirSync, chmodSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 
 export type Sample = {
@@ -123,10 +123,12 @@ export function validateSample(value: unknown): Sample {
 function location() {
   return hostPath(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "performance");
 }
+export function samplesFile() {
+  return join(location(), "samples.sqlite");
+}
 function open(readOnly: boolean) {
-  const dir = location();
-  const file = join(dir, "samples.sqlite");
-  if (!readOnly) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = samplesFile();
+  if (!readOnly) mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const { DatabaseSync } = createRequire(import.meta.url)(
     "node:sqlite",
   ) as typeof import("node:sqlite");
@@ -138,7 +140,7 @@ function open(readOnly: boolean) {
   return db;
 }
 export function readSamples(): Sample[] {
-  if (setting("PERFORMANCE") === "off" || !existsSync(join(location(), "samples.sqlite")))
+  if (setting("PERFORMANCE") === "off" || !existsSync(samplesFile()))
     return [];
   try {
     const db = open(true);

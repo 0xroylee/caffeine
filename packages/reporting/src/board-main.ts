@@ -1,4 +1,5 @@
 import { setting } from "@caffeine/core/shared/environment";
+import { statSync } from "node:fs";
 import { emitKeypressEvents } from "node:readline";
 import type { Key } from "node:readline";
 import { parseArgs } from "node:util";
@@ -10,12 +11,15 @@ import { emptyBoard, loadLocalProgress, type ScopedBoardViews } from "./board-vi
 import { larkViews } from "@caffeine/core/shared/lark-views";
 import { boardFrame, clean, colorEnabled, pages, readBoardPolicy, snapshot } from "./board-layout.ts";
 import { jobStatePath } from "@caffeine/core/jobs/runtime";
+import { samplesFile } from "@caffeine/core/performance/store";
 import { readJobs } from "@caffeine/core/jobs/store";
 import { reportingPlugin } from "./plugin.ts";
+import { readRunIndex } from "./board-runs.ts";
 
 const usage = [
   "Usage: caffeine board [--blueprint FILE] [--view NAME] [--herdr] [--snapshot]",
   "       caffeine board --run RUN_DIRECTORY [--snapshot]   Show local checkpoint progress.",
+  "       caffeine board --runs DIR [--snapshot]   Count saved runs on the Blueprint page.",
   "       caffeine board --repo DIR [--snapshot]   Show the project's active upgrade and latest benchmark.",
   "       caffeine board --scope GROUP_DIRECTORY [--thread ROOT_ID]   Read saved Lark records.",
   "Views: " + pages.join(", ").toLowerCase() + ". A snapshot with --view prints only that page.",
@@ -25,10 +29,21 @@ const usage = [
   "With no settings, display the default delivery workflow. CAFFEINE_DELIVERY_STATE adds worker evidence.",
   "Set CAFFEINE_BOARD_BLUEPRINT or use --blueprint to load a local YAML blueprint.",
 ].join("\n");
+
+function storeStamp() {
+  try {
+    const stat = statSync(samplesFile(), { throwIfNoEntry: false });
+    return stat ? `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}` : "";
+  } catch (cause) {
+    return "!" + (cause as NodeJS.ErrnoException).code;
+  }
+}
+
 async function run() {
   const { values } = parseArgs({
     options: {
       run: { type: "string" },
+      runs: { type: "string" },
       repo: { type: "string" },
       scope: { type: "string" },
       thread: { type: "string" },
@@ -49,11 +64,10 @@ async function run() {
     console.log(usage);
     return;
   }
-  if (
-    values.run !== undefined &&
-    (!values.run || values.scope !== undefined || values.thread !== undefined)
-  )
-    throw new Error("Use --run DIR separately from --scope and --thread.");
+  for (const option of ["run", "runs"] as const) {
+    if (values[option] !== undefined && (!values[option] || values.scope !== undefined || values.thread !== undefined))
+      throw new Error(`Use --${option} DIR separately from --scope and --thread.`);
+  }
   const requested = values.view ?? (values.run ? "checkpoints" : undefined);
   const selectedPage = pages.find((page) => page.toLowerCase() === requested);
   if (values.view !== undefined && !selectedPage)
@@ -69,7 +83,7 @@ async function run() {
   let scope = values.scope;
   // The fixed Lark module satisfies ScopedBoardViews in the compile-only contract check.
   const plugin =
-    !values.run && (scope || (state && app && chat))
+    !values.run && !values.runs && (scope || (state && app && chat))
       ? (await larkViews()) as ScopedBoardViews
       : undefined;
   if (!scope && plugin && state && app && chat) scope = plugin.groupDirectory(state, app, chat);
@@ -79,6 +93,7 @@ async function run() {
   const project = values.repo === undefined ? undefined : resolveBaseline(values.repo).repo;
   const blueprintPath = values.blueprint ?? setting("BOARD_BLUEPRINT");
   let root = values.thread;
+  let stamp = "";
   const load = () => {
     const showHerdr =
       values.herdr && (pages[page] === "Workers" || (printSnapshot && !selectedPage));
@@ -89,6 +104,8 @@ async function run() {
     else if (plugin && (["Checkpoints","Blueprint","Workers"].includes(pages[page]!) || (printSnapshot && !selectedPage)))
       plugin.loadProgress(view, undefined, setting("DELIVERY_STATE"));
     if (scope) view.statusSource = scope;
+    else if (pages[page] === "Blueprint" || (printSnapshot && !selectedPage))
+      view.runs = readRunIndex(values.runs);
     if (view.progressNotice && (values.run || pages[page] === "Blueprint")) view.notices.push(view.progressNotice);
     if (view.workflow && blueprintPath) view.notices.push("Showing the pinned run. The display-only blueprint applies to standalone previews.");
     if (!scope && !values.run && pages[page] !== "Performance")
@@ -103,6 +120,7 @@ async function run() {
       const filters = [values.category && `category ${values.category}`, values.complexity && `complexity ${values.complexity}`, days !== undefined && `last ${days} days`, values.source && `source ${values.source}`, values.role && `role ${values.role}`, values.status && `status ${values.status}`].filter(Boolean).join(" · ") || "all samples";
       try {
         const cutoff = days === undefined ? undefined : Date.now() - days * 86400000;
+        stamp = storeStamp();
         const samples = reportingPlugin.implementations.reporting.readSamples().filter(s =>
           (!values.category || s.category === values.category) &&
           (!values.complexity || s.complexity === values.complexity) &&
@@ -143,23 +161,37 @@ async function run() {
     return;
   }
   let scroll = 0,
+    group = 0,
+    turn = 0,
     error = "",
     closed = false;
-  const render = () => {
+  let resizeGroup: number | undefined;
+  const render = (resized = false) => {
+    // A wider viewport can reveal earlier groups. Retain the original resize
+    // target until navigation or a reload changes the view.
+    resizeGroup = resized ? resizeGroup ?? group : undefined;
     const frame = boardFrame(
       view,
       policy,
       pages[page]!,
       stdout.columns,
       stdout.rows,
-      scroll,
+      resized ? 0 : scroll,
       colorEnabled(process.env, stdout.getColorDepth()),
       error,
       blueprint,
       refreshedAt,
+      resizeGroup ?? group,
+      turn,
+      resized,
     );
     scroll = frame.offset;
+    group = frame.group;
+    turn = 0;
     stdout.write("\x1b[H" + frame.lines.map((text) => text + "\x1b[K").join("\r\n"));
+  };
+  const resize = () => {
+    render(pages[page] === "Performance");
   };
   const refresh = () => {
     try {
@@ -189,7 +221,7 @@ async function run() {
     closed = true;
     clearInterval(timer);
     stdin.off("keypress", keypress);
-    stdout.off("resize", render);
+    stdout.off("resize", resize);
     process.off("SIGTERM", close);
     process.off("SIGINT", close);
     process.off("exit", close);
@@ -213,18 +245,28 @@ async function run() {
         return;
       }
       scroll += delta;
+      if (pages[page] === "Performance") {
+        render();
+        return;
+      }
+    } else if (pages[page] === "Performance" &&
+      (key.name === "n" || key.name === "pagedown" || key.name === "p" || key.name === "pageup")) {
+      turn = key.name === "n" || key.name === "pagedown" ? 1 : -1;
+      render();
+      return;
     } else if (key.name === "r") {
       refresh();
       return;
     } else if (key.name === "tab") {
       page = (page + 1) % pages.length;
-      scroll = 0;
+      scroll = group = 0;
     } else if (/^[1-7]$/.test(key.name ?? "")) {
       page = Number(key.name) - 1;
-      scroll = 0;
+      scroll = group = 0;
     } else return;
     if (
       pages[page] === "Checkpoints" || pages[page] === "Performance" ||
+      (pages[page] === "Blueprint" && !scope && !view.runs) ||
       (pages[page] === "Workers" && (!view.localJobs || (values.herdr && !view.herdr)))
     ) {
       refresh();
@@ -233,11 +275,14 @@ async function run() {
     render();
   }
   emitKeypressEvents(stdin);
-  const timer = setInterval(refresh, 3000);
+  const timer = setInterval(() => {
+    if (pages[page] === "Performance" && !error && storeStamp() === stamp) return;
+    refresh();
+  }, 3000);
   process.once("exit", close);
   process.once("SIGINT", close);
   process.once("SIGTERM", close);
-  stdout.on("resize", render);
+  stdout.on("resize", resize);
   stdin.setRawMode(true);
   stdin.on("keypress", keypress);
   stdin.resume();

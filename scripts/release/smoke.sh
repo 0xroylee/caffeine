@@ -50,6 +50,8 @@ done
 test -f "tests/runtime/fixtures/dispatch-paseo.ts"
 test -f "$pkg/workers/herdr-submit.ts"
 test -f docs/delivery-handbook.md
+test -f blueprints/README.md
+test -f blueprints/agent-overbuilding-audit.yaml
 test -f examples/benchmarks/build-runner/runner.mjs
 test -f settings/claude.json
 export HOME="$scratch/home" CODEX_HOME="$scratch/codex" CLAUDE_CONFIG_DIR="$scratch/claude"
@@ -84,6 +86,8 @@ if [ "$profile" = minimal ]; then
     exit 0
 fi
 "$caffeine" board --snapshot
+"$caffeine" board --blueprint blueprints/agent-overbuilding-audit.yaml --view blueprint --snapshot > "$scratch/audit-board.log"
+grep -q 'Inventory tests and instructions' "$scratch/audit-board.log"
 npm ci --prefix runtime/lark
 status=0
 node runtime/lark/cli.mjs --help 2> "$scratch/lark-usage.log" || status=$?

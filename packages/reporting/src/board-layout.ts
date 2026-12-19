@@ -8,6 +8,7 @@ import { intakeSkillDir } from "@caffeine/core/intake-task/resources";
 import { defaultBlueprint, type Blueprint } from "./board-blueprint.ts";
 import { renderGraph, type GraphNode, type GraphEdge } from "./board-graph.ts";
 import { stage, type BoardView } from "./board-view.ts";
+import { moveKey, type RunIndex, type Square } from "./board-runs.ts";
 import { recommend, summarize } from "./report.ts";
 
 export const pages = [
@@ -112,7 +113,7 @@ export const tokens = {
 };
 type Tone = keyof typeof tokens;
 type Span = { text: string; tone: Tone };
-type Line = Span & { spans?: Span[]; heading?: boolean };
+type Line = Span & { spans?: Span[]; heading?: boolean; start?: boolean };
 const line = (text: string, tone: Tone = "text"): Line => ({ text: clean(text), tone });
 function rich(spans: Span[], tone: Tone = "text"): Line {
   return {
@@ -226,6 +227,80 @@ function table(width: number, labels: string[], sizes: number[], rows: TableRow[
   return lines;
 }
 
+const squareTones: Record<Square, Tone> = { "■": "success", "⊠": "error", "□": "accent" };
+const runCount = (count: number) => `${count} run${count === 1 ? "" : "s"}`;
+const squareLimit = 16;
+function squareText(squares: Square[]) {
+  const size = squares.length;
+  if (size <= squareLimit) return squares.join("");
+  const shown = squareLimit - 1 - String(size).length;
+  return squares.slice(0, shown).join("") + "+" + (size - shown);
+}
+
+function colorSquares(item: Line) {
+  return rich((item.spans ?? [item]).flatMap(span => {
+    const squares = span.tone !== "muted" && /([■⊠□]+)(\+\d+)?$/u.exec(span.text);
+    if (!squares) return [span];
+    return [line(span.text.slice(0, squares.index), span.tone),
+      ...Array.from(squares[1]!, icon => line(icon, squareTones[icon as Square])),
+      ...(squares[2] ? [line(squares[2])] : [])];
+  }), item.tone);
+}
+
+type BoardStage = {
+  label: string;
+  owner: string;
+  prefix: string;
+  tone: Tone;
+};
+function blueprintCards(
+  index: RunIndex, width: number, ids: string[], items: BoardStage[], nodes: GraphNode[],
+  edges: GraphEdge[], legends: Line[],
+) {
+  const counts = ids.map(id => index.stages.get(id) ?? []);
+  const cards = nodes.map((node, i) => {
+    const squares = counts[i];
+    if (!squares) return node;
+    const text = `${node.text} · ${runCount(squares.length)} ${squareText(squares)}`.trim();
+    return { ...node, text };
+  });
+  const side = width >= 95 ? renderGraph(cards, edges, width - 33, true) : undefined;
+  const art = side ?? renderGraph(cards, edges, width, true);
+  const graphWidth = side?.reduce((size, item) => Math.max(size, stringWidth(item.text)), 0);
+  const panelSize = graphWidth === undefined ? width : Math.min(42, width - 3 - graphWidth);
+  const transitions = edges.map(edge => row(
+    `${items[edge.from]!.label} → ${items[edge.to]?.label ?? "End"}`,
+    edge.label, String(index.moves.get(moveKey(ids[edge.from]!, ids[edge.to] ?? "end")) ?? 0),
+  ));
+  const taken = transitions.reduce((size, item) => Math.max(size, item.cells[2]!.length), 5);
+  const label = Math.max(4, Math.min(15, panelSize - taken - 19));
+  const panel = append([line("[Stages]", "accent")],
+    table(panelSize, ["NAME", "OWNER", "RUNS"], [0, 12, 8], items.map((item, i) =>
+      row(item.label, item.owner, runCount(counts[i]!.length)))),
+    [line(""), line("[Transitions]", "accent")],
+    table(panelSize, ["EDGE", "LABEL", "TAKEN"], [0, label, taken], transitions));
+  const graph = art ? art.map(item => colorSquares(graphLine(item))) :
+    table(width, ["STAGE", "RUNS", "STATUS"], [0, 6, squareLimit], items.map((item, i) => ({
+      ...row(item.prefix + item.label, String(counts[i]!.length), squareText(counts[i]!)),
+      tones: [item.tone],
+    }))).map(colorSquares);
+  const content = side ? Array.from({ length: Math.max(graph.length, panel.length) }, (_, i) => {
+    const left = graph[i];
+    const right = panel[i];
+    if (!right) return left!;
+    const spans = left?.spans ?? [];
+    const used = spans.reduce((sum, span) => sum + stringWidth(span.text), 0);
+    return rich([...spans,
+      line(" ".repeat(Math.max(0, width - panelSize - used))),
+      ...(right.spans ?? [right])]);
+  }) : append(graph, [line("")], panel);
+  return append(content, [line("")], legends, [
+    line(""), line(`${index.total} local run${index.total === 1 ? "" : "s"}` +
+      (index.review.length ? " · " + runCount(index.review.length) + (index.review.length === 1 ? " needs" : " need") + " review" : "")),
+    rich([line("■", "success"), line(" pass  "), line("⊠", "error"), line(" fail  "), line("□", "accent"), line(" current")]),
+  ]);
+}
+
 function catalog(width: number, label: string, rows: TableRow[]) {
   let size = 1;
   for (const record of rows) size = Math.max(size, stringWidth(clean(record.cells[0] ?? "")));
@@ -250,6 +325,23 @@ function catalog(width: number, label: string, rows: TableRow[]) {
 }
 
 const previewTones = { accent: "accent", running: "accent", waiting: "warning", blocked: "error", ready: "success", review: "accent" } as const;
+
+const performanceCache = new WeakMap<NonNullable<BoardView["performance"]>, {
+  groups: ReturnType<typeof summarize>;
+  suggestions: ReturnType<typeof recommend>;
+  layout?: { width: number; rows: Line[] };
+}>();
+function performanceData(data: NonNullable<BoardView["performance"]>) {
+  let cached = performanceCache.get(data);
+  if (!cached) {
+    cached = {
+      groups: summarize(data.samples),
+      suggestions: recommend(data.recommendationSamples ?? data.samples),
+    };
+    performanceCache.set(data, cached);
+  }
+  return cached;
+}
 
 function issueNumber(url: string | null) {
   const id = url?.match(/\/(?:issues|pull)\/(\d+)$/)?.[1];
@@ -286,11 +378,11 @@ function body(
     const lines = note("Filters: " + data.filters);
     if (data.notice) append(lines, note(data.notice));
     if (!data.samples.length) return append(lines, note("No performance samples match these filters."));
-    const groups = summarize(data.samples);
+    const { groups, suggestions } = performanceData(data);
     const format = (m: { mean: number; count: number } | undefined, suffix = "") =>
       m ? `${Number(m.mean.toFixed(1))}${suffix} (${m.count})` : "—";
     for (const group of groups) {
-      lines.push(line(""));
+      lines.push({ ...line(""), start: true });
       append(lines, note(`${group.source}${group.suite ? " · suite " + group.suite : ""} · ${group.runtime} · ${group.role} · ${group.category} · ${group.complexity} · ${group.provider}${group.effort ? " · " + group.effort : ""}`));
       const values = [group.model, String(group.count), format(group.firstPass && { mean: group.firstPass.mean * 100, count: group.firstPass.count }, "%"), format(group.defects), format(group.retries), format(group.freshTokens), format(group.durationMs && { mean: group.durationMs.mean / 1000, count: group.durationMs.count }, "s")];
       if (width < 75) {
@@ -301,8 +393,7 @@ function body(
       const more = [group.score && "Score "+format(group.score), group.cacheRead && "Cache reads "+format(group.cacheRead), group.interruptions && "Interruptions "+format(group.interruptions), group.regressions && "Regressions "+format(group.regressions)].filter(Boolean);
       if(more.length) append(lines, note(more.join(" · ")));
     }
-    lines.push(line(""), section("Recommendations"));
-    const suggestions = recommend(data.recommendationSamples ?? data.samples);
+    lines.push({ ...line(""), start: true }, section("Recommendations"));
     append(lines, suggestions.length ? suggestions.flatMap(note) : note("No recommendation: insufficient complete matched evidence or no qualifying efficiency advantage."));
     append(lines, note("Averages include only reported values. Parentheses show sample counts. Recommendations include all dates and statuses for visible trial suites. Trial and delivery samples are separate."));
     return lines;
@@ -396,6 +487,9 @@ function body(
     const nodes: GraphNode[] = items.map(item => ({ text: graphLabel(item.prefix + item.label), ...(item.tone === "text" ? {} : { tone: item.tone }) }));
     if (graphIds.length > ids.length) nodes.push({ text: "End" });
     const edges: GraphEdge[] = items.flatMap((item, from) => item.transitions.map(edge => ({ from, to: graphIds.indexOf(edge.target), label: graphLabel(edge.label) })));
+    if (view.runs) return append(workflowHeader, blueprintCards(
+      view.runs, width, ids, items, nodes, edges, items.flatMap(item => legend(item.label, item.owner, item.detail)),
+    ));
     const art = renderGraph(nodes, edges, width);
     const graph = art ? append(art.map(graphLine), [line("")], items.flatMap(item => legend(item.label, item.owner, item.detail))) : table(
       width,
@@ -547,8 +641,11 @@ function body(
 
 // Reserve the section indentation before wrapping or sizing any columns.
 function bodyLines(page: Page, view: BoardView, width: number, policy: PolicyView, blueprint: Blueprint) {
+  const data = page === "Performance" ? view.performance : undefined;
+  const cached = data?.samples.length ? performanceData(data) : undefined;
+  if (cached?.layout?.width === width) return cached.layout.rows;
   let inside = false;
-  return body(page, view, Math.max(1, width - (page === "Blueprint" ? 0 : 2)), policy, blueprint).map(item => {
+  const rows = body(page, view, Math.max(1, width - (page === "Blueprint" ? 0 : 2)), policy, blueprint).map(item => {
     if (item.heading) {
       inside = true;
       return item;
@@ -556,6 +653,8 @@ function bodyLines(page: Page, view: BoardView, width: number, policy: PolicyVie
     if (!inside || !item.text) return item;
     return { ...item, text: "  " + item.text, ...(item.spans ? { spans: [line("  ")].concat(item.spans) } : {}) };
   });
+  if (cached) cached.layout = { width, rows };
+  return rows;
 }
 
 export function snapshot(
@@ -582,7 +681,10 @@ export function snapshot(
   const snapshotView = singleThread && t ? { ...view, threads: [t] } : view;
   for (const page of visiblePages) {
     out.push("", `[${page}]`);
-    for (const item of bodyLines(page, snapshotView, 110, policy, blueprint)) out.push(item.text ? "  " + item.text : "");
+    for (const item of bodyLines(page, snapshotView, 110, policy, blueprint))
+      out.push(item.text ? "  " + (page === "Blueprint" && view.runs ? clip(item.text, 110) : item.text) : "");
+    if (page === "Blueprint" && view.runs?.review.length)
+      append(out, ["  [Needs review]"], view.runs.review.map(name => "  " + name));
   }
   return out.map(clean).join("\n");
 }
@@ -598,6 +700,9 @@ export function boardFrame(
   error = "",
   blueprint = defaultBlueprint,
   refreshedAt?: Date,
+  group = 0,
+  turn = 0,
+  resized = false,
 ) {
   const margin = columns >= 42 ? "  " : "";
   const width = Math.max(1, columns - 1 - margin.length * 2);
@@ -606,12 +711,12 @@ export function boardFrame(
   const source = view.statusSource ?? (view.localRun ? "Local run" : "default blueprint");
   const label = view.localRun ? "Local run" : (view.sourceLabel ?? "Workflow");
   const countSuffix = !view.localRun && count ? " · " + count : "";
-  const group = view.localRun ? label : count && width < 44 ? count : clip(label, Math.max(1, width - 9 - stringWidth(countSuffix))) + countSuffix;
+  const headerGroup = view.localRun ? label : count && width < 44 ? count : clip(label, Math.max(1, width - 9 - stringWidth(countSuffix))) + countSuffix;
   const tabs = pages.map(p => p === page ? "[" + p + "]" : p);
   const tabText = tabs.join("  ");
-  const header = stringWidth("caffeine  " + tabText + "  " + group) <= width
-    ? [rich([line("caffeine", "title"), line("  "), ...tabs.flatMap((tab, i) => [line(i ? "  " : ""), line(tab, pages[i] === page ? "accent" : "muted")]), line(" ".repeat(width - stringWidth("caffeine  " + tabText + group))), line(group, "muted")])]
-    : [rich([line("caffeine", "title"), line(" ".repeat(Math.max(1, width - 8 - stringWidth(group)))), line(group, "muted")]), line(pages.indexOf(page) + 1 + "/" + pages.length + "  " + page, "accent")];
+  const header = stringWidth("caffeine  " + tabText + "  " + headerGroup) <= width
+    ? [rich([line("caffeine", "title"), line("  "), ...tabs.flatMap((tab, i) => [line(i ? "  " : ""), line(tab, pages[i] === page ? "accent" : "muted")]), line(" ".repeat(width - stringWidth("caffeine  " + tabText + headerGroup))), line(headerGroup, "muted")])]
+    : [rich([line("caffeine", "title"), line(" ".repeat(Math.max(1, width - 8 - stringWidth(headerGroup)))), line(headerGroup, "muted")]), line(pages.indexOf(page) + 1 + "/" + pages.length + "  " + page, "accent")];
   if (t && page !== "Skills" && page !== "Threads") {
     header.push(line(t.title || t.root, "title"));
     header.push(
@@ -632,25 +737,70 @@ export function boardFrame(
   const top = header.slice(0, Math.max(1, height - 5));
   if (height >= 15) top.push(line(""));
   const available = Math.max(0, height - top.length - 3);
-  const rows = bodyLines(page, view, width, policy, blueprint);
+  let rows = bodyLines(page, view, width, policy, blueprint);
+  let position = `${pages.indexOf(page) + 1}/${pages.length} ${page}`;
+  let descriptors: number[] | undefined;
+  if (page === "Performance") {
+    const starts: number[] = [];
+    rows.forEach((row, index) => { if (row.start) starts.push(index); });
+    const total = starts.length - 1; // The final mark starts the recommendations.
+    group = Math.max(0, Math.min(group, total - 1));
+    if (total > 0) {
+      const head = starts[0]!;
+      const cap = available - head;
+      const pageStarts = [0];
+      let first = 0;
+      let current = 0;
+      for (let i = 1; i < total; i++) {
+        if (starts[i + 1]! - starts[first]! <= cap) continue;
+        first = i;
+        if (i <= group) current = pageStarts.length;
+        pageStarts.push(i);
+      }
+      const next = Math.max(0, Math.min(current + turn, pageStarts.length - 1));
+      first = pageStarts[next]!;
+      const end = pageStarts[next + 1] ?? total;
+      const skipped = starts[first]! - head;
+      if (next !== current) {
+        offset = 0;
+      } else if (resized) {
+        const descriptor = starts[group]! - skipped + 1;
+        offset = group > first || descriptor >= available ? descriptor : 0;
+      }
+      group = first;
+      descriptors = starts.slice(first, end).map(start => start - skipped + 1);
+      rows = rows.slice(0, head).concat(rows.slice(starts[first], end === total ? rows.length : starts[end]));
+      const pageLabel = `Page ${next + 1}/${pageStarts.length} · `;
+      const range = `${first + 1}–${end}`;
+      position = pageLabel + `groups ${range} of ${total}`;
+      if (stringWidth(position) + 4 > width) position = pageLabel + `${range}/${total}`;
+    }
+  }
   if (page === "Threads") {
     const selected = rows.findIndex((l) => l.tone === "selected");
     if (selected >= 0) offset = Math.min(Math.max(0, selected - 1), Math.max(offset, selected - available + 1));
   }
   offset = Math.max(0, Math.min(offset, Math.max(0, rows.length - available)));
+  if (descriptors) {
+    const visible = descriptors.findIndex(row => row >= offset && row < offset + available);
+    group += visible >= 0 ? visible : Math.max(0, descriptors.findLastIndex(row => row - 1 <= offset));
+  }
   if (page === "Threads" && rows.length > available && rows[0]?.text === "[Threads]") rows[0] = section(`Threads (${count})`);
   const visible = rows.slice(offset, offset + available);
   if (page === "Threads" && offset > 0 && rows.length > available && visible.length) visible[0] = section(`Threads (${count})`);
   while (visible.length < available) visible.push(line(""));
-  const keys =
-    width < 40
+  const keys = page === "Performance"
+    ? [
+        "1–7 views    ← → thread    ↑ ↓ browse    n/p page    r refresh    q quit",
+        "1–7 views · ↔ thread · ↕ scroll · n/p page · q quit",
+      ].find(hint => stringWidth(hint) <= width) ?? "1–7 view  ↔  ↕  n/p page  q quit"
+    : width < 40
       ? "1–7 view  ↔  ↕  q quit"
       : width < 55
         ? "1–7 views · ↔ thread · ↕ scroll · q quit"
         : "1–7 views    ← → thread    ↑ ↓ browse    r refresh    q quit";
   const status =
     rows.length > available && width >= 75 ? "    " + (offset + 1) + "/" + rows.length : "";
-  const position = `${pages.indexOf(page) + 1}/${pages.length} ${page}`;
   const room = Math.max(1, width - stringWidth(position) - 1);
   const time = refreshedAt ? refreshedAt.toTimeString().slice(0, 5) : "";
   const fullTime = time ? " · refreshed " + time : "";
@@ -663,5 +813,5 @@ export function boardFrame(
     height,
   );
   const output = lines.map((item) => margin + paint(item, width, color));
-  return { lines: output, offset };
+  return { lines: output, offset, group };
 }

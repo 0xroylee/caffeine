@@ -1,0 +1,191 @@
+Caffeine  /  Workflow
+Blueprint only. Use --run DIR to see a saved run.
+
+[Blueprint]
+                    ┌───────────────┐                                 [Stages]
+                    │ Plan · 0 runs │                                 NAME                OWNER         RUNS
+                    └───────┬───────┘                                 Plan                Planner       0 runs
+                            │                                         Build               Implementer   0 runs
+                            ▼                                         Checks              Coordinator   0 runs
+                   ┌────────────────┐                                 Review              Independent   0 runs
+                   │ Build · 0 runs │◄────┐                                               reviewers
+                   └────────┬───────┘     │                           Fix                 Implementer   0 runs
+                            │             │                           Deliver             Coordinator   0 runs
+                            ▼             │
+                   ┌─────────────────┐    │                           [Transitions]
+                   │ Checks · 0 runs │◄───┼┐                          EDGE                LABEL            TAKEN
+                   └────────┬────────┘    ││                          Plan → Build        pass             0
+                       ┌────┴──────┐      ││                          Build → Checks      pass             0
+                       ▼           │      ││                          Checks → Review     pass             0
+              ┌─────────────────┐  │      ││                          Checks → Fix        fail             0
+              │ Review · 0 runs ├──┼──────┘│                          Review → Deliver    Final pass       0
+              └────────┬┬───────┘  │       │                          Review → Fix        fail             0
+                       ││      ▲   │       │                          Review → Review     missing          0
+                       │╰──────╯   │       │                          Review → Build      Next checkpoint  0
+            ┌──────────┴──────┐    │       │                          Fix → Checks        pass             0
+            ▼                 ▼    ▼       │
+  ┌──────────────────┐   ┌──────────────┐  │
+  │ Deliver · 0 runs │   │ Fix · 0 runs ├──┘
+  └──────────────────┘   └──────────────┘
+
+  Plan · Planner · pass → Build
+  Build · Implementer · pass → Checks
+  Checks · Coordinator · pass → Review · fail → Fix
+  Review · Independent reviewers · Final pass → Deliver · fail → Fix · missing → Review · Next checkpoint →
+  Build
+  Fix · Implementer · pass → Checks
+  Deliver · Coordinator · Reviewed local change or authorized PR
+
+  0 local runs
+  ■ pass  ⊠ fail  □ current
+
+[Threads]
+  No recorded threads.
+
+[Activity]
+  No recorded activity.
+
+[Workers]
+  [Roles]
+    plan              Planner
+    build             Implementer
+    review            Independent reviewers
+    coordinator-long  Coordinator
+
+  [Agents]
+    No agent IDs recorded for this thread.
+
+  [Issue workspace]
+    Saved statuses include earlier attempts.
+    No matching local Paseo agent records.
+
+[Skills]
+  [Skill allowlist]
+    skills/intake-task/references/skill-policy.json
+    Edit defaults for skills loaded at role entry. Use onDemand for task-specific skills.
+
+  [Roles]
+    intake       intake-task
+    coordinator  deliver-task
+    planner      —
+    builder      —
+    fixer        —
+    reviewer     —
+    map-worker   create-product-feature-map
+
+    Task-specific MCP starts at zero by policy. Effective tools depend on the launcher.
+
+[Checkpoints]
+  Select a thread or use caffeine board --run DIR to see checkpoint progress.
+
+[Performance]
+  Filters: all samples
+
+  delivery · paseo · build · code · large · p2
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0014                            2      50% (2)        2 (2)       0.5 (2)     11400.5 (2)   74.3s (2)
+
+  delivery · paseo · build · code · small · p1 · high
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0004                            2      100% (2)       0 (2)       0.5 (2)     10400.5 (2)   64.3s (2)
+
+  delivery · paseo · build · code · small · p1 · high
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0016                            2      100% (2)       0 (2)       0.5 (2)     11600.5 (2)   76.3s (2)
+
+  delivery · paseo · build · code · small · p1
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0022                            2      100% (2)       2 (2)       0.5 (2)     12200.5 (2)   82.3s (2)
+
+  delivery · paseo · build · code · small · p2
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0002                            2      50% (2)        2 (2)       0.5 (2)     10200.5 (2)   62.3s (2)
+
+  delivery · paseo · build · code · small · p2 · high
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0008                            2      50% (2)        0 (2)       0.5 (2)     10800.5 (2)   68.3s (2)
+
+  delivery · paseo · build · docs · large · p1
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0007                            3      66.7% (3)      3 (3)       1 (3)       10701 (3)     67.5s (3)
+
+  delivery · paseo · build · docs · small · p1
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0001                            3      66.7% (3)      1 (3)       1 (3)       10101 (3)     61.5s (3)
+
+  delivery · paseo · build · docs · small · p1
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0013                            3      66.7% (3)      1 (3)       1 (3)       11301 (3)     73.5s (3)
+
+  delivery · paseo · build · docs · small · p1
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0019                            3      66.7% (3)      3 (3)       1 (3)       11901 (3)     79.5s (3)
+
+  delivery · paseo · build · docs · small · p2
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0011                            3      66.7% (3)      3 (3)       1 (3)       11101 (3)     71.5s (3)
+
+  delivery · paseo · build · docs · small · p2
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0017                            3      66.7% (3)      1 (3)       1 (3)       11701 (3)     77.5s (3)
+
+  delivery · paseo · build · docs · small · p2
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0023                            3      66.7% (3)      3 (3)       1 (3)       12301 (3)     83.5s (3)
+
+  delivery · paseo · review · code · small · p1
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0010                            2      100% (2)       2 (2)       0.5 (2)     11000.5 (2)   70.3s (2)
+
+  delivery · paseo · review · code · small · p2 · high
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0020                            2      50% (2)        0 (2)       0.5 (2)     12000.5 (2)   80.3s (2)
+
+  delivery · paseo · review · docs · small · p2
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0005                            3      66.7% (3)      1 (3)       1 (3)       10501 (3)     65.5s (3)
+
+  trial · suite suite-0 · paseo · build · code · small · p0
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0006                            2      50% (2)        2 (2)       0.5 (2)     10600.5 (2)   66.3s (2)
+  Score 56 (2)
+
+  trial · suite suite-0 · paseo · build · code · small · p0 · high
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0012                            2      50% (2)        0 (2)       0.5 (2)     11200.5 (2)   72.3s (2)
+  Score 62 (2)
+
+  trial · suite suite-0 · paseo · build · code · small · p0
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0018                            2      50% (2)        2 (2)       0.5 (2)     11800.5 (2)   78.3s (2)
+  Score 68 (2)
+
+  trial · suite suite-3 · paseo · build · docs · large · p0
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0021                            3      66.7% (3)      1 (3)       1 (3)       12101 (3)     81.5s (3)
+  Score 71 (3)
+
+  trial · suite suite-3 · paseo · build · docs · small · p0
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0003                            3      66.7% (3)      3 (3)       1 (3)       10301 (3)     63.5s (3)
+  Score 53 (3)
+
+  trial · suite suite-3 · paseo · build · docs · small · p0
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0009                            3      66.7% (3)      1 (3)       1 (3)       10901 (3)     69.5s (3)
+  Score 59 (3)
+
+  trial · suite suite-0 · paseo · review · code · large · p0 · high
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0000                            2      50% (2)        0 (2)       0.5 (2)     10000.5 (2)   60.3s (2)
+  Score 50 (2)
+
+  trial · suite suite-3 · paseo · review · docs · small · p0
+  MODEL                                 COUNT  FIRST PASS     DEFECTS     RETRIES     FRESH         TIME
+  model-0015                            3      66.7% (3)      3 (3)       1 (3)       11501 (3)     75.5s (3)
+  Score 65 (3)
+
+  [Recommendations]
+    No recommendation: insufficient complete matched evidence or no qualifying efficiency advantage.
+    Averages include only reported values. Parentheses show sample counts. Recommendations include all dates and
+    statuses for visible trial suites. Trial and delivery samples are separate.
