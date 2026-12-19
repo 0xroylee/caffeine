@@ -42,12 +42,12 @@ try {
     cpSync(source, join(stage, file));
 
   const pkg = {
-    name: "@0xroylee/caffeine",
+    name: "getcaffeine",
     version: release.version.slice(1),
     description: "Run the minimal Caffeine runtime or install it for Codex and Claude Code.",
     repository: { type: "git", url: "git+https://github.com/0xroylee/caffeine.git" },
     type: "module",
-    bin: { "caffeine-run": "./bin.mjs" },
+    bin: { getcaffeine: "./bin.mjs" },
     files: ["bin.mjs", manifestFile, minimalArchive],
     engines: { node: ">=24" },
     os: ["darwin", "linux"],
