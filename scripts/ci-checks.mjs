@@ -32,6 +32,8 @@ export function selectChecks(diff) {
       reasons.add("documentation or examples");
     } else if (status === "D") {
       return full("Deleted or renamed code or test");
+    } else if (path === "tests/readme.test.mjs") {
+      reasons.add("README tests");
     } else if (/^tests\/runtime\/(?!.*\bfixtures\/)[\w/-]+\.test\.ts$/.test(path)) {
       // Only simple, space-free paths are passed to Bun through the job output.
       reasons.add("changed runtime tests");

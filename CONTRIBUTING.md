@@ -64,6 +64,7 @@ For a first-party integration, check its interfaces against [Plugin Contract v1]
 | Changed files | PR checks |
 | --- | --- |
 | Markdown in `docs/`, `examples/`, root and workspace guides (`README.md`, `AGENTS.md`, `CLAUDE.md`), `CONTRIBUTING.md` and the brand, Lark runtime and npm READMEs | README checks only. Example tests remain manual. |
+| Added or modified `tests/readme.test.mjs` | README checks only. Other changed files still select their usual checks. |
 | Added or modified `*.test.ts` files under `tests/runtime/` | README, lint, types, import boundaries, build and the changed tests on Ubuntu |
 | TypeScript in `plugins/slack/src/` or `packages/reporting/src/` | The preceding checks plus bundle validation and comparison, build profiles, plugin contracts and core isolation. Slack adds listener and outbound tests. Reporting adds performance, board, checkpoint, delivery and workflow tests. |
 | Anything else, including shared code, fixtures, skills, dependencies, workflows, deleted or renamed tests and unreadable diffs | Full CI |

@@ -42,6 +42,22 @@ test("the contributor guides in PR #203 and existing docs paths only need README
   );
 });
 
+test("README test edits run with the docs checks and preserve other files' requirements", () => {
+  const readmeTest = "tests/readme.test.mjs";
+  const pr = changed("README.md", "docs/feature-map.md", "docs/runtime-adapter-plan.md", readmeTest);
+  assert.equal(pr.mode, "docs");
+  assert.deepEqual(pr.jobs, []);
+  assert.equal(changed(readmeTest).mode, "docs");
+  assert.equal(selectChecks("A\0" + readmeTest + "\0").mode, "docs");
+  assert.equal(selectChecks("D\0" + readmeTest + "\0").mode, "full");
+  assert.equal(changed(readmeTest, "tests/runtime/workflow/cli.test.ts").mode, "tests");
+  assert.equal(changed(readmeTest, "packages/reporting/src/board-layout.ts").mode, "source");
+  assert.equal(changed(readmeTest, "tests/ci-checks.test.mjs").mode, "full");
+  assert.equal(changed(readmeTest, "scripts/ci-checks.mjs").mode, "full");
+  const step = jobs.changes.steps.find(({ run }) => run === "node --test " + readmeTest);
+  assert.equal(step.if, "steps.paths.outputs.mode != 'full'");
+});
+
 test("new and modified runtime tests run together on one Ubuntu runner", () => {
   const result = selectChecks(
     "A\0tests/runtime/new.test.ts\0M\0tests/runtime/workflow/cli.test.ts\0",
