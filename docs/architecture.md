@@ -30,7 +30,7 @@ Caffeine’s core owns layer 4. It uses the runtime and harness CLIs to start wo
 
 ## Layer 1: models
 
-Claude, GPT models through Codex or Pi, and DeepSeek and GLM through OpenCode do the reasoning. Caffeine never sends them a token directly.
+Claude, GPT models through Codex or Pi, and DeepSeek and GLM through OpenCode do the reasoning. Caffeine never sends them a token directly. OpenCode route verification has fixture coverage only.
 
 Caffeine names a provider, model and effort for each role in the [route defaults](../skills/intake-task/references/routes.default.json). By default the coordinator runs on Claude, builders run on Codex, and the independent reviewer runs on Pi with a GPT model. Each route also records whether it bills a subscription or the API. An API route needs your explicit choice. `caffeine route ls` shows the effective route for every role and where each field came from.
 

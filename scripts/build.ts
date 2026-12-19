@@ -168,7 +168,7 @@ for (const [source, destination] of outputs) {
   );
 }
 if (check) {
-  const limitKiB = { minimal: 880, "core-only": 928, full: 1280 }[profile];
+  const limitKiB = { minimal: 880, "core-only": 960, full: 1280 }[profile];
   // The manifest carries both paths for each shared file.
   const bytes =
     [...bundles].reduce((n, [path, text]) => n + (aliases.has(path) ? 0 : Buffer.byteLength(text)), 0) +

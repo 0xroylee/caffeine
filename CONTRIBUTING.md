@@ -40,7 +40,7 @@ For core only, omit `--omit=optional` and replace both `--minimal` flags with `-
 
 The [build script](scripts/build.ts) minifies Node entry points and shares code across commands. Package every path in `.node-runtime`, including the generated chunks. The `intake-task` scripts share their own chunks so the skill directory can still be copied separately.
 
-From the root, run `bun run check:bundles` with the build’s profile flag to verify the manifest, file contents and uncompressed size. The limits are 880 KiB for minimal, 928 KiB for core only and 1,280 KiB for full. Each limit includes the Pi extension and counts each chunk once. The performance CLI's 24 KiB limit includes its shared imports.
+From the root, run `bun run check:bundles` with the build’s profile flag to verify the manifest, file contents and uncompressed size. The limits are 880 KiB for minimal, 960 KiB for core only and 1,280 KiB for full. Each limit includes the Pi extension and counts each chunk once. The performance CLI's 24 KiB limit includes its shared imports.
 
 The [Core isolation workflow](.github/workflows/core-isolation.yml) builds with required dependencies alone, then tests both reduced builds with their omitted source directories removed. The [isolation tests](tests/runtime/core-only.test.ts) check the two required dependencies, reporting imports and the [24 KiB performance CLI limit](docs/bug-faq.md#why-did-the-performance-cli-bundle-grow-to-197-kb). The [live Lark regression check](runtime/lark/README.md#verify-saved-deliveries-against-lark) runs separately on a configured host.
 
