@@ -13,6 +13,12 @@ For a new run, choose once at intake, before detailed planning. Use the same rul
 
 Honor an explicit short or long choice. Apply the [confirmed model and effort overrides](repo-config.md) independently. Intake-only stops at the brief. For a long run, confirm the planning objective and current permissions, then conduct the design discussion with the selected coordinator. Include important decisions, their reasons and the unresolved question from intake in the packet. Give the requester the coordinator's session or relay the discussion to that same agent. Record the agreed plan there. If design-only later gains build authorization, deliver it to that owner and record the new scope before dispatch.
 
+## Set the limits
+
+Propose the default for the chosen run length. Use a number the requester supplies as the requester's cap. See the [budget rules](../../deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts).
+
+In the brief, label each limit as the requester's cap or intake's estimate. Do not write "stop and report" for intake's estimate. Make its exhaustion action conditional on the extension rule. Carry the labelled limits in the handoff packet.
+
 ## Hand off a host PR
 
 When the confirmed runtime is Herdr or Orca, use the [host PR handoff format](../../../docs/cli-reference.md#authorize-a-host-pr). Record the confirmed issue and explicit commit, push and publication permissions. Pass the file with `--pr-handoff` and keep both it and the run directory outside the checkout. On repeat requests resume the recorded delivery. For a fork or an existing Paseo run, use the managed coordinator route below.

@@ -16,6 +16,12 @@ Before assigning implementation, state the supported environments and inputs, th
 
 Resolve technical uncertainty from evidence. Ask only when a product decision or permission blocks the work. Preserve the original boundary through corrections. A newly discovered failure cannot justify narrowing a confirmed requirement. Record a genuine scope change separately with its authorization, then recheck affected evidence.
 
+Include the boundary in the first plan or build assignment.
+
+- Give the brief's input bounds and accepted limits.
+- Give known test or fixture constraints.
+- Give the bundle and archive size headroom from the actual build at the pinned base. Include the command and result. Use measurements from that base.
+
 ### Compare approaches
 
 When the target project has a reuse policy, apply it to each new capability. Name the existing code and dependencies checked, what can be extended in place, and the first independently usable outcome. For Caffeine itself, follow the target checkout's `AGENTS.md` engineering principles. Record the requester's exception before building a missing non-core capability. Keep unrelated work moving.
