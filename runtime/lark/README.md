@@ -78,7 +78,7 @@ The Lark interview launches Pi with tool and MCP discovery disabled and supplies
 
 ### Performance
 
-Press **7** or run `caffeine board --view performance --snapshot` to inspect locally saved outcomes. Use `n` or Page Down for the next page of model groups and `p` or Page Up for the previous page. Performance reloads on the three-second tick when the sample store changes. Compare matched trials separately from real runs. See [metrics, filters and opt-out](../../docs/model-performance.md).
+Press **7** or run `caffeine board --view performance --snapshot` to inspect locally saved outcomes. Compare matched trials separately from real runs. See [metrics, filters and opt-out](../../docs/model-performance.md).
 
 ### Inspect the running workflow
 
