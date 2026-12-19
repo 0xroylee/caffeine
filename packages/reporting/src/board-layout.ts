@@ -8,6 +8,7 @@ import { intakeSkillDir } from "@caffeine/core/intake-task/resources";
 import { defaultBlueprint, type Blueprint } from "./board-blueprint.ts";
 import { renderGraph, type GraphNode, type GraphEdge } from "./board-graph.ts";
 import { stage, type BoardView } from "./board-view.ts";
+import { moveKey, type RunIndex, type Square } from "./board-runs.ts";
 import { recommend, summarize } from "./report.ts";
 
 export const pages = [
@@ -226,6 +227,80 @@ function table(width: number, labels: string[], sizes: number[], rows: TableRow[
   return lines;
 }
 
+const squareTones: Record<Square, Tone> = { "■": "success", "⊠": "error", "□": "accent" };
+const runCount = (count: number) => `${count} run${count === 1 ? "" : "s"}`;
+const squareLimit = 16;
+function squareText(squares: Square[]) {
+  const size = squares.length;
+  if (size <= squareLimit) return squares.join("");
+  const shown = squareLimit - 1 - String(size).length;
+  return squares.slice(0, shown).join("") + "+" + (size - shown);
+}
+
+function colorSquares(item: Line) {
+  return rich((item.spans ?? [item]).flatMap(span => {
+    const squares = span.tone !== "muted" && /([■⊠□]+)(\+\d+)?$/u.exec(span.text);
+    if (!squares) return [span];
+    return [line(span.text.slice(0, squares.index), span.tone),
+      ...Array.from(squares[1]!, icon => line(icon, squareTones[icon as Square])),
+      ...(squares[2] ? [line(squares[2])] : [])];
+  }), item.tone);
+}
+
+type BoardStage = {
+  label: string;
+  owner: string;
+  prefix: string;
+  tone: Tone;
+};
+function blueprintCards(
+  index: RunIndex, width: number, ids: string[], items: BoardStage[], nodes: GraphNode[],
+  edges: GraphEdge[], legends: Line[],
+) {
+  const counts = ids.map(id => index.stages.get(id) ?? []);
+  const cards = nodes.map((node, i) => {
+    const squares = counts[i];
+    if (!squares) return node;
+    const text = `${node.text} · ${runCount(squares.length)} ${squareText(squares)}`.trim();
+    return { ...node, text };
+  });
+  const side = width >= 95 ? renderGraph(cards, edges, width - 33, true) : undefined;
+  const art = side ?? renderGraph(cards, edges, width, true);
+  const graphWidth = side?.reduce((size, item) => Math.max(size, stringWidth(item.text)), 0);
+  const panelSize = graphWidth === undefined ? width : Math.min(42, width - 3 - graphWidth);
+  const transitions = edges.map(edge => row(
+    `${items[edge.from]!.label} → ${items[edge.to]?.label ?? "End"}`,
+    edge.label, String(index.moves.get(moveKey(ids[edge.from]!, ids[edge.to] ?? "end")) ?? 0),
+  ));
+  const taken = transitions.reduce((size, item) => Math.max(size, item.cells[2]!.length), 5);
+  const label = Math.max(4, Math.min(15, panelSize - taken - 19));
+  const panel = append([line("[Stages]", "accent")],
+    table(panelSize, ["NAME", "OWNER", "RUNS"], [0, 12, 8], items.map((item, i) =>
+      row(item.label, item.owner, runCount(counts[i]!.length)))),
+    [line(""), line("[Transitions]", "accent")],
+    table(panelSize, ["EDGE", "LABEL", "TAKEN"], [0, label, taken], transitions));
+  const graph = art ? art.map(item => colorSquares(graphLine(item))) :
+    table(width, ["STAGE", "RUNS", "STATUS"], [0, 6, squareLimit], items.map((item, i) => ({
+      ...row(item.prefix + item.label, String(counts[i]!.length), squareText(counts[i]!)),
+      tones: [item.tone],
+    }))).map(colorSquares);
+  const content = side ? Array.from({ length: Math.max(graph.length, panel.length) }, (_, i) => {
+    const left = graph[i];
+    const right = panel[i];
+    if (!right) return left!;
+    const spans = left?.spans ?? [];
+    const used = spans.reduce((sum, span) => sum + stringWidth(span.text), 0);
+    return rich([...spans,
+      line(" ".repeat(Math.max(0, width - panelSize - used))),
+      ...(right.spans ?? [right])]);
+  }) : append(graph, [line("")], panel);
+  return append(content, [line("")], legends, [
+    line(""), line(`${index.total} local run${index.total === 1 ? "" : "s"}` +
+      (index.review.length ? " · " + runCount(index.review.length) + (index.review.length === 1 ? " needs" : " need") + " review" : "")),
+    rich([line("■", "success"), line(" pass  "), line("⊠", "error"), line(" fail  "), line("□", "accent"), line(" current")]),
+  ]);
+}
+
 function catalog(width: number, label: string, rows: TableRow[]) {
   let size = 1;
   for (const record of rows) size = Math.max(size, stringWidth(clean(record.cells[0] ?? "")));
@@ -396,6 +471,9 @@ function body(
     const nodes: GraphNode[] = items.map(item => ({ text: graphLabel(item.prefix + item.label), ...(item.tone === "text" ? {} : { tone: item.tone }) }));
     if (graphIds.length > ids.length) nodes.push({ text: "End" });
     const edges: GraphEdge[] = items.flatMap((item, from) => item.transitions.map(edge => ({ from, to: graphIds.indexOf(edge.target), label: graphLabel(edge.label) })));
+    if (view.runs) return append(workflowHeader, blueprintCards(
+      view.runs, width, ids, items, nodes, edges, items.flatMap(item => legend(item.label, item.owner, item.detail)),
+    ));
     const art = renderGraph(nodes, edges, width);
     const graph = art ? append(art.map(graphLine), [line("")], items.flatMap(item => legend(item.label, item.owner, item.detail))) : table(
       width,
@@ -582,7 +660,10 @@ export function snapshot(
   const snapshotView = singleThread && t ? { ...view, threads: [t] } : view;
   for (const page of visiblePages) {
     out.push("", `[${page}]`);
-    for (const item of bodyLines(page, snapshotView, 110, policy, blueprint)) out.push(item.text ? "  " + item.text : "");
+    for (const item of bodyLines(page, snapshotView, 110, policy, blueprint))
+      out.push(item.text ? "  " + (page === "Blueprint" && view.runs ? clip(item.text, 110) : item.text) : "");
+    if (page === "Blueprint" && view.runs?.review.length)
+      append(out, ["  [Needs review]"], view.runs.review.map(name => "  " + name));
   }
   return out.map(clean).join("\n");
 }

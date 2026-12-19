@@ -226,7 +226,7 @@ test("piped blueprint entry point honors the environment and command line", () =
   try {
     const path = join(dir, "blueprint.yml");
     writeFileSync(path, 'schemaVersion: 1\nroles: { owner: Owner }\nstages:\n  graph: { label: Start, roles: [owner], next: { end: done } }\n  end: { label: Finish, roles: [owner] }\n');
-    const run = (args: string[], env: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, ["packages/reporting/src/board-main.ts", "--snapshot", "--view", "blueprint", ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+    const run = (args: string[], env: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, ["packages/reporting/src/board-main.ts", "--snapshot", "--view", "blueprint", ...args], { encoding: "utf8", env: { ...process.env, XDG_STATE_HOME: dir, ...env } });
     const normal = run([]);
     assert.equal(normal.status, 0, normal.stderr);
     assert.ok(normal.stdout.includes("missing") && normal.stdout.includes("┌") && !normal.stdout.includes("\x1b"));

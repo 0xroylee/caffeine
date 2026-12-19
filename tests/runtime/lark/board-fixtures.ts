@@ -1,3 +1,6 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { Sample } from "@caffeine/core/performance/store";
 
 export const sample = (overrides: Partial<Sample> = {}): Sample => ({
@@ -45,3 +48,15 @@ export const data = {
   action: null,
   units: [unit],
 };
+
+export function writeBoardRun(root: string, name: string, stage: string, events: [string, string][]) {
+  const directory = join(root, name);
+  mkdirSync(directory, { recursive: true });
+  let checkpoint = 1;
+  const history = events.map(([stage, outcome], index) => {
+    if (stage === "build" && events[index - 1]?.[0] === "review") checkpoint++;
+    return { stage, outcome, checkpoint: "CP" + checkpoint, round: 1 };
+  });
+  writeFileSync(join(directory, "paseo-state.json"), JSON.stringify({ flow: { stage, history } }));
+  return directory;
+}

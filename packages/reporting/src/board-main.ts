@@ -12,10 +12,12 @@ import { boardFrame, clean, colorEnabled, pages, readBoardPolicy, snapshot } fro
 import { jobStatePath } from "@caffeine/core/jobs/runtime";
 import { readJobs } from "@caffeine/core/jobs/store";
 import { reportingPlugin } from "./plugin.ts";
+import { readRunIndex } from "./board-runs.ts";
 
 const usage = [
   "Usage: caffeine board [--blueprint FILE] [--view NAME] [--herdr] [--snapshot]",
   "       caffeine board --run RUN_DIRECTORY [--snapshot]   Show local checkpoint progress.",
+  "       caffeine board --runs DIR [--snapshot]   Count saved runs on the Blueprint page.",
   "       caffeine board --repo DIR [--snapshot]   Show the project's active upgrade and latest benchmark.",
   "       caffeine board --scope GROUP_DIRECTORY [--thread ROOT_ID]   Read saved Lark records.",
   "Views: " + pages.join(", ").toLowerCase() + ". A snapshot with --view prints only that page.",
@@ -29,6 +31,7 @@ async function run() {
   const { values } = parseArgs({
     options: {
       run: { type: "string" },
+      runs: { type: "string" },
       repo: { type: "string" },
       scope: { type: "string" },
       thread: { type: "string" },
@@ -49,11 +52,10 @@ async function run() {
     console.log(usage);
     return;
   }
-  if (
-    values.run !== undefined &&
-    (!values.run || values.scope !== undefined || values.thread !== undefined)
-  )
-    throw new Error("Use --run DIR separately from --scope and --thread.");
+  for (const option of ["run", "runs"] as const) {
+    if (values[option] !== undefined && (!values[option] || values.scope !== undefined || values.thread !== undefined))
+      throw new Error(`Use --${option} DIR separately from --scope and --thread.`);
+  }
   const requested = values.view ?? (values.run ? "checkpoints" : undefined);
   const selectedPage = pages.find((page) => page.toLowerCase() === requested);
   if (values.view !== undefined && !selectedPage)
@@ -69,7 +71,7 @@ async function run() {
   let scope = values.scope;
   // The fixed Lark module satisfies ScopedBoardViews in the compile-only contract check.
   const plugin =
-    !values.run && (scope || (state && app && chat))
+    !values.run && !values.runs && (scope || (state && app && chat))
       ? (await larkViews()) as ScopedBoardViews
       : undefined;
   if (!scope && plugin && state && app && chat) scope = plugin.groupDirectory(state, app, chat);
@@ -89,6 +91,8 @@ async function run() {
     else if (plugin && (["Checkpoints","Blueprint","Workers"].includes(pages[page]!) || (printSnapshot && !selectedPage)))
       plugin.loadProgress(view, undefined, setting("DELIVERY_STATE"));
     if (scope) view.statusSource = scope;
+    else if (pages[page] === "Blueprint" || (printSnapshot && !selectedPage))
+      view.runs = readRunIndex(values.runs);
     if (view.progressNotice && (values.run || pages[page] === "Blueprint")) view.notices.push(view.progressNotice);
     if (view.workflow && blueprintPath) view.notices.push("Showing the pinned run. The display-only blueprint applies to standalone previews.");
     if (!scope && !values.run && pages[page] !== "Performance")
@@ -225,6 +229,7 @@ async function run() {
     } else return;
     if (
       pages[page] === "Checkpoints" || pages[page] === "Performance" ||
+      (pages[page] === "Blueprint" && !scope && !view.runs) ||
       (pages[page] === "Workers" && (!view.localJobs || (values.herdr && !view.herdr)))
     ) {
       refresh();
