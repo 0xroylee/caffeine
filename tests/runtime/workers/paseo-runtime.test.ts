@@ -41,6 +41,8 @@ test("Paseo receipts survive long tool-heavy turns and preserve turn boundaries"
 const [action, , ...options] = process.argv.slice(2);
 if (action === "inspect") {
   console.log(JSON.stringify({ Cwd: process.cwd(), Provider: "pi", Status: "idle" }));
+} else if (action === "ls") {
+  console.log(JSON.stringify([{ id: "test-agent", name: "caffeine/j-test", cwd: process.cwd(), archivedAt: null }]));
 } else {
   let entries = require("node:fs").readFileSync(${JSON.stringify(timeline)}, "utf8");
   entries = JSON.parse(entries);
@@ -85,6 +87,10 @@ if (action === "inspect") {
       input: "input",
       output: null,
     });
+    writeFileSync(timeline, JSON.stringify([{ type: "assistant_message", text: "READY j-test ok" }]));
+    expect(await paseoRuntime.find(job)).toBeNull();
+    writeFileSync(timeline, JSON.stringify([{ type: "assistant_message", text: "READY j-test." }]));
+    expect(await paseoRuntime.find(job)).toEqual(target);
   } finally {
     if (previousPath === undefined) delete process.env.PATH;
     else process.env.PATH = previousPath;

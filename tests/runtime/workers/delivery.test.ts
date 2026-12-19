@@ -140,12 +140,23 @@ test("preflight requires both replies and independent native identities", async 
   await expect(
     advance(s, async () => ({ actor: { job: "a", session: "one" }, reply: "READY" })),
   ).rejects.toThrow(/acknowledgement/);
+  const attempt = (suffix: string) => advance(s, async (_, role, _owner, key) => ({
+    actor: { job: role, session: role },
+    reply: "READY " + key + suffix,
+  }));
+  for (const suffix of [" ok", ".."]) {
+    await expect(attempt(suffix)).rejects.toThrow(/acknowledgement/);
+  }
+  await attempt(".\n");
+  expect(s.reviewer?.job).toBe("reviewer");
+  expect(s.implementer).toBeUndefined();
+  const independent = setup().s;
   const ready = async (_: unknown, role: string, _owner: unknown, key: string) => ({
     actor: { job: role, session: "same" },
     reply: "READY " + key,
   });
-  await advance(s, ready);
-  await expect(advance(s, ready)).rejects.toThrow(/distinct/);
+  await advance(independent, ready);
+  await expect(advance(independent, ready)).rejects.toThrow(/distinct/);
 });
 
 test("Orca preflight skips advisory startup across an interrupted required retry", async () => {
@@ -272,6 +283,43 @@ test("Orca retains both required reviewers while skipping a separate advisory sl
   expect(events).toEqual(["start required1", "end required1", "start required2", "end required2"]);
   expect(s.result?.verdict).toBe("PASS");
 });
+
+test("stage worker preflight verifies the READY reply before binding", async () => {
+  const { s } = setup();
+  s.workflow = createWorkflow({
+    checkpoints: ["CP1"], runtime: "herdr", target: "local",
+    requiredChecks: s.settings.required_checks,
+  });
+  s.phase = "build";
+  s.implementer = { job: "build", session: "one" };
+  s.reviewer = { job: "review", session: "two" };
+  s.stageWorkers = { plan: { profile: s.profile, pane: "plan" } };
+  const actor = { job: "plan", session: "three" };
+  const attempt = (suffix: string) => advance(s, async (_, _role, _owner, key) => {
+    expect(key).toBe("test:ready:plan");
+    return { actor, reply: "READY " + key + suffix };
+  });
+
+  await expect(attempt(" ok")).rejects.toThrow(/stage worker needs its own verified session/);
+  expect(s.stageActors?.plan).toBeUndefined();
+  await attempt(".");
+  expect(s.stageActors?.plan).toEqual(actor);
+});
+
+for (const [suffix, accepted] of [[" ok", false], [".", true]] as const) {
+  test(`advisory preflight accepts READY with suffix ${JSON.stringify(suffix)}: ${accepted}`, async () => {
+    const { s } = setup();
+    s.reviewerPanes = ["w2:p1", "w3:p1"];
+    const advisory = { job: "advisory", session: "three" };
+    await advance(s, async (plan, role, _owner, key) =>
+      plan.panes[role] === "w3:p1"
+        ? { actor: advisory, reply: "READY " + key + suffix }
+        : { actor: { job: role, session: "two" }, reply: "READY " + key },
+    );
+    expect(s.reviewer?.job).toBe("reviewer");
+    expect(s.advisoryReviewer).toEqual(accepted ? advisory : undefined);
+  });
+}
 
 async function build(s: Delivery) {
   s.phase = "build";

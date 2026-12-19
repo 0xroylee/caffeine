@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { openReadOnlyDatabase } from "../../shared/sqlite.ts";
 import { claim, observation } from "./types.ts";
+import { isReadyReply } from "./ready.ts";
 import type { Context, Observation } from "./types.ts";
 export function observe(ctx: Context, token: string): Observation {
   const result = observation(),
@@ -25,7 +26,7 @@ export function observe(ctx: Context, token: string): Observation {
           .filter(
             (x) =>
               x.part.type === "text" &&
-              x.part.text === `READY ${token}` &&
+              isReadyReply(x.part.text, token) &&
               x.message.role === "assistant",
           );
         reason = "READY evidence unavailable";

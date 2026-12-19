@@ -26,6 +26,7 @@ import { operationSubmitted, operationPrompt } from "@caffeine/core/jobs/store";
 import { correctionLimit, usedAttempts } from "@caffeine/core/jobs/local-delivery-state";
 import { fullReview, reviewFocus } from "@caffeine/core/workflow/review-focus";
 import { nativeHarness, jobStatePath, maxPromptBytes, Refused } from "@caffeine/core/jobs/runtime";
+import { isReadyReply } from "@caffeine/core/routes/verify/ready";
 import {
   type CorrectionContext,
   rejectedReason,
@@ -707,7 +708,7 @@ export async function advance(
         "Do not use tools. Reply only READY " + optionalKey,
       )
         .then((value) => {
-          if (value?.reply.trim() === "READY " + optionalKey) optional = value;
+          if (isReadyReply(value?.reply, optionalKey)) optional = value;
         })
         .catch(() => {});
     }
@@ -727,7 +728,7 @@ export async function advance(
       s.advisoryReviewer = optional.actor;
     if (!ready) return;
     if (ready.retries) s.attempts = (s.attempts ?? 1) + ready.retries;
-    if (ready.reply.trim() !== "READY " + key)
+    if (!isReadyReply(ready.reply, key))
       throw new Refused("Missing " + role + " readiness acknowledgement.");
     if (reviewers.some((a) => a.job === ready.actor.job || a.session === ready.actor.session))
       throw new Refused(s.nativeProfiles
@@ -763,7 +764,7 @@ export async function advance(
       const ready = await requiredReadiness(s, worker, plan, "implementer", undefined, key, "Do not use tools. Reply only READY " + key);
       if (!ready) return;
       if (ready.retries) s.attempts = (s.attempts ?? 1) + ready.retries;
-      if (ready.reply.trim() !== "READY " + key ||
+      if (!isReadyReply(ready.reply, key) ||
           [...eligibleReviewers(s), s.implementer!, ...Object.values(s.stageActors ?? {})]
             .some(worker => worker.job === ready.actor.job || worker.session === ready.actor.session))
         throw new Refused("A stage worker needs its own verified session.");
