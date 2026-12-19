@@ -6,4 +6,4 @@ x-caffeine:
   requiredChecks: []
   workflowPolicy:
     review: {maxReviewers: 1}
-    recovery: {maxReviewRounds: 2}
+    recovery: {maxReviewRounds: 3}
