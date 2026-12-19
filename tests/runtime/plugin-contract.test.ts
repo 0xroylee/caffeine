@@ -1,3 +1,5 @@
+import { filePublicationManifest, filePublisher } from "@caffeine/publication/file-publication";
+import { githubPublisher } from "@caffeine/publication/github-publication";
 import { expect, test } from "bun:test";
 import { DatabaseSync } from "node:sqlite";
 import { githubPublicationManifest } from "@caffeine/publication/open-reviewed-pr";
@@ -21,7 +23,7 @@ test("first-party plugin declarations match their production bindings", async ()
     const github = createGithubPlugin("acme/app");
     const linear = createLinearPlugin({ teamId: "team", apiKey: "fixture-token" });
     const plugins = [paseoPlugin, herdrPlugin, orcaPlugin, lark, slack, github, linear, reportingPlugin];
-    const manifests = [...plugins.map((plugin) => plugin.manifest), githubPublicationManifest];
+    const manifests = [...plugins.map((plugin) => plugin.manifest), githubPublicationManifest, filePublicationManifest];
 
     expect(new Set(manifests.map(({ id }) => id)).size).toBe(manifests.length);
     for (const manifest of manifests) expect(manifest.apiVersion).toBe(1);
@@ -41,5 +43,15 @@ test("first-party plugin declarations match their production bindings", async ()
     expect(transport.receipt("thread", "event")).toBe("sent");
   } finally {
     db.close();
+  }
+});
+
+
+test("both publication plugins implement publish and verify", () => {
+  const state = { stateDir: "/unused", reviewStateDir: "/unused" };
+  const content = { title: "Fixture", body: "Fixture body" };
+  for (const adapter of [githubPublisher(state, content), filePublisher(state, content)]) {
+    expect(typeof adapter.implementations.publication.publish).toBe("function");
+    expect(typeof adapter.implementations.publication.verify).toBe("function");
   }
 });

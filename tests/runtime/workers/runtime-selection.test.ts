@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,12 @@ import { createPaseoDelivery } from "@caffeine/messaging/paseo-delivery";
 
 const caffeine = join(import.meta.dirname, "../../../scripts/caffeine");
 
+function stubTools(directory: string, ...names: string[]) {
+  mkdirSync(directory, { recursive: true });
+  for (const name of names) {
+    writeFileSync(join(directory, name), '#!/bin/sh\n[ "$1" = --version ] || exit 1\nprintf "fixture 1.0\n"\n', { mode: 0o755 });
+  }
+}
 test("one delivery command switches from Paseo to Orca with trusted host checks", () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-runtime-switch-")));
   const repo = join(home, "project"), state = join(home, "state");
@@ -43,7 +49,11 @@ test("one delivery command switches from Paseo to Orca with trusted host checks"
     const request = {runtime: "paseo", requiredChecks: ["test"]};
     writeFileSync(task, JSON.stringify(request));
     assert.equal(start("paseo").runtime, "paseo");
-    writeFileSync(task, JSON.stringify({...request, runtime: "orca"}));
+    const link = spawnSync(caffeine, ["runtime", "link", "orca"], {
+      cwd: repo, env: { HOME: home, PATH: process.env.PATH }, encoding: "utf8",
+    });
+    assert.equal(link.status, 0, link.stderr);
+    writeFileSync(task, JSON.stringify({requiredChecks: request.requiredChecks}));
     // The isolated process has no ORCA_USER_DATA_PATH. Stop before any terminal launch.
     for (const name of ["one", "two"]) {
       assert.match(start(name).error, /ORCA_USER_DATA_PATH/);
@@ -81,14 +91,76 @@ test("one delivery command switches from Paseo to Orca with trusted host checks"
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+test("local checks use task, committed repo, linked runtime and old pin in precedence order", () => {
+  const home = mkdtempSync(join(tmpdir(), "caffeine-runtime-precedence-"));
+  try {
+    const repo = join(home, "project"), settings = join(repo, ".caffeine");
+    const task = join(home, "task.json"), pin = join(home, "pin.json"), workers = join(home, "workers.yaml");
+    mkdirSync(settings, { recursive: true });
+    const factory = `schemaVersion: "0.1"
+name: fixture
+repositories: []
+workerDefaults: {model: auto}
+`;
+    const tools = join(home, "bin");
+    stubTools(tools, "herdr", "orca");
+    const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], {
+      env: { HOME: home, PATH: process.env.PATH }, stdio: "pipe",
+    });
+    git("init", "-q", "--template=");
+    const commit = (runtime?: string) => {
+      writeFileSync(join(settings, "factory.yaml"), runtime ? factory + `x-caffeine: {runtime: ${runtime}}\n` : factory);
+      for (const role of ["coordinator-long", "build", "plan", "review"]) {
+        const dir = join(settings, "workers", role);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "worker.md"), role === "coordinator-long" ? "---\nworkerRole: foreman\n---\n" : "---\n---\n");
+      }
+      git("add", ".");
+      git("-c", "user.name=test", "-c", "user.email=test@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture");
+    };
+    const run = (...args: string[]) => {
+      const result = spawnSync(caffeine, ["runtime", ...args, "--json"], {
+        cwd: repo, encoding: "utf8",
+        env: { HOME: home, PATH: `${tools}:${process.env.PATH}`, CAFFEINE_WORKER_CONFIG: workers },
+      });
+      return { status: result.status, output: JSON.parse(result.stdout) };
+    };
+    const local = (...args: string[]) => run("check", "--for", "local", "--repo", ".", ...args);
+    commit();
+    const previousPin = '{"required_checks":[]}\n';
+    writeFileSync(pin, previousPin);
+    assert.equal(run("link", "herdr").status, 0);
+    writeFileSync(workers, "schemaVersion: 1\n");
+    const disabled = local();
+    assert.equal(disabled.status, 3, disabled.output.error);
+    assert.match(disabled.output.error, /herdr is disabled/);
+    writeFileSync(workers, JSON.stringify({schemaVersion: 1, backends: {
+      herdr: { enabled: true, provider: "test", model: "fixture", tools: ["read", "edit"] },
+      orca: { enabled: true, dedicated: true, userDataPath: home, statusExtension: join(home, "status.ts"), provider: "test", model: "fixture", tools: ["read", "edit"] },
+    }}));
+    assert.equal(local().output.runtime, "herdr");
+    assert.equal(run("check", "--for", "local").output.runtime, "herdr");
+    assert.equal(run("check", "--repo", ".").output.runtime, "paseo");
+    writeFileSync(task, '{"runtime":"paseo","requiredChecks":[]}');
+    assert.equal(local("--task", task).output.runtime, "paseo");
+    commit("orca");
+    assert.equal(local().output.runtime, "orca");
+    assert.equal(local("--task", task).output.runtime, "paseo");
+    assert.equal(run("link", "orca").status, 0);
+    assert.equal(run("check", "--pin", pin).output.runtime, "paseo");
+    assert.equal(readFileSync(pin, "utf8"), previousPin);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test("runtime checks reflect local configuration without starting jobs or touching a host", () => {
   const home = mkdtempSync(join(tmpdir(), "caffeine-runtimes-"));
   try {
     const config = join(home, "workers.yaml");
+    const tools = join(home, "bin");
     const run = (...args: string[]) =>
       spawnSync(caffeine, ["runtime", "check", "--json", ...args], {
         encoding: "utf8",
-        env: { HOME: home, PATH: process.env.PATH, CAFFEINE_WORKER_CONFIG: config },
+        env: { HOME: home, PATH: `${tools}:${process.env.PATH}`, CAFFEINE_WORKER_CONFIG: config },
       });
     assert.deepEqual(JSON.parse(run().stdout), {
       runtime: "paseo",
@@ -131,6 +203,7 @@ backends:
     assert.equal(run("--pin", pin).status, 3);
     assert.notEqual(spawnSync(caffeine, ["route", "ls", "--pin", pin]).status, 0);
     writeFileSync(config, `schemaVersion: 1\nbackends:\n  orca: {enabled: true, dedicated: true, userDataPath: ${home}, statusExtension: ${home}/status.ts, provider: test, model: fixture, tools: [read, edit]}\n`);
+    stubTools(tools, "orca");
     assert.equal(JSON.parse(run("--for", "local", "--runtime", "orca").stdout).runtime, "orca");
     assert.equal(JSON.parse(run("--for", "job", "--runtime", "orca").stdout).runtime, "orca");
     assert.equal(run("--runtime", "orca").status, 3);

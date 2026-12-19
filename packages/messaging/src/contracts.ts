@@ -4,6 +4,8 @@ export type DeliveryResult = {
   state: string;
   runId?: string | null;
   prUrl?: string | null;
+  publicationPlugin?: string;
+  publicationRepair?: true;
   reason?: string | null;
 };
 export type DeliveryBackend = {

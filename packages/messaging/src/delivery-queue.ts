@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Data, Effect, Fiber } from "effect";
 import type { DeliveryBackend, Receipt } from "./contracts.ts";
+import { runSpawn } from "@caffeine/core/shared/process";
+import { packageRoot } from "@caffeine/core/shared/paths";
 import { selectDelivery } from "@caffeine/core/workflow/presets";
 
 type Job = {
@@ -12,6 +14,7 @@ type Job = {
   run_id: string | null;
   pr_url: string | null;
   reason: string | null;
+  publication_repair: number;
   notified: number;
   verify_start: number;
   verify_kind: string | null;
@@ -58,7 +61,7 @@ type QueueStatus = {
 class QueueError extends Data.TaggedError("QueueError")<{ message: string; cause: unknown }> {}
 const failure = (cause: unknown) => new QueueError({ message: (cause as Error).message, cause });
 
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { createHash } from "node:crypto";
 
 const WORKSPACE_AMBIGUITY = "Expected exactly one local Paseo workspace for the isolated checkout.";
@@ -66,6 +69,31 @@ export const REVIEW_UNVERIFIED = "Independent reviewer report could not be verif
 export const WORKER_UNVERIFIED = "Worker identity, workspace or role could not be verified.";
 const GUIDANCE_EVENT = "implementation-guidance-v1";
 const GUIDANCE_TEXT = "如需我實作、驗證並建立 PR，請在此討論串回「開始實作」。";
+
+const publisher = resolve(packageRoot(import.meta.url), "skills/intake-task/scripts/open-reviewed-pr.mjs");
+
+function verifyPublicationUrl(repo: string, prUrl: string, plugin?: string) {
+  return runSpawn(process.execPath, [
+    publisher, "--verify", "--repo", repo, "--pr-url", prUrl,
+    ...(plugin ? ["--publication-plugin", plugin] : []),
+  ], {
+    env: Object.fromEntries(["HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME"]
+      .filter(key => process.env[key]).map(key => [key, process.env[key]])),
+    timeout: 60_000,
+  }).pipe(
+    Effect.mapError(error => failure(error.cause ?? error)),
+    Effect.flatMap(({ stdout }) => Effect.try({
+      try: () => {
+        const result = JSON.parse(stdout);
+        if (result.status === "verified") return { status: "verified" } as const;
+        if (result.status === "blocked" && typeof result.reason === "string" && result.reason)
+          return { status: "blocked", reason: result.reason, repairable: result.repairable === true } as const;
+        throw new Error("Invalid publication verification result.");
+      },
+      catch: failure,
+    })),
+  );
+}
 
 // The delivery backend is responsible for reconciling its own durable external work.
 export function createDeliveryQueue({
@@ -86,7 +114,8 @@ export function createDeliveryQueue({
   db.exec(
     `CREATE TABLE IF NOT EXISTS implementation_jobs (
     root TEXT PRIMARY KEY, issue_url TEXT NOT NULL, request TEXT NOT NULL, accepted TEXT NOT NULL,
-    state TEXT NOT NULL DEFAULT 'queued', run_id TEXT, pr_url TEXT, reason TEXT, ` +
+    state TEXT NOT NULL DEFAULT 'queued', run_id TEXT, pr_url TEXT, reason TEXT,
+    publication_repair INTEGER NOT NULL DEFAULT 0, ` +
       `notified INTEGER NOT NULL DEFAULT 0,
     attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS implementation_jobs_by_issue ON implementation_jobs(issue_url COLLATE NOCASE);
@@ -102,6 +131,9 @@ export function createDeliveryQueue({
     db.exec("ALTER TABLE implementation_jobs ADD COLUMN notified INTEGER NOT NULL DEFAULT 0");
   }
   const columns = db.prepare("PRAGMA table_info(implementation_jobs)").all();
+  if (!columns.some((c) => c.name === "publication_repair")) {
+    db.exec("ALTER TABLE implementation_jobs ADD COLUMN publication_repair INTEGER NOT NULL DEFAULT 0");
+  }
   // Listener settings can change while a job is queued. Retain the original guard on disk.
   if (!columns.some((c) => c.name === "verify_start")) {
     db.exec("ALTER TABLE implementation_jobs ADD COLUMN verify_start INTEGER NOT NULL DEFAULT 0");
@@ -219,14 +251,15 @@ export function createDeliveryQueue({
     if (!job) {
       throw new Error("No previously authorized delivery for this root.");
     }
-    if (!job.notified) {
+    if (!job.notified || job.publication_repair) {
       db.prepare("UPDATE implementation_jobs SET next_at=0 WHERE root=?").run(root);
     }
     return row(root);
   }
   const blockedEvent = (reason: string) =>
     "implementation-blocked-" + createHash("sha256").update(reason).digest("hex").slice(0, 16);
-  function finalEvent({ state, reason }: Pick<Job, "state" | "reason">) {
+  function finalEvent({ state, reason, publication_repair }: Pick<Job, "state" | "reason" | "publication_repair">) {
+    if (publication_repair) return null;
     return state === "review-ready" ? "implementation-pr-v1"
       : state === "blocked" && reason ? blockedEvent(reason) : null;
   }
@@ -376,20 +409,26 @@ export function createDeliveryQueue({
       );
     });
   }
-  function defer(job: Job) {
+  function defer(job: Job, publication?: { runId: string; prUrl: string; reason: string }) {
     const attempts = job.attempts + 1;
-    db.prepare("UPDATE implementation_jobs SET attempts=?,next_at=? WHERE root=?").run(
-      attempts,
-      Date.now() + Math.min(300000, 1000 * 2 ** Math.min(attempts, 8)),
-      job.root,
-    );
+    const nextAt = Date.now() + Math.min(300000, 1000 * 2 ** Math.min(attempts, 8));
+    if (publication) {
+      db.prepare(
+        "UPDATE implementation_jobs SET state='blocked',publication_repair=1,reason=?," +
+          "run_id=COALESCE(run_id,?),pr_url=COALESCE(pr_url,?),attempts=?,next_at=? WHERE root=?",
+      ).run(publication.reason, publication.runId, publication.prUrl, attempts, nextAt, job.root);
+    } else {
+      db.prepare("UPDATE implementation_jobs SET attempts=?,next_at=? WHERE root=?").run(attempts, nextAt, job.root);
+    }
   }
   function advanceProgram(root: string, freshResult = false, freshStart = false): Effect.Effect<void> {
     const core = Effect.gen(function* () {
       const job = row(root);
       if (!job || closed) return;
-      const recheck = !freshResult && job.state === "blocked" && !!job.run_id?.trim() &&
+      const publicationRecheck = job.state === "blocked" && !!job.publication_repair && !!job.run_id?.trim();
+      const reviewRecheck = !freshResult && !publicationRecheck && job.state === "blocked" && !!job.run_id?.trim() &&
         (job.reason === REVIEW_UNVERIFIED || job.reason === WORKER_UNVERIFIED);
+      const recheck = reviewRecheck || publicationRecheck;
       const verifyOnly = recheck || (job.state === "review-ready" && !!job.run_id);
       if (job.state === "review-ready" && !freshResult) {
         // A previous send may have landed before our queue row was updated.
@@ -411,7 +450,7 @@ export function createDeliveryQueue({
         return;
       }
       if (job.state === "blocked" && !recheck) {
-        if (job.notified) return;
+        if (job.notified || job.publication_repair) return;
         yield* finalNotice(root, blockedEvent(job.reason!), "實作暫時受阻：" + job.reason);
         return;
       }
@@ -445,38 +484,37 @@ export function createDeliveryQueue({
         throw new Error("Delivery backend returned a different run ID.");
       }
       if ((verifyOnly && result.state === "running") ||
-        (recheck && result.state === "blocked" && result.reason === job.reason)) {
+        (reviewRecheck && result.state === "blocked" && result.reason === job.reason && !result.publicationRepair)) {
         // Missing activity cannot turn a verification retry into a new start.
         defer(job);
-        if (recheck && !job.notified) yield* advanceProgram(root, true);
+        if (reviewRecheck && !job.notified) yield* advanceProgram(root, true);
+        return;
+      }
+      if (result.state === "blocked" && result.publicationRepair === true) {
+        if (!result.runId || typeof result.prUrl !== "string" || !result.prUrl ||
+            typeof result.reason !== "string" || !result.reason)
+          throw new Error("Publication repair requires the pinned run, receipt and reason.");
+        defer(job, { runId: result.runId, prUrl: result.prUrl, reason: result.reason });
         return;
       }
       if (result.state === "review-ready") {
         if (verifyOnly && result.runId !== job.run_id)
           throw new Error("Verified PR is missing the pinned run ID.");
-        let url;
-        try {
-          url = new URL(result.prUrl!);
-        } catch {
-          throw new Error("Invalid verified PR URL.");
+        if (typeof result.prUrl !== "string") throw new Error("Invalid verified PR URL.");
+        if (publicationRecheck && job.pr_url !== result.prUrl)
+          throw new Error("Verified PR differs from the saved publication receipt.");
+        const verified = yield* verifyPublicationUrl(backend.repo, result.prUrl, result.publicationPlugin);
+        if (verified.status === "blocked") {
+          if (!verified.repairable || !result.runId) throw new Error(verified.reason);
+          defer(job, { runId: result.runId, prUrl: result.prUrl, reason: verified.reason });
+          return;
         }
-        const path = "/" + backend.repo + "/pull/";
-        if (
-          url.origin !== "https://github.com" ||
-          url.username ||
-          url.password ||
-          url.search ||
-          url.hash ||
-          !url.pathname.toLowerCase().startsWith(path.toLowerCase()) ||
-          !/^[1-9]\d*$/.test(url.pathname.slice(path.length))
-        )
-          throw new Error("Invalid verified PR URL.");
       }
       if (result.state === "blocked" && (!result.reason || typeof result.reason !== "string"))
         throw new Error("Missing blocked reason.");
       db.prepare(
         "UPDATE implementation_jobs SET state=?,run_id=COALESCE(?,run_id),pr_url=?," +
-          "reason=?,attempts=0,next_at=?,notified=0,final_notice=NULL WHERE root=?",
+          "reason=?,publication_repair=0,attempts=0,next_at=?,notified=0,final_notice=NULL WHERE root=?",
       ).run(
         result.state,
         result.runId ?? null,
@@ -508,21 +546,21 @@ export function createDeliveryQueue({
         if (closed) return;
         // A transport may finish a deferred edit between polls, even across a restart.
         const notices = db.prepare(
-          "SELECT root,state,reason,start_notice,final_notice FROM implementation_jobs " +
+          "SELECT root,state,reason,publication_repair,start_notice,final_notice FROM implementation_jobs " +
             "WHERE start_notice='pending' OR (notified=1 AND final_notice='pending')",
-        ).all() as Pick<Job, "root" | "state" | "reason" | "start_notice" | "final_notice">[];
-        for (const { root, state, reason, start_notice, final_notice } of notices) {
+        ).all() as Pick<Job, "root" | "state" | "reason" | "publication_repair" | "start_notice" | "final_notice">[];
+        for (const { root, state, reason, publication_repair, start_notice, final_notice } of notices) {
           if (start_notice === "pending" && receipt(root, "implementation-start-v1") === "sent")
             db.prepare("UPDATE implementation_jobs SET start_notice='sent' WHERE root=?").run(root);
           if (final_notice !== "pending") continue;
-          const event = finalEvent({ state, reason });
+          const event = finalEvent({ state, reason, publication_repair });
           if (event && receipt(root, event) === "sent")
             db.prepare("UPDATE implementation_jobs SET final_notice='sent',notified=1 WHERE root=?").run(root);
         }
         const jobs = db
           .prepare(
             "SELECT root FROM implementation_jobs WHERE next_at<=? AND (notified=0 OR " +
-              "(state='blocked' AND reason IN (?,?) AND length(trim(run_id, char(9,10,13,32)))>0)) " +
+              "(state='blocked' AND (publication_repair=1 OR reason IN (?,?)) AND length(trim(run_id, char(9,10,13,32)))>0)) " +
               "ORDER BY next_at LIMIT 16",
           )
           .all(Date.now(), REVIEW_UNVERIFIED, WORKER_UNVERIFIED) as Array<{ root: string; guide?: number }>;

@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -12,6 +16,7 @@ import { join } from "node:path";
 import { resolveRoutes } from "@caffeine/core/routes/resolve";
 import { appendEvents } from "@caffeine/core/routes/pick";
 import { createPaseoDelivery, matchesReviewerReport } from "@caffeine/messaging/paseo-delivery";
+import { createDeliveryQueue } from "@caffeine/messaging/delivery-queue";
 import { validatePaseoPublication } from "@caffeine/delivery/paseo";
 
 test("reviewer report comparison accepts only the exact scoped frame", () => {
@@ -210,7 +215,18 @@ test("preflight and delivery resume once without leaking Lark secrets", { timeou
   await exerciseHandoff({ resumeLegacy: true });
 });
 
-async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy: boolean; managed?: boolean }) {
+for (const denial of ["record", "parent", "reviews"] as const) {
+  test(`recovery case: the Paseo file publisher handles ${denial} access denial`, { timeout: 30000 }, async () => {
+    await exerciseHandoff({ resumeLegacy: true, filePublication: denial });
+  });
+}
+test("recovery case: the Paseo GitHub queue verifies with unused stores inaccessible", { timeout: 30000 }, async () => {
+  await exerciseHandoff({ resumeLegacy: true, githubUnusedStores: true });
+});
+
+async function exerciseHandoff({ resumeLegacy, managed = false, filePublication, githubUnusedStores = false }: {
+  resumeLegacy: boolean; managed?: boolean; filePublication?: "record" | "parent" | "reviews"; githubUnusedStores?: boolean;
+}) {
   const { createHash } = await import("node:crypto");
   const dir = mkdtempSync(join(tmpdir(), "delivery-integration-")),
     home = join(dir, "home"),
@@ -279,7 +295,17 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
       JSON.stringify(checkout)
     }, h=${JSON.stringify(home)}, token=${
       JSON.stringify(token)
-    }; let out;\nif(process.env.LARK_SECRET) throw Error('secret leaked');\nif(name==='git') { if(a[0]==='-C' && a[2]==='cat-file') out='commit'; else if(a[0]==='-C' && a[2]==='ls-tree') out=''; else if(a[0]==='remote') out='https://github.com/owner/repo.git'; else if(a[0]==='branch') out='codex/caffeine-issue-9'; else if(a[1]==='--show-toplevel') out=c; else out='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; }\nelse if(name==='gh') { const route=a[1]; if(route==='repos/owner/repo') out=JSON.stringify({default_branch:'main'}); else if(route.includes('/compare/')) out=JSON.stringify({status:'ahead'}); else if(route.includes('/pulls/')) out=JSON.stringify({state:'open',draft:false,html_url:'https://github.com/owner/repo/pull/12',base:{ref:'main',repo:{full_name:'owner/repo'}},head:{ref:'codex/caffeine-issue-9',repo:{full_name:'owner/repo'},sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}}); else out=JSON.stringify({commit:{sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',commit:{tree:{sha:'cccccccccccccccccccccccccccccccccccccccc'}}}}); }\nelse if(name==='paseo') { if(a[0]==='workspace') { let entries=[{workspaceId:'workspace-1',cwd:c,isolation:'local'}]; if(fs.existsSync(h+'/alias')) entries.push({workspaceId:'alias',cwd:c,isolation:'local'}); if(fs.existsSync(h+'/missing')) entries=entries.filter(x=>x.workspaceId!=='workspace-1'); if(fs.existsSync(h+'/foreign')) entries[0]={workspaceId:'workspace-1',cwd:c+'/foreign',isolation:'local'}; out=JSON.stringify(entries); } else if(a[0]==='inspect') out=JSON.stringify({Id:a[1],Status:'idle',Name:a[1].startsWith('reviewer')?(fs.existsSync(h+'/wrong-role')?'job/builder/1':'job/reviewer/1'):a[1]==='builder'?(fs.existsSync(h+'/builder-title')?fs.readFileSync(h+'/builder-title','utf8'):'job/builder/1'):'job/coordinator/1',Cwd:c,Provider:'claude',Model:a[1]==='reviewer1'?'claude-opus-5-5':'claude-sonnet-5-5',Thinking:'high',Mode:'auto'}); else if(a[0]==='send') { fs.copyFileSync(a[a.indexOf('--prompt-file')+1],h+'/sent'); fs.appendFileSync(h+'/count','x'); out='{}'; } else if(a[0]==='logs' && fs.existsSync(h+'/'+a[1]+'.report')) out=JSON.stringify({agentId:a[1],items:[{type:'assistant_message',text:fs.readFileSync(h+'/'+a[1]+'.report','utf8')}]}); else if(a[0]==='logs' && a[1]==='reviewer') { const items=[{type:'assistant_message',text:'Review complete:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: PASS\\nEnd report'}]; if(fs.existsSync(h+'/later-rejection')) items.push({type:'assistant_message',text:'Updated review:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: NEEDS_CHANGES'}); if(fs.existsSync(h+'/later-uncertain')) items.push({type:'assistant_message',text:'VERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree-pass')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: PASS'}); if(fs.existsSync(h+'/later-comment')) items.push({type:'assistant_message',text:'Review finished.'}); out=JSON.stringify({agentId:'reviewer',items}); } else if(a[0]==='logs') { const items=[{type:'assistant_message',text:'READY '+token}]; if(fs.existsSync(h+'/sent')) {
+    }; let out;\nif(process.env.LARK_SECRET) throw Error('secret leaked');\nif(name==='git') { if(a[0]==='-C' && a[2]==='cat-file') {
+      if(a[3]!=='blob') out='commit';
+      else if(a[4]==='e'.repeat(40)) out='schemaVersion: "0.1"\\nname: fixture\\nrepositories: []\\nworkerDefaults: {model: auto}\\nx-caffeine: {publication: {plugin: file-publication}}\\n';
+      else out='---\\nworkerRole: foreman\\n---\\n';
+    } else if(a[0]==='-C' && a[2]==='ls-tree') {
+      out=${Boolean(filePublication)} ? [
+        ['040000','tree','d','.caffeine'], ['100644','blob','e','.caffeine/factory.yaml'],
+        ['040000','tree','f','.caffeine/workers'], ['040000','tree','a','.caffeine/workers/coordinator-long'],
+        ['100644','blob','b','.caffeine/workers/coordinator-long/worker.md'],
+      ].map(x=>x[0]+' '+x[1]+' '+x[2].repeat(40)+'\\t'+x[3]).join('\\0')+'\\0' : '';
+    } else if(a[0]==='remote') out='https://github.com/owner/repo.git'; else if(a[0]==='branch') out='codex/caffeine-issue-9'; else if(a[1]==='--show-toplevel' || a[3]==='--show-toplevel') out=c; else out='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; }\nelse if(name==='gh') { const route=a[1]; if(route==='repos/owner/repo') out=JSON.stringify({default_branch:'main'}); else if(route.includes('/compare/')) out=JSON.stringify({status:'ahead'}); else if(route.includes('/pulls/')) out=JSON.stringify({state:'open',draft:fs.existsSync(h+'/draft-pr'),html_url:'https://github.com/owner/repo/pull/12',base:{ref:'main',repo:{full_name:'owner/repo'}},head:{ref:'codex/caffeine-issue-9',repo:{full_name:'owner/repo'},sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'}}); else out=JSON.stringify({commit:{sha:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',commit:{tree:{sha:fs.existsSync(h+'/wrong-remote-tree')?'dddddddddddddddddddddddddddddddddddddddd':'cccccccccccccccccccccccccccccccccccccccc'}}}}); }\nelse if(name==='paseo') { if(a[0]==='workspace') { let entries=[{workspaceId:'workspace-1',cwd:c,isolation:'local'}]; if(fs.existsSync(h+'/alias')) entries.push({workspaceId:'alias',cwd:c,isolation:'local'}); if(fs.existsSync(h+'/missing')) entries=entries.filter(x=>x.workspaceId!=='workspace-1'); if(fs.existsSync(h+'/foreign')) entries[0]={workspaceId:'workspace-1',cwd:c+'/foreign',isolation:'local'}; out=JSON.stringify(entries); } else if(a[0]==='inspect') out=JSON.stringify({Id:a[1],Status:'idle',Name:a[1].startsWith('reviewer')?(fs.existsSync(h+'/wrong-role')?'job/builder/1':'job/reviewer/1'):a[1]==='builder'?(fs.existsSync(h+'/builder-title')?fs.readFileSync(h+'/builder-title','utf8'):'job/builder/1'):'job/coordinator/1',Cwd:c,Provider:'claude',Model:a[1]==='reviewer1'?'claude-opus-5-5':'claude-sonnet-5-5',Thinking:'high',Mode:'auto'}); else if(a[0]==='send') { fs.copyFileSync(a[a.indexOf('--prompt-file')+1],h+'/sent'); fs.appendFileSync(h+'/count','x'); out='{}'; } else if(a[0]==='logs' && fs.existsSync(h+'/'+a[1]+'.report')) out=JSON.stringify({agentId:a[1],items:[{type:'assistant_message',text:fs.readFileSync(h+'/'+a[1]+'.report','utf8')}]}); else if(a[0]==='logs' && a[1]==='reviewer') { const items=[{type:'assistant_message',text:'Review complete:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: PASS\\nEnd report'}]; if(fs.existsSync(h+'/later-rejection')) items.push({type:'assistant_message',text:'Updated review:\\nReviewed-tree: cccccccccccccccccccccccccccccccccccccccc\\nVERDICT: NEEDS_CHANGES'}); if(fs.existsSync(h+'/later-uncertain')) items.push({type:'assistant_message',text:'VERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: INSUFFICIENT_EVIDENCE'}); if(fs.existsSync(h+'/other-tree-pass')) items.push({type:'assistant_message',text:'Reviewed-tree: dddddddddddddddddddddddddddddddddddddddd\\nVERDICT: PASS'}); if(fs.existsSync(h+'/later-comment')) items.push({type:'assistant_message',text:'Review finished.'}); out=JSON.stringify({agentId:'reviewer',items}); } else if(a[0]==='logs') { const items=[{type:'assistant_message',text:'READY '+token}]; if(fs.existsSync(h+'/sent')) {
     const text = fs.readFileSync(h+'/sent','utf8');
     if (${resumeLegacy}) items.push({type:'user_message',text,messageId:'m1'});
     else items.push(
@@ -294,11 +320,15 @@ async function exerciseHandoff({ resumeLegacy, managed = false }: { resumeLegacy
   const saved = {
     PATH: process.env.PATH,
     HOME: process.env.HOME,
+    XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+    XDG_STATE_HOME: process.env.XDG_STATE_HOME,
     LARK_SECRET: process.env.LARK_SECRET,
   };
   Object.assign(process.env, {
     PATH: bin + ":" + saved.PATH,
     HOME: home,
+    XDG_CONFIG_HOME: join(dir, "config"),
+    XDG_STATE_HOME: join(dir, "xdg-state"),
     LARK_SECRET: "do-not-forward",
   });
   try {
@@ -450,6 +480,7 @@ Reviewed the change.
       JSON.stringify({
         baseline_commit: "a".repeat(40),
         required_checks: ["confirmed-acceptance"],
+        ...(filePublication ? { publication: { plugin: "file-publication" } } : {}),
       }) + "\n",
     );
     assert.deepEqual(await d.advance(job), { state: "running", runId });
@@ -510,11 +541,215 @@ Reviewed the change.
         status: "PASS",
       }]),
     );
+    if (filePublication) {
+      const host = join(dir, "config", "caffeine");
+      mkdirSync(host, { recursive: true });
+      writeFileSync(join(host, "host.json"), JSON.stringify({
+        schemaVersion: 1, publication: { bindings: [{ repo: "owner/repo", plugin: "file-publication" }] },
+      }));
+      const body = join(jobDir, "body");
+      writeFileSync(body, "Check the reviewed change.");
+      const publish = (head: string) => spawnSync(process.execPath, [
+        join(import.meta.dirname, "../../../skills/intake-task/scripts/open-reviewed-pr.mjs"),
+        "--repo", "owner/repo", "--base", "main", "--head", head, "--sha", sha, "--tree", tree,
+        "--required-checks", join(jobDir, "required-checks.json"), "--receipts", join(jobDir, "receipts.json"),
+        "--review", join(jobDir, "review.txt"), "--title", "Fixture", "--body-file", body,
+      ], {
+        cwd: checkout, encoding: "utf8",
+        env: { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(dir, "config"), XDG_STATE_HOME: join(dir, "xdg-state") },
+      });
+      const published = publish("codex/caffeine-issue-9");
+      assert.equal(published.status, 0, published.stderr);
+      const prUrl = published.stdout.trim();
+      writeFileSync(join(jobDir, "release.json"), JSON.stringify({
+        prUrl, tree, sha, reviewerRunId: "reviewer", implementerRunId: "builder",
+      }));
+      assert.deepEqual(await restarted.advance({ ...job, verifyOnly: true }), {
+        state: "review-ready", runId, prUrl, publicationPlugin: "file-publication",
+      });
+      const records = join(home, ".local", "state", "caffeine", "pr-publication", "test-file-publication");
+      const originalRecords = readdirSync(records);
+      const record = join(records, originalRecords[0]!);
+      const receiptBytes = readFileSync(record);
+      const reviewsParent = join(dir, "xdg-state", "caffeine");
+      const denied = filePublication === "parent" ? join(home, ".local", "state", "caffeine")
+        : filePublication === "reviews" ? reviewsParent : record;
+      const mode = filePublication === "record" ? 0o600 : 0o700;
+      if (filePublication === "reviews") mkdirSync(join(reviewsParent, "reviews"), { recursive: true, mode });
+      const releaseFile = join(jobDir, "release.json");
+      const releaseBytes = readFileSync(releaseFile);
+      const database = join(dir, "queue.sqlite");
+      let db = new DatabaseSync(database);
+      const notices: string[] = [];
+      const checks: Array<{ expectedRunId: string | undefined; verifyOnly: true | undefined }> = [];
+      const openQueue = () => createDeliveryQueue({
+        db, stateDir: join(dir, "state"),
+        issues: { enabledFor: () => false, row: () => undefined },
+        receipt: (root, event) => root === "completed" && event === "implementation-pr-v1" ? "sent" : null,
+        send: async (root, event) => {
+          notices.push(root + "/" + event);
+          return { state: "sent", sentAt: 100 };
+        },
+        backend: {
+          repo: "owner/repo",
+          advance: async (input) => {
+            checks.push({ expectedRunId: input.expectedRunId, verifyOnly: input.verifyOnly });
+            return restarted.advance(input);
+          },
+        },
+      })!;
+      let queue = openQueue();
+      try {
+        db.prepare(`INSERT INTO implementation_jobs
+          (root,issue_url,request,accepted,state,run_id,pr_url,notified,final_notice)
+          VALUES(?,?,?,?,'review-ready',?,?,?,?)`)
+          .run(job.root, job.issueUrl, job.request, job.accepted, runId, prUrl, 0, null);
+        db.prepare(`INSERT INTO implementation_jobs
+          (root,issue_url,request,accepted,state,run_id,pr_url,notified,final_notice)
+          VALUES('completed','https://github.com/owner/repo/issues/8','q','a','review-ready','completed',?,1,'sent')`)
+          .run(prUrl);
+        chmodSync(denied, 0o000);
+        if (filePublication === "reviews") {
+          assert.throws(() => readFileSync(join(reviewsParent, "reviews", "probe")), { code: "EACCES" });
+          assert.deepEqual(readFileSync(record), receiptBytes);
+          const another = publish("codex/caffeine-issue-10");
+          await queue.reconcile();
+          await queue.reconcile();
+          assert.deepEqual({ exit: another.status, notices }, { exit: 0, notices: [job.root + "/implementation-pr-v1"] });
+          assert.deepEqual(readFileSync(record), receiptBytes);
+          assert.equal(readdirSync(records).length, 2);
+          assert.equal(checks.length, 1);
+          assert.equal(readFileSync(join(home, "count"), "utf8"), "x", "no extra dispatch");
+          return;
+        }
+        assert.throws(() => readFileSync(record), { code: "EACCES" });
+        await queue.reconcile();
+        const repair = queue.status(job.root);
+        assert.equal(repair?.state, "blocked");
+        assert.match(repair?.reason ?? "", /Test publication needs repair/);
+        assert.equal(repair?.runId, runId);
+        assert.deepEqual(notices.filter(event => event.endsWith("/implementation-pr-v1")), []);
+        await queue.close();
+        db.close();
+
+        db = new DatabaseSync(database);
+        queue = openQueue();
+        assert.deepEqual(queue.status(job.root), repair, "retain the repair indication across restart");
+        queue.resume(job.root);
+        await queue.reconcile();
+        assert.deepEqual(notices.filter(event => event.endsWith("/implementation-pr-v1")), []);
+        assert.equal(queue.status(job.root)?.prUrl, prUrl, "retain the original receipt while repair is needed");
+        await queue.close();
+        db.close();
+
+        chmodSync(denied, mode);
+        db = new DatabaseSync(database);
+        queue = openQueue();
+        queue.resume(job.root);
+        await queue.reconcile();
+        await queue.reconcile();
+        assert.deepEqual(notices.filter(event => event.endsWith("/implementation-pr-v1")), [job.root + "/implementation-pr-v1"]);
+        assert.deepEqual(checks, Array.from({ length: 3 }, () => ({ expectedRunId: runId, verifyOnly: true })));
+        assert.equal(queue.status(job.root)?.state, "review-ready");
+        assert.equal(queue.status("completed")?.finalNotification, "sent");
+        assert.deepEqual(readFileSync(record), receiptBytes);
+        assert.deepEqual(readFileSync(releaseFile), releaseBytes);
+        assert.deepEqual(readdirSync(records), originalRecords);
+        assert.equal(readFileSync(join(home, "count"), "utf8"), "x", "no extra dispatch");
+      } finally {
+        await queue.close();
+        db.close();
+        chmodSync(denied, mode);
+      }
+      return;
+    }
+    if (githubUnusedStores) {
+      const prUrl = "https://github.com/owner/repo/pull/12";
+      for (const [parent, entry] of [
+        [join(dir, "xdg-state", "caffeine"), "reviews"],
+        [join(home, ".local", "state", "caffeine"), "pr-publication"],
+      ] as const) {
+        mkdirSync(join(parent, entry), { recursive: true, mode: 0o700 });
+        const db = new DatabaseSync(":memory:");
+        const notices: string[] = [];
+        const queue = createDeliveryQueue({
+          db, stateDir: join(dir, "state"), backend: restarted,
+          issues: { enabledFor: () => false, row: () => undefined },
+          receipt: () => null,
+          send: async (_root, event) => {
+            notices.push(event);
+            return { state: "sent", sentAt: 100 };
+          },
+        })!;
+        try {
+          db.prepare(`INSERT INTO implementation_jobs(root,issue_url,request,accepted,state,run_id,pr_url)
+            VALUES(?,?,?,?,'review-ready',?,?)`).run(job.root, job.issueUrl, job.request, job.accepted, runId, prUrl);
+          chmodSync(parent, 0o000);
+          assert.throws(() => readFileSync(join(parent, entry, "probe")), { code: "EACCES" });
+          await queue.reconcile();
+          await queue.reconcile();
+          assert.deepEqual(notices, ["implementation-pr-v1"], entry);
+          assert.equal(queue.status(job.root)?.prUrl, prUrl);
+        } finally {
+          chmodSync(parent, 0o700);
+          await queue.close();
+          db.close();
+        }
+      }
+      assert.equal(readFileSync(join(home, "count"), "utf8"), "x", "no extra dispatch");
+      return;
+    }
     assert.deepEqual(await d.advance(job), {
       state: "review-ready",
       runId,
       prUrl: "https://github.com/owner/repo/pull/12",
     });
+    for (const marker of ["draft-pr", "wrong-remote-tree", "foreign-url"]) {
+      const file = join(jobDir, "release.json");
+      const original = readFileSync(file);
+      if (marker === "foreign-url") {
+        writeFileSync(file, JSON.stringify({ ...JSON.parse(original.toString()), prUrl: "https://github.com/other/repo/pull/12" }));
+      } else writeFileSync(join(home, marker), "1");
+      const db = new DatabaseSync(":memory:");
+      const notices: string[] = [];
+      let checks = 0;
+      const queue = createDeliveryQueue({
+        db, stateDir: join(dir, "state"),
+        issues: { enabledFor: () => false, row: () => undefined },
+        receipt: () => null,
+        send: async (_root, event) => {
+          notices.push(event);
+          return { state: "sent", sentAt: 100 };
+        },
+        backend: { repo: "owner/repo", advance: async input => {
+          checks++;
+          assert.equal(input.expectedRunId, runId);
+          assert.equal(input.verifyOnly, true);
+          return restarted.advance(input);
+        } },
+      })!;
+      try {
+        db.prepare(`INSERT INTO implementation_jobs(root,issue_url,request,accepted,state,run_id,pr_url)
+          VALUES(?,?,?,?,'review-ready',?,?)`).run(
+          job.root, job.issueUrl, job.request, job.accepted, runId, JSON.parse(readFileSync(file, "utf8")).prUrl,
+        );
+        await queue.reconcile();
+        assert.equal(queue.status(job.root)?.state, "blocked", marker);
+        assert.equal(queue.status(job.root)?.reason, marker === "foreign-url"
+          ? "Pull request URL is outside the configured repository."
+          : "Published PR does not match the reviewed branch and tree.");
+        if (marker === "foreign-url") writeFileSync(file, original);
+        else rmSync(join(home, marker));
+        queue.resume(job.root);
+        await queue.reconcile();
+        assert.equal(checks, 1, "permanent refusal must stay terminal");
+        assert.equal(notices.length, 1);
+        assert.match(notices[0]!, /^implementation-blocked-/);
+      } finally {
+        await queue.close();
+        db.close();
+      }
+    }
     const routesPath = join(jobDir, "routes.json");
     const pinnedRoutes = resolveRoutes();
     const reviewRoute = pinnedRoutes.review;

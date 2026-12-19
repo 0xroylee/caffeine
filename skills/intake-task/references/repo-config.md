@@ -103,7 +103,7 @@ With `strategy: adaptive`, use `planning.default` and `planning.exploration` for
 
 Use `x-caffeine.runtime` in the baseline factory file for the repository preference. For example, add `runtime: paseo` alongside `requiredChecks`. An explicit task preference such as `{"requiredChecks":[],"runtime":"herdr"}` overrides it. The known names are `paseo`, `herdr` and `orca`. Paseo handles Lark and PR delivery. For a reviewed change in the checkout, use [local delivery](../../deliver-task/references/runtime.md#local-delivery) on Paseo, Herdr or a dedicated Orca host with at least one effective required check. The example Herdr request is incompatible with the PR handoff. For Lark, include `Delivery runtime: NAME` on its own line in the confirmed brief only for an explicit request.
 
-The settings and route pins preserve an explicit selection. With no preference, both keep their original format and default to Paseo. On resume use the [saved runtime](../../deliver-task/references/runtime.md#resume). Local jobs have separate host settings.
+A named Blueprint provides another preference for local delivery. The command-line runtime wins over the task, Blueprint, committed repository preference and linked machine default, in that order. The settings and route pins preserve the selected runtime and named Blueprint. With no preference, both keep their original format and default to Paseo. On resume use the [saved runtime](../../deliver-task/references/runtime.md#resume). Local jobs have separate host settings.
 
 ## Scorers and benchmarks
 

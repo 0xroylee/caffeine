@@ -110,11 +110,16 @@ for (const profile of ["minimal", "core-only"]) {
       assert.doesNotMatch(manifest, /^runtime\/lark\//m);
       assert.ok(manifest.split("\n").includes("runtime/workers/herdr-submit.ts"));
       assert.equal(existsSync(join(dir, "runtime/lark")), false);
+      const tools = join(dir, "bin");
+      mkdirSync(tools);
+      for (const runtime of ["herdr", "orca"]) {
+        writeFileSync(join(tools, runtime), '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho "fixture 1.0"\n', { mode: 0o755 });
+      }
       const run = (...args: string[]) =>
         execFileSync("node", args, {
           cwd: dir,
           encoding: "utf8",
-          env: { PATH: process.env.PATH, HOME: dir },
+          env: { PATH: `${tools}:${process.env.PATH}`, HOME: dir },
         });
       for (const path of [
         "runtime/workers/job.mjs",

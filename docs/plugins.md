@@ -57,6 +57,25 @@ By default, ticket status or labels never start delivery. A team may preapprove 
 
 The requester sees the preapproval and its exact states and labels in the brief before confirming. That presented policy is saved with the summary; changing host settings before confirmation cannot change what was approved. Older unconfirmed summaries without a saved policy need a fresh summary before confirmation, and old confirmations without one cannot auto-start; an explicit start remains available. Polling only considers a confirmed ticket already bound to that chat thread, after its ticket link was delivered, and only while the configured ready rules match those at confirmation. It rechecks the ticket before queueing. It does not discover arbitrary ready tickets or create new chat threads.
 
+## Select the publication plugin
+
+GitHub handles reviewed PR publication by default. A repository can pin a publisher in its committed `.caffeine/factory.yaml` using `x-caffeine.publication.plugin`. Run the publication command from the reviewed checkout so it can confirm the pinned publisher against that commit. Blueprints have no publisher setting. For a non-default publisher, the operator must add the same plugin ID for the repository in the host's `caffeine/host.json` under `publication.bindings`. Caffeine reads the host configuration directory using `XDG_CONFIG_HOME` or `~/.config`.
+
+The file publisher is for tests. Configure `plugin: file-publication` in the repository and the following host binding for a test repository.
+
+```json
+{
+  "schemaVersion": 1,
+  "publication": {
+    "bindings": [{"repo": "example/project", "plugin": "file-publication"}]
+  }
+}
+```
+
+The binding approves the adapter for that repository. The existing delivery and review gate grants publication authority. Test publications produce local records with `publication.test.invalid` URLs and create no GitHub PRs.
+
+Publication reads the binding independently of the linked runtime. If Caffeine cannot read or parse the binding, it stops before contacting the provider and reports the host settings path. Repair the file at that path before retrying.
+
 ## Recovery
 
 Before retrying a queued start with no run ID, Caffeine checks the open ticket, confirmed contents, linked GitHub issue and applicable ready policy again. If the ready label was removed, restore it or send `start delivery` on the unchanged open ticket. Switching Lark back to the default listener holds queued plugin starts until the plugin listener returns. After a run ID is saved, recovery follows that run.

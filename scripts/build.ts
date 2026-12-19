@@ -1,7 +1,10 @@
 import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { builtinModules } from "node:module";
 import {
   existsSync,
+  linkSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -25,6 +28,8 @@ const core = [
   ["apps/cli/src/score-main.ts", "runtime/score/cli.mjs"],
 ] as const;
 const skillDir = "skills/intake-task/scripts";
+const runtimeChunks = "runtime/chunks";
+const minify = { syntax: true, whitespace: true, identifiers: true, keepNames: true };
 const intake = [
   ...["repo-config", "open-reviewed-pr", "skill-scope", "dispatch-once"].map(
     (name) => [`apps/cli/src/${name}-main.ts`, `${skillDir}/${name}.mjs`] as const,
@@ -83,9 +88,10 @@ function build(group: readonly (readonly [string, string])[], chunkDir: string) 
     format: "esm",
     splitting: true,
     metafile: check,
-    minify: { syntax: true, whitespace: true, identifiers: true, keepNames: true },
+    minify,
     naming: { entry: "[dir]/[name].mjs", chunk: chunkDir + "/caffeine-[hash].mjs" },
     external: [
+      "yaml",
       "chat",
       "@chat-adapter/slack",
       "@chat-adapter/state-memory",
@@ -98,14 +104,36 @@ function build(group: readonly (readonly [string, string])[], chunkDir: string) 
     ],
   });
 }
-const result = await build(commands, "runtime/chunks");
+// Runtime chunks and copied intake scripts work in separate layouts. Give
+// both a local name for the same self-contained YAML chunk.
+const yamlEntry = resolve(root, "bundled-yaml.mjs");
+const yamlBuild = await Bun.build({
+  root,
+  files: { [yamlEntry]: 'export * from "yaml";' },
+  entrypoints: [yamlEntry],
+  target: "node",
+  format: "esm",
+  minify,
+});
+const yamlBytes = await yamlBuild.outputs[0]!.text();
+const yamlName = "caffeine-" + createHash("sha256").update(yamlBytes).digest("hex").slice(0, 8) + ".mjs";
+const runtimeYaml = `${runtimeChunks}/${yamlName}`;
+const skillYaml = `${skillDir}/${yamlName}`;
+const result = await build(commands, runtimeChunks);
 const skill = await build(intake, skillDir);
-const bundles = new Map<string, string>();
-for (const output of [...result.outputs, ...skill.outputs]) {
-  bundles.set(relative(root, resolve(root, output.path)), await output.text());
+const bundles = new Map([[runtimeYaml, yamlBytes], [skillYaml, yamlBytes]]);
+for (const [buildResult, shared] of [[result, runtimeYaml], [skill, skillYaml]] as const) {
+  for (const output of buildResult.outputs) {
+    const destination = relative(root, resolve(root, output.path));
+    const yaml = relative(dirname(destination), shared);
+    const specifier = yaml.startsWith(".") ? yaml : "./" + yaml;
+    const contents = (await output.text()).replace(/\bfrom\s*["']yaml["']/g, `from"${specifier}"`);
+    bundles.set(destination, contents);
+  }
 }
 const entries: string[] = outputs.map(([, path]) => path);
-const chunks = [...bundles.keys()].filter((path) => !entries.includes(path)).sort();
+const chunks = [runtimeYaml, skillYaml, ...[...bundles.keys()]
+  .filter(path => !entries.includes(path) && path !== runtimeYaml && path !== skillYaml).sort()];
 for (const [source, destination] of outputs) {
   const contents = bundles.get(destination);
   if (contents === undefined) throw new Error(`Missing build output: ${destination}`);
@@ -116,8 +144,10 @@ for (const [source, destination] of outputs) {
 }
 if (check) {
   const limitKiB = { minimal: 880, "core-only": 928, full: 1280 }[profile];
+  // The manifest carries both YAML paths, but the file is stored once.
   const bytes =
-    [...bundles.values()].reduce((n, text) => n + Buffer.byteLength(text), 0) +
+    [...bundles.values()].reduce((n, text) => n + Buffer.byteLength(text), 0) -
+    Buffer.byteLength(yamlBytes) +
     assets.reduce((n, path) => n + statSync(resolve(root, path)).size, 0);
   if (bytes > limitKiB * 1024)
     throw new Error(`${profile} runtime is ${bytes} bytes, over ${limitKiB} KiB`);
@@ -128,13 +158,26 @@ if (check) {
     const paths = new Set(["./runtime/performance/cli.mjs"]);
     let size = 0;
     for (const path of paths) {
+      if (path === "./" + runtimeYaml) {
+        size += Buffer.byteLength(yamlBytes);
+        continue;
+      }
       const output = result.metafile.outputs[path];
       if (!output) throw new Error(`Missing bundle metadata for ${path}`);
       size += Buffer.byteLength(bundles.get(path.slice(2))!);
-      for (const dep of output.imports) if (dep.path.startsWith("./")) paths.add(dep.path);
+      for (const dep of output.imports) {
+        if (dep.path.startsWith("./")) paths.add(dep.path);
+        else if (dep.path === "yaml") paths.add("./" + runtimeYaml);
+      }
     }
     if (size > 24 * 1024) throw new Error(`Performance CLI is ${size} bytes, over 24 KiB`);
   }
+}
+
+function sameFile(left: string, right: string) {
+  const a = lstatSync(left, { throwIfNoEntry: false });
+  const b = lstatSync(right, { throwIfNoEntry: false });
+  return a?.isFile() && b?.isFile() && a.dev === b.dev && a.ino === b.ino;
 }
 
 // Publish chunks before their importers and retire the previous generation last.
@@ -145,14 +188,25 @@ for (const destination of [...chunks, ...entries]) {
     if (!existsSync(path) || readFileSync(path, "utf8") !== contents) stale.push(destination);
   } else {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, contents);
+    if (destination !== skillYaml) writeFileSync(path, contents);
+    else {
+      const canonical = resolve(root, runtimeYaml);
+      if (!sameFile(canonical, path)) {
+        const next = path + "." + randomUUID();
+        linkSync(canonical, next);
+        try { renameSync(next, path); }
+        finally { rmSync(next, { force: true }); }
+      }
+    }
   }
 }
+if (check && !sameFile(resolve(root, runtimeYaml), resolve(root, skillYaml)))
+  stale.push(skillYaml + " (YAML aliases must share one file)");
 // Only remove known generated files. A previous full build may share this checkout.
-const obsolete = ["runtime/chunks", skillDir].flatMap((dir) => {
+const obsolete = [runtimeChunks, skillDir].flatMap((dir) => {
   const path = resolve(root, dir);
   return (existsSync(path) ? readdirSync(path) : [])
-    .filter((name) => /^caffeine-[a-z0-9]{8}\.mjs$/.test(name))
+    .filter((name) => /^caffeine-[a-z0-9]{8}\.mjs$/.test(name) || name === "caffeine-yaml-lib.mjs")
     .map((name) => dir + "/" + name)
     .filter((file) => !bundles.has(file));
 });

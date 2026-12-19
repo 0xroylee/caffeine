@@ -158,7 +158,27 @@ This optional loop improves the Blueprint itself. For example, you can try a new
 
 ## Supported runtimes and models
 
-[Paseo](https://paseo.sh) supports local changes and GitHub PRs. [Herdr](https://herdr.dev) and [Orca](docs/orca.md) support local changes with Pi. The [Paseo walkthrough](docs/delivery-handbook.md#set-up-a-paseo-host) lists the accounts you need.
+Choose a runtime during installation or run `caffeine runtime link` later. Use `caffeine runtime list` to see which tools Caffeine detects on your machine.
+
+| Delivery runtime | Harnesses | Default models | Output |
+| --- | --- | --- | --- |
+| [Paseo](https://paseo.sh) | Claude Code coordinates, Codex builds, Pi reviews | Sonnet 5.5 or Opus 5.5, GPT-6.1 Terra or GPT-6 Luna, GPT-6.2 Sol | Reviewed local change or authorized PR through the [GitHub publication plugin](docs/plugins.md#select-the-publication-plugin) |
+| [Herdr](docs/runtime-adapter-plan.md#deliver-a-local-change-with-herdr) | Pi in dedicated panes | Provider and model from the host’s Pi settings | Reviewed local change |
+| [Orca](docs/orca.md#switch-a-local-delivery) | Pi in a dedicated Orca profile | Provider and model from the host’s Pi settings | Reviewed local change |
+
+See the [Paseo account setup](docs/delivery-handbook.md#set-up-a-paseo-host) and [role settings](skills/intake-task/references/routes.md) for alternative models, reasoning effort and fast mode.
+
+### Built-in Blueprint presets
+
+| Preset | What runs | Result |
+| --- | --- | --- |
+| `delivery` | Planning, implementation, checks and independent review on the selected runtime | Reviewed change. Managed PR delivery requires Paseo and permission to publish. |
+| `review` | Claude CLI compares a tracked diff with the brief | Advisory review report |
+| `triage` | Claude CLI evaluates a ticket | Suggested next step |
+
+Review and triage use Claude Haiku 5.5 by default and run without a linked runtime. An advisory report cannot approve delivery.
+
+Save a [named Blueprint](docs/executable-blueprints.md#named-blueprints) in your project or personal settings. Run `caffeine blueprint list --repo .` to see both. To try a different runtime for one run, preview it first, for example `caffeine blueprint preview delivery --repo . --runtime herdr`.
 
 <a id="what-has-been-tested"></a>
 

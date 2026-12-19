@@ -1,6 +1,6 @@
 import { closeSync, existsSync, fsyncSync, openSync, readFileSync, ftruncateSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { billingFor, workerRoles, roleIds, validateOverride } from "./resolve.ts";
+import { billingFor, normalSpeed, workerRoles, roleIds, validateOverride } from "./resolve.ts";
 import type { Candidate, Effort, ResolvedRoute, RoleId, Route } from "./resolve.ts";
 import { supportsEffort, thinkingOptions } from "./catalog.ts";
 import type { Paseo } from "./catalog.ts";
@@ -34,7 +34,7 @@ function sameRequest(a: PickRequest, b: PickRequest): boolean {
 export type PickResult = { status: "selected" | "needs-approval" | "blocked"; roles: Record<string, { status: string; candidate?: number; route?: Route; reason?: string }> };
 const order: Effort[] = ["none", "low", "medium", "high", "xhigh", "max"];
 const pathFor = (pin: string) => join(dirname(pin), "route-events.jsonl");
-const kinds = ["selected", "skipped", "downgrade", "needs-approval", "approved", "declined", "failed", "blocked", "verified", "approval-lapsed", "ineffective"];
+const kinds = ["selected", "skipped", "downgrade", "needs-approval", "approved", "declined", "failed", "blocked", "verified", "approval-lapsed", "ineffective", "warning"];
 function readJournal(pin: string, routes: Record<RoleId, ResolvedRoute>): JournalLine[] {
   const path = pathFor(pin);
   if (!existsSync(path)) return [];
@@ -74,7 +74,7 @@ function readJournal(pin: string, routes: Record<RoleId, ResolvedRoute>): Journa
         if (event.agentId !== undefined && (event.kind !== "verified" || typeof event.agentId !== "string" || !event.agentId.trim())) throw new Error();
         if (event.kind === "verified" && !["match", "mismatch", "unavailable"].includes(event.result as string)) throw new Error();
         if (event.kind === "approved" && (typeof event.approval !== "string" || !event.approval.trim())) throw new Error();
-        if (["skipped", "downgrade", "failed", "blocked", "approval-lapsed", "ineffective"].includes(event.kind) && (typeof event.reason !== "string" || !event.reason.trim())) throw new Error();
+        if (["skipped", "downgrade", "failed", "blocked", "approval-lapsed", "ineffective", "warning"].includes(event.kind) && (typeof event.reason !== "string" || !event.reason.trim())) throw new Error();
       }
       if (row.op === "verify" && row.events.length !== 1) throw new Error();
       return row;
@@ -104,10 +104,44 @@ function roleState(role: RoleId, events: Event[]): RoleState {
   if (!latest) return { status: "unselected" };
   return { status: latest.kind === "approved" ? "selected" : latest.kind as RoleState["status"], candidate: latest.candidate, route: latest.route };
 }
+// Earlier named pins marked API primaries with the billing baseline alone.
+const isNamedPin = (item: ResolvedRoute) => item.namedBlueprint === true || item.billingBaseline !== undefined;
+
+function namedRouteAuthorized(item: ResolvedRoute, role: RoleId, route: Route, events: Event[], candidate?: number) {
+  if (!isNamedPin(item)) return true;
+  const isChoice = (e: Event) => e.role === role && (e.kind === "approved" || e.kind === "selected");
+  const chosen = events.findLastIndex(e => isChoice(e) && sameRoute(e.route, route) &&
+    (candidate === undefined || e.candidate === candidate));
+  const billing = billingFor(route);
+  if (chosen < 0)
+    return billing === "subscription" && (candidate === undefined || candidate === 0) && sameRoute(item.route, route);
+
+  const index = events[chosen]!.candidate!;
+  const pinned = item.candidates?.length ? item.candidates[index]?.route : item.route;
+  if (pinned?.provider !== route.provider || pinned.model !== route.model) return false;
+  const sameChoice = (e: Event) => e.candidate === index && sameRoute(e.route, route);
+  const previous = events.findLastIndex((e, i) => i < chosen && e.role === role && !sameChoice(e) &&
+    (e.kind === "selected" || e.kind === "failed" || e.kind === "ineffective"));
+  const first = events.findIndex((e, i) => i > previous && isChoice(e) && sameChoice(e));
+  const previousRoute = events[previous]?.route;
+  const previousBilling = previousRoute ? billingFor(previousRoute) : item.billingBaseline ?? billingFor(item.route);
+  // A restore may record the same selection again. Keep the original approval
+  // boundary, and match the effective route as well as the candidate index.
+  const transition = events.slice(previous + 1, first + 1);
+  const pending = transition.some(e => e.role === role && e.kind === "needs-approval" && e.candidate === index);
+  return (billing !== "api" && billing === previousBilling && !pending) ||
+    transition.some(e => e.role === role && e.kind === "approved" && sameChoice(e));
+}
+
 export function selection(item: ResolvedRoute, role: RoleId, events: Event[]): { route: Route; candidate: number } | undefined {
   const state = roleState(role, events);
-  if (state.status === "unselected") return { route: item.route, candidate: 0 };
-  if (state.status === "selected" && state.route && state.candidate !== undefined) return {route: state.route, candidate: state.candidate};
+  if (state.status === "unselected") {
+    if (isNamedPin(item) && billingFor(item.route) === "api") return undefined;
+    return { route: item.route, candidate: 0 };
+  }
+  if (state.status === "selected" && state.route && state.candidate !== undefined &&
+      namedRouteAuthorized(item, role, state.route, events, state.candidate))
+    return { route: state.route, candidate: state.candidate };
   return undefined;
 }
 function reviewerLaunch(journal: JournalLine[], item: ResolvedRoute, token: string) {
@@ -133,7 +167,10 @@ export function verificationRoute(
     // Recovery uses a fresh READY token on an already verified agent.
     const prior = events.find(e => e.kind === "verified" && e.role === role &&
       e.agentId === agentId && e.result === "match");
-    if (prior) return prior.route;
+    if (prior?.route) {
+      return namedRouteAuthorized(routes.review, role, prior.route, events.slice(0, events.indexOf(prior)))
+        ? prior.route : undefined;
+    }
   }
   return selection(routes[role], role, events)?.route;
 }
@@ -144,7 +181,7 @@ export function pinView(routes: Record<RoleId, ResolvedRoute>, events: Event[]) 
     return [id, { ...item, current: current?.route ?? null, state, events: events.filter((e) => e.role === role) }];
   }));
 }
-function evaluate(route: Route, downgrade: boolean, paseo: Paseo): { route?: Route; reason?: string } {
+function evaluateRoute(route: Route, downgrade: boolean, paseo: Paseo): { route?: Route; reason?: string } {
   const diagnostic = paseo(["provider", "diagnostic", route.provider, "--json"]) as Record<string, unknown>;
   if (diagnostic.available === false || diagnostic.status === "unavailable" || (typeof diagnostic.diagnostic === "string" && /(?:Status:\s*(?:Unavailable|Error|Loading)|Error:.*not configured)/i.test(diagnostic.diagnostic))) return { reason: "provider-unavailable" };
   const response = paseo(["provider", "models", route.provider, "--thinking", "--json"]) as any;
@@ -156,6 +193,50 @@ function evaluate(route: Route, downgrade: boolean, paseo: Paseo): { route?: Rou
   if (supportsEffort(route.effort, thinking)) return { route };
   const lower = order.slice(0, order.indexOf(route.effort)).reverse().find((effort) => supportsEffort(effort, thinking));
   return downgrade && lower ? { route: { ...route, effort: lower } } : { reason: "effort-unsupported" };
+}
+function candidatesFor(item: ResolvedRoute): Candidate[] {
+  return item.candidates?.length
+    ? item.candidates.map(candidate => ({ ...candidate, billing: billingFor(candidate.route) }))
+    : [{ route: item.route, billing: billingFor(item.route) }];
+}
+
+// Decide from the catalog and the current billing boundary without writing a journal.
+function decideCandidate(
+  candidate: Candidate,
+  item: ResolvedRoute,
+  boundary: { billing: Candidate["billing"]; provider?: string | undefined; approved?: boolean },
+  paseo: Paseo,
+) {
+  let evaluated: ReturnType<typeof evaluateRoute>;
+  try { evaluated = evaluateRoute(candidate.route, item.effortDowngrade === true, paseo); }
+  catch (error) { throw new CatalogFailure((error as Error).message); }
+  if (!evaluated.route)
+    return { status: "blocked", reason: evaluated.reason ?? "no usable candidate" } as const;
+  const route = evaluated.route;
+  // Billing approval covers the proposed candidate, including when the
+  // currently selected candidate already uses the same API billing type.
+  const providerChange = boundary.provider !== undefined && route.provider !== boundary.provider;
+  const approval = !boundary.approved &&
+    (candidate.billing === "api" || candidate.billing !== boundary.billing || providerChange);
+  return {
+    status: approval ? "needs-approval" as const : "selected" as const,
+    route,
+    warning: candidate.warning,
+    downgrade: route.effort === candidate.route.effort ? undefined : `${candidate.route.effort} -> ${route.effort}`,
+  };
+}
+
+export function previewPick(item: ResolvedRoute, paseo: Paseo, protectApiPrimary: boolean) {
+  const candidates = candidatesFor(item);
+  const billing = item.billingBaseline ?? (protectApiPrimary ? "subscription" : candidates[0]!.billing);
+  const reasons: string[] = [];
+  for (const [candidate, requested] of candidates.entries()) {
+    const adjusted = protectApiPrimary ? { ...requested, ...normalSpeed(requested.route) } : requested;
+    const decision = decideCandidate(adjusted, item, { billing }, paseo);
+    if (decision.status !== "blocked") return { ...decision, candidate };
+    reasons.push(decision.reason);
+  }
+  return { status: "blocked", reason: reasons.join(", ") || "no usable candidate" } as const;
 }
 function checkMismatch(ids: readonly RoleId[], routes: Record<RoleId, ResolvedRoute>, events: Event[]): void {
   // A mismatch must win over retries too, so a stopped run cannot resume by replaying an attempt.
@@ -171,6 +252,18 @@ function checkMismatch(ids: readonly RoleId[], routes: Record<RoleId, ResolvedRo
     if (mismatch) throw new Error("route mismatch recorded; stop and report");
   }
 }
+function replaySelection(row: JournalLine, routes: Record<RoleId, ResolvedRoute>, journal: JournalLine[]) {
+  const output = row.output!;
+  const events = journal.slice(0, row.seq).flatMap(entry => entry.events);
+  for (const [id, choice] of Object.entries(output.roles)) {
+    const role = id as RoleId;
+    if (choice.status === "selected" && choice.route &&
+        !namedRouteAuthorized(routes[role], role, choice.route, events, choice.candidate))
+      throw new Error("The previous selection requires recorded approval.");
+  }
+  return output;
+}
+
 export class CatalogFailure extends Error {}
 export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: PickOptions, paseo: Paseo): PickResult {
   const ids = opts.all ? workerRoles : opts.role && workerRoles.includes(opts.role) ? [opts.role] : [];
@@ -183,12 +276,12 @@ export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: P
   const replay = opts.attempt && [...journal].reverse().find((row) => row.attempt === opts.attempt);
   if (replay) {
     if (!sameRequest(replay.request!, request)) throw new Error(`attempt ${opts.attempt} was already used for a different request`);
-    return replay.output!;
+    return replaySelection(replay, routes, journal);
   }
   const pending: Event[] = [], results: PickResult["roles"] = {};
   for (const role of ids) {
     const item = routes[role]!;
-    const candidates: Candidate[] = item.candidates?.length ? item.candidates.map((c) => ({ route: c.route, billing: billingFor(c.route) })) : [{ route: item.route, billing: billingFor(item.route) }];
+    const candidates = candidatesFor(item);
     const current = selection(item, role, events);
     const state = roleState(role, events);
     const latest = [...events].reverse().find((e) => e.role === role && ["needs-approval", "declined", "selected", "approved", "failed", "blocked", "approval-lapsed"].includes(e.kind));
@@ -222,28 +315,33 @@ export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: P
       if (opts.decline) pending.push({ role, kind: "declined", candidate: latest.candidate, route: latest.route });
     }
     let outcome: PickResult["roles"][string] | undefined;
+    const previous = events.findLast(e => e.role === role && ["selected", "approved"].includes(e.kind));
+    const priorRoute = previous?.route ?? (opts.failed ? current?.route : undefined);
+    const billing = priorRoute ? billingFor(priorRoute) : item.billingBaseline ?? candidates[0]!.billing;
+    const quality = events.findLast(e => e.role === role && ["ineffective", "selected", "approved"].includes(e.kind));
+    const provider = quality?.kind === "ineffective" ? quality.route?.provider : undefined;
     const indexes = candidates.map((_, index) => index).filter((index) => index >= start && (opts.approve === undefined || index === opts.approve));
-    if (opts.decline) indexes.sort((a, b) => Number(candidates[b]!.billing === candidates[0]!.billing) - Number(candidates[a]!.billing === candidates[0]!.billing));
+    if (opts.decline) indexes.sort((a, b) => Number(candidates[b]!.billing === billing) - Number(candidates[a]!.billing === billing));
     for (const index of indexes) {
       const candidate = candidates[index]!;
-      let evaluated: ReturnType<typeof evaluate>;
-      try { evaluated = evaluate(candidate.route, item.effortDowngrade === true, paseo); } catch (error) { throw new CatalogFailure((error as Error).message); }
-      if (!evaluated.route) {
+      const decision = decideCandidate(candidate, item, {
+        billing, provider, approved: opts.approve === index,
+      }, paseo);
+      if (decision.status === "blocked") {
         if (opts.approve !== undefined) {
-          pending.push({ role, kind: "approval-lapsed", candidate: index, route: candidate.route, reason: evaluated.reason });
+          pending.push({ role, kind: "approval-lapsed", candidate: index, route: candidate.route, reason: decision.reason });
           outcome = { status: "blocked", candidate: index, reason: `approved candidate ${index} is no longer usable` };
           continue;
         }
-        pending.push({ role, kind: "skipped", candidate: index, route: candidate.route, reason: evaluated.reason }); continue;
+        pending.push({ role, kind: "skipped", candidate: index, route: candidate.route, reason: decision.reason }); continue;
       }
-      const route = evaluated.route;
-      const lastQuality = [...events].reverse().find(e => e.role === role && ["ineffective", "selected", "approved"].includes(e.kind));
-      const providerApproval = lastQuality?.kind === "ineffective" && !!lastQuality.route && (lastQuality.route.provider !== route.provider || billingFor(lastQuality.route) !== candidate.billing);
-      if ((candidates[0]!.billing !== candidate.billing || providerApproval) && opts.approve !== index) {
+      const { route, warning, downgrade } = decision;
+      if (decision.status === "needs-approval") {
         pending.push({ role, kind: "needs-approval", candidate: index, route });
         outcome = { status: "needs-approval", candidate: index, route }; break;
       }
-      if (route.effort !== candidate.route.effort) pending.push({ role, kind: "downgrade", candidate: index, route, reason: `${candidate.route.effort} -> ${route.effort}` });
+      if (warning) pending.push({ role, kind: "warning", candidate: index, route, reason: warning });
+      if (downgrade) pending.push({ role, kind: "downgrade", candidate: index, route, reason: downgrade });
       if (opts.approve === index) pending.push({ role, kind: "approved", candidate: index, route, approval: opts.approval });
       pending.push({ role, kind: "selected", candidate: index, route });
       outcome = { status: "selected", candidate: index, route }; break;
@@ -251,10 +349,16 @@ export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: P
     if (!outcome && (opts.decline || state.status === "approval-lapsed")) {
       // A declined or lapsed quality switch leaves a usable worker route. An unavailable
       // provider, by contrast, must never be silently selected again.
-      const prior = events.findLast(e => e.role === role && ["ineffective", "failed", "selected"].includes(e.kind));
+      const index = events.findLastIndex(e => e.role === role && ["ineffective", "failed", "selected", "approved"].includes(e.kind) &&
+        (isNamedPin(item) || e.kind !== "approved"));
+      const prior = events[index];
       if (prior?.kind === "ineffective" && prior.route && prior.candidate !== undefined) {
-        pending.push({ role, kind: "selected", candidate: prior.candidate, route: prior.route });
-        outcome = { status: "selected", candidate: prior.candidate, route: prior.route };
+        const earlier = isNamedPin(item) ? selection(item, role, events.slice(0, index)) : undefined;
+        if (!isNamedPin(item) ||
+            (earlier?.candidate === prior.candidate && sameRoute(earlier.route, prior.route))) {
+          pending.push({ role, kind: "selected", candidate: prior.candidate, route: prior.route });
+          outcome = { status: "selected", candidate: prior.candidate, route: prior.route };
+        }
       }
     }
     if (!outcome) { pending.push({ role, kind: "blocked", reason: "no usable candidate" }); outcome = { status: "blocked" }; }
@@ -276,25 +380,25 @@ export function escalate(pin: string, routes: Record<RoleId, ResolvedRoute>, rol
   const replay = journal.find(row => row.attempt === attempt);
   if (replay) {
     if (!sameRequest(replay.request!, request)) throw new Error(`attempt ${attempt} was already used for a different request`);
-    return replay.output!;
+    return replaySelection(replay, routes, journal);
   }
   const item = routes[role], current = selection(item, role, events);
   if (!current) throw new Error("no current selection");
-  const candidates: Candidate[] = item.candidates?.length ? item.candidates.map(c => ({ route: c.route, billing: billingFor(c.route) })) : [{ route: item.route, billing: billingFor(item.route) }];
+  const candidates = candidatesFor(item);
   const pending: Event[] = [{ role, kind: "ineffective", candidate: current.candidate, route: current.route, reason }];
   for (let index = current.candidate + 1; index < candidates.length; index++) {
     const candidate = candidates[index]!;
-    let evaluated: ReturnType<typeof evaluate>;
-    try { evaluated = evaluate(candidate.route, item.effortDowngrade === true, paseo); } catch (error) { throw new CatalogFailure((error as Error).message); }
-    if (!evaluated.route) { pending.push({ role, kind: "skipped", candidate: index, route: candidate.route, reason: evaluated.reason }); continue; }
-    const route = evaluated.route;
-    const approval = candidate.billing !== candidates[0]!.billing || candidate.billing !== billingFor(current.route) || route.provider !== current.route.provider;
-    if (approval) pending.push({ role, kind: "needs-approval", candidate: index, route });
+    const decision = decideCandidate(candidate, item, {
+      billing: billingFor(current.route), provider: current.route.provider,
+    }, paseo);
+    if (decision.status === "blocked") { pending.push({ role, kind: "skipped", candidate: index, route: candidate.route, reason: decision.reason }); continue; }
+    const { route, status, warning, downgrade } = decision;
+    if (status === "needs-approval") pending.push({ role, kind: "needs-approval", candidate: index, route });
     else {
-      if (route.effort !== candidate.route.effort) pending.push({ role, kind: "downgrade", candidate: index, route, reason: `${candidate.route.effort} -> ${route.effort}` });
+      if (warning) pending.push({ role, kind: "warning", candidate: index, route, reason: warning });
+      if (downgrade) pending.push({ role, kind: "downgrade", candidate: index, route, reason: downgrade });
       pending.push({ role, kind: "selected", candidate: index, route });
     }
-    const status = approval ? "needs-approval" : "selected";
     const result: PickResult = { status, roles: { [role]: { status, candidate: index, route } } };
     appendEvents(pin, routes, "pick", pending, attempt, result, request);
     return result;
@@ -318,7 +422,12 @@ export function assertRecoverySelection(
   if (index < 0 || events.some(e => e.kind === "failed") || selections.length !== 1 ||
       !sameRoute(selections[0]?.route, chosen))
     throw new Error("A changed correction route requires a tree-bound escalation.");
-  if ((chosen.provider !== previous.provider || billingFor(chosen) !== billingFor(previous)) &&
-      !events.some(e => e.kind === "approved" && sameRoute(e.route, chosen)))
+  const named = isNamedPin(routes[role]);
+  const selected = selections[0]!;
+  const approvalEvents = named ? events.slice(0, events.indexOf(selected)) : events;
+  if ((chosen.provider !== previous.provider || billingFor(chosen) !== billingFor(previous) ||
+      (named && billingFor(chosen) === "api")) &&
+      !approvalEvents.some(e => e.kind === "approved" && sameRoute(e.route, chosen) &&
+        (!named || e.candidate === selected.candidate)))
     throw new Error("The changed correction route requires recorded approval.");
 }

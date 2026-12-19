@@ -54,7 +54,8 @@ const messagingPackages = new Set([
   "postal-mime",
 ]);
 const bindingFiles = [
-  "packages/publication/src/open-reviewed-pr.ts",
+  "packages/publication/src/github-publication.ts",
+  "packages/publication/src/file-publication.ts",
   "plugins/lark/src/bridge.ts",
   "packages/messaging/src/github.ts",
   "packages/messaging/src/linear.ts",

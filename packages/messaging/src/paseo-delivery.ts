@@ -427,6 +427,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             required.baseline_commit !== baseline ||
             JSON.stringify(required.review_scopes) !== JSON.stringify(settings.review_scopes) ||
             required.settings_tree !== settings.settings_tree ||
+            JSON.stringify(required.publication) !== JSON.stringify(settings.publication) ||
             JSON.stringify(required.required_checks) !== JSON.stringify(settings.required_checks) ||
             (required.config_blob !== undefined && required.config_blob !== settings.config_blob) ||
             (existsSync(markerFile) && (JSON.stringify(required.blueprint) !== JSON.stringify(settings.blueprint) ||
@@ -959,63 +960,21 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             };
           }
         }
-        let url;
-        try {
-          url = new URL(release.prUrl);
-        } catch {
-          return { state: "blocked", reason: "Invalid pull request URL.", runId };
-        }
-        const parts = url.pathname.split("/");
-        if (
-          url.origin !== "https://github.com" ||
-          url.search ||
-          url.hash ||
-          parts.length !== 5 ||
-          parts.slice(1, 3).join("/").toLowerCase() !== repo.toLowerCase() ||
-          parts[3] !== "pull" ||
-          !/^[1-9]\d*$/.test(parts[4]!)
-        ) {
-          return {
-            state: "blocked",
-            reason: "Pull request URL is outside the configured repository.",
-            runId,
-          };
-        }
-        const pr = yield* json("gh", ["api", "repos/" + repo + "/pulls/" + parts[4]]),
-          remote = yield* json("gh", [
-            "api",
-            "repos/" + repo + "/branches/" + encodeURIComponent(branch),
-          ]);
-        if (
-          pr.state !== "open" ||
-          pr.draft !== false ||
-          pr.html_url !== release.prUrl ||
-          pr.base.ref !== base ||
-          pr.base.repo?.full_name?.toLowerCase() !== repo.toLowerCase() ||
-          pr.head.ref !== branch ||
-          pr.head.repo?.full_name?.toLowerCase() !== repo.toLowerCase() ||
-          pr.head.sha !== release.sha ||
-          remote.commit?.sha !== release.sha ||
-          remote.commit?.commit?.tree?.sha !== release.tree
-        ) {
-          return {
-            state: "blocked",
-            reason: "Published PR does not match the reviewed branch and tree.",
-            runId,
-          };
-        }
-        const comparison = yield* json("gh", [
-          "api",
-          "repos/" + repo + "/compare/" + baseline + "..." + release.sha,
-        ]);
-        if (comparison.status !== "ahead") {
-          return {
-            state: "blocked",
-            reason: "Published commit is not based on the pinned baseline.",
-            runId,
-          };
-        }
-        return { state: "review-ready", prUrl: release.prUrl, runId };
+        const verified = yield* json("node", [
+          publisher, "--verify", "--repo", repo, "--base", base, "--head", branch,
+          "--sha", release.sha, "--tree", release.tree,
+          "--baseline", baseline, "--pr-url", typeof release.prUrl === "string" ? release.prUrl : "",
+          "--required-checks", requiredFile,
+        ], checkout);
+        if (verified?.status !== "verified") return {
+          state: "blocked", reason: verified?.reason ?? "Invalid publication verification result.", runId,
+          ...(verified?.status === "blocked" && verified.repairable === true
+            ? { publicationRepair: true as const, prUrl: release.prUrl } : {}),
+        };
+        return {
+          state: "review-ready", prUrl: release.prUrl, runId,
+          ...(settings.publication ? { publicationPlugin: settings.publication.plugin } : {}),
+        };
       }).pipe(
         Effect.catchDefect((cause) => Effect.fail(failure(cause))),
         Effect.catchIf(

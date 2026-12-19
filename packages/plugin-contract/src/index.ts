@@ -25,8 +25,21 @@ export type AuthorizedPublicationTarget = {
 
 export type PublicationReceipt = { readonly prUrl: string };
 
+export type PublicationVerificationTarget =
+  | Pick<AuthorizedPublicationTarget, "repo">
+  | Omit<AuthorizedPublicationTarget, typeof authorization>;
+
+export type PublicationVerification =
+  | { status: "verified" }
+  | { status: "blocked"; reason: string; repairable?: true };
+
 export interface PublicationCapability {
   readonly publish: (target: AuthorizedPublicationTarget) => Promise<PublicationReceipt>;
+  readonly verify: (
+    target: PublicationVerificationTarget,
+    receipt: PublicationReceipt,
+    context: { baseline?: string | undefined },
+  ) => Promise<PublicationVerification>;
 }
 
 export interface PluginCapabilities {
