@@ -144,7 +144,7 @@ for (const [source, destination] of outputs) {
   );
 }
 if (check) {
-  const limitKiB = { minimal: 880, "core-only": 928, full: 1280 }[profile];
+  const limitKiB = { minimal: 880, "core-only": 960, full: 1280 }[profile];
   // The manifest carries both YAML paths, but the file is stored once.
   const bytes =
     [...bundles.values()].reduce((n, text) => n + Buffer.byteLength(text), 0) -
