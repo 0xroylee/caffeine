@@ -723,9 +723,11 @@ export function boardFrame(
   const label = view.localRun ? "Local run" : (view.sourceLabel ?? "Workflow");
   const countSuffix = !view.localRun && count ? " · " + count : "";
   const headerGroup = view.localRun ? label : count && width < 44 ? count : clip(label, Math.max(1, width - 9 - stringWidth(countSuffix))) + countSuffix;
-  const tabs = pages.map(p => p === page ? "[" + p + "]" : p);
+  const mark = (l: string[]) => l.map((p, i) => pages[i] === page ? "[" + p + "]" : p);
+  const fits = (l: string[]) => stringWidth("caffeine  " + l.join("  ") + "  " + headerGroup) <= width;
+  const tabs = [mark(pages.map((p, i) => i + 1 + " " + p))].find(fits) ?? mark(pages);
   const tabText = tabs.join("  ");
-  const header = stringWidth("caffeine  " + tabText + "  " + headerGroup) <= width
+  const header = fits(tabs)
     ? [rich([line("caffeine", "title"), line("  "), ...tabs.flatMap((tab, i) => [line(i ? "  " : ""), line(tab, pages[i] === page ? "accent" : "muted")]), line(" ".repeat(width - stringWidth("caffeine  " + tabText + headerGroup))), line(headerGroup, "muted")])]
     : [rich([line("caffeine", "title"), line(" ".repeat(Math.max(1, width - 8 - stringWidth(headerGroup)))), line(headerGroup, "muted")]), line(pages.indexOf(page) + 1 + "/" + pages.length + "  " + page, "accent")];
   if (t && page !== "Skills" && page !== "Threads") {
