@@ -46,7 +46,7 @@ mkdir "$release"
 # bench/initial-delivery.mjs reads the dispatch fixture when the benchmark runs.
 git -C "$repo" archive "$revision" -- \
     install scripts/caffeine scripts/bean scripts/install-skills.sh scripts/setup-project.mjs scripts/skill-mono \
-    agents skills settings .claude/settings.json README.md CONTRIBUTING.md docs \
+    agents skills settings .claude/settings.json README.md CONTRIBUTING.md docs blueprints \
     brand/logo/lockup.svg brand/logo/lockup-dark.svg \
     brand/social/core-workflow*.svg brand/social/delivery-loop*.svg brand/social/benchmark-upgrade-loop*.svg \
     examples/benchmarks/build-runner \

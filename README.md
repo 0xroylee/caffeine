@@ -226,6 +226,7 @@ Check the [complete defaults and alternatives](skills/intake-task/references/rou
 | --- | --- |
 | Check what's installed | `caffeine --version` |
 | See the workflow and active jobs | `caffeine board` |
+| See where local runs accumulate or fail | `caffeine board --runs <runs-directory>` |
 | Inspect a saved run | `caffeine board --run <run-directory> --snapshot` |
 
 <a id="faq"></a>

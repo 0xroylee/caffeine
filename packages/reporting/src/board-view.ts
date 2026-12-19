@@ -8,6 +8,7 @@ import type { Blueprint } from "./board-blueprint.ts";
 import type { HerdrView } from "./board-herdr.ts";
 import type { JobView } from "@caffeine/core/jobs/store";
 import type { Sample } from "@caffeine/core/performance/store";
+import type { RunIndex } from "./board-runs.ts";
 export { piSessionPath } from "./board-herdr.ts";
 
 export const readProgress: ReportingCapability["readProgress"] = latestProgress;
@@ -40,6 +41,7 @@ export type BoardView = {
   selected?: Thread;
   localRun?: boolean;
   workflow?: Workflow | undefined;
+  runs?: RunIndex;
   progress?: ReturnType<typeof readProgress>;
   progressNotice?: string;
   execution?: ExecutionProgress;

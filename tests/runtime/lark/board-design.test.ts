@@ -112,7 +112,9 @@ test("populated pages preserve fixture values, section indentation and footer at
         assert.ok(plain[0]!.startsWith("caffeine"));
         if (columns === 120) assert.ok(plain[0]!.includes(`[${page}]`));
         else assert.ok(plain.some(s => s.includes(`${pages.indexOf(page) + 1}/7  ${page}`)));
-        assert.ok(plain.at(-2)!.includes(`${pages.indexOf(page) + 1}/7 ${page}`));
+        assert.ok(plain.at(-2)!.includes(page === "Performance"
+          ? "Page 1/1 · groups 1–1 of 1"
+          : `${pages.indexOf(page) + 1}/7 ${page}`));
         const rule = "─".repeat(columns - 5);
         assert.deepEqual(plain.flatMap((s, i) => s === rule ? [i] : []), [plain.length - 3]);
         assert.ok(!frame.join("\n").includes(escape));
