@@ -105,11 +105,12 @@ function settingsFromFiles(repo: string) {
   visit(".caffeine");
   return Effect.runSync(readFactorySettings(Effect.succeed(entries.join("\0") + "\0"), id => Effect.succeed(blobs.get(id)!)));
 }
-const schemaPath = join(root, "tests/runtime/fixtures/open-factory-spec/a2e08ab/schemas");
+const schemaPath = join(root, "tests/runtime/fixtures/open-factory-spec/131a6e0/schemas");
 const schema = (name: string) => JSON.parse(readFileSync(join(schemaPath, `${name}.schema.json`), "utf8"));
 function validators() {
   const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false, strictTypes: false });
   ajv.addSchema(schema("common"), "common.schema.json");
+  ajv.addSchema(schema("import"), "import.schema.json");
   return Object.fromEntries(["factory", "worker", "scorer", "benchmark-suite", "benchmark-task"].map(name => [name, ajv.compile(schema(name))]));
 }
 

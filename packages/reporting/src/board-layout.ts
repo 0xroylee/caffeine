@@ -482,12 +482,12 @@ function body(
         ? Object.entries(running.next).map(([label, target]) => ({ target, label }))
         : Object.entries(preview!.next ?? {}).map(([target, label]) => ({ target, label }));
       const detail = [running ? running.check : preview?.summary].concat(transitions.map(edge =>
-        edge.label + " → " + (flow ? stages?.[edge.target]?.label ?? "End" : blueprint.stages[edge.target]!.label))).filter(Boolean).join(" · ");
+        edge.label + " → " + ((stages ?? blueprint.stages)[edge.target]?.label ?? "End"))).filter(Boolean).join(" · ");
       const last = flow?.history.findLast(event => event.stage === key && event.checkpoint === flow.checkpoints[flow.index]);
       const [prefix, tone] = flow?.stage === key ? ["● ", "accent"] as const : last?.outcome === "pass" ? ["✓ ", "success"] as const : last?.outcome === "fail" ? ["! ", "error"] as const : ["", flow || !preview?.tone ? "text" : previewTones[preview.tone]] as const;
       return { label, owner, detail, transitions, prefix, tone };
     });
-    const graphIds = items.some(item => item.transitions.some(edge => edge.target === "end")) && flow ? ids.concat("end") : ids;
+    const graphIds = !ids.includes("end") && items.some(item => item.transitions.some(edge => edge.target === "end")) ? ids.concat("end") : ids;
     const nodes: GraphNode[] = items.map(item => ({ text: graphLabel(item.prefix + item.label), ...(item.tone === "text" ? {} : { tone: item.tone }) }));
     if (graphIds.length > ids.length) nodes.push({ text: "End" });
     const edges: GraphEdge[] = items.flatMap((item, from) => item.transitions.map(edge => ({ from, to: graphIds.indexOf(edge.target), label: graphLabel(edge.label) })));

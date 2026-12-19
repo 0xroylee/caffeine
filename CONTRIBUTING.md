@@ -85,7 +85,7 @@ To replay one shard, run `bun test ./tests/runtime --shard=1/3 --parallel=2 --ti
 
 ## Check the Node archive
 
-The [packager](scripts/package-runtime.sh) takes installation files, skills, profiles, guides, the [built-in preset config](blueprints/presets.json), the [audit Blueprint](blueprints/agent-overbuilding-audit.yaml), the [TLA review Blueprint](blueprints/tla-review.yaml) and runtime resources from the release commit. Each profile builds in a temporary directory so packaging preserves the local build. The archive includes every file in its runtime manifest. The delivery benchmark still reads its dispatch fixture at runtime. The archive keeps that fixture and the README artwork. [Documentation links](scripts/release/archive-docs.mjs) to omitted files point to the same commit on GitHub.
+The [packager](scripts/package-runtime.sh) takes installation files, skills, profiles, guides, the [built-in preset config](blueprints/presets.json), the [audit Blueprint](blueprints/agent-overbuilding-audit.yaml), the [TLA review Blueprint](blueprints/tla-review.yaml), their [shared workers and export manifest](warp-factory-component-exports.yaml) and runtime resources from the release commit. Each profile builds in a temporary directory so packaging preserves the local build. The archive includes every file in its runtime manifest. The delivery benchmark still reads its dispatch fixture at runtime. The archive keeps that fixture and the README artwork. [Documentation links](scripts/release/archive-docs.mjs) to omitted files point to the same commit on GitHub.
 
 From a clean checkout, run the archive checks used in release preview. Full CI passes `--size-only` before each archive path to stop after checking compressed and expanded sizes.
 

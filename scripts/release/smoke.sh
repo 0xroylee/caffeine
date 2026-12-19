@@ -53,6 +53,9 @@ test -f docs/delivery-handbook.md
 test -f blueprints/presets.json
 test -f blueprints/agent-overbuilding-audit.yaml
 test -f blueprints/tla-review.yaml
+test -f warp-factory-component-exports.yaml
+test -f workers/coordinator-long/worker.md
+test -f workers/review/worker.md
 test -f examples/benchmarks/build-runner/runner.mjs
 test -f settings/claude.json
 export HOME="$scratch/home" CODEX_HOME="$scratch/codex" CLAUDE_CONFIG_DIR="$scratch/claude"
