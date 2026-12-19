@@ -42,7 +42,7 @@ caffeine --help
 
 Expect the full path to your Caffeine folder, then a list of commands starting with `Usage: caffeine update`. If the shell can't find `caffeine`, [add it to your PATH](#troubleshooting).
 
-For PR delivery, continue to [set up the Paseo host](delivery-handbook.md#set-up-a-paseo-host). To try Caffeine with one assistant first, use the chat example below.
+For PR delivery, continue with [Paseo host setup](delivery-handbook.md#set-up-a-paseo-host) or the [Herdr and Orca handoff](#authorize-a-host-pr). To try Caffeine with one assistant first, use the chat example below.
 
 ### 3. Try a brief in chat
 
