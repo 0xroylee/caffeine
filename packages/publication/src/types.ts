@@ -1,4 +1,5 @@
 import type { GateInput } from "@caffeine/core/intake-task/checkpoint-review";
+import { errorMessage } from "@caffeine/core/shared/error-message";
 import { Data } from "effect";
 
 export type PublicationInput = GateInput & {
@@ -35,7 +36,7 @@ export class InsufficientEvidence extends Data.TaggedError("InsufficientEvidence
   cause: unknown;
 }> {}
 export const failure = (cause: unknown) =>
-  new PublicationError({ message: (cause as Error).message, cause });
+  new PublicationError({ message: errorMessage(cause), cause });
 export const pending = (message: string) => new PublicationPending({ message, cause: new Error(message) });
 
 

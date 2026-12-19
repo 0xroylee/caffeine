@@ -4,7 +4,8 @@ import { expect, test } from "bun:test";
 import { DatabaseSync } from "node:sqlite";
 import { githubPublicationManifest } from "@caffeine/publication/open-reviewed-pr";
 import { createLarkPlugin } from "@caffeine/lark/bridge";
-import { createGithubPlugin } from "@caffeine/messaging/github";
+import { failure } from "@caffeine/publication/types";
+import { createGithubPlugin, githubFailure } from "@caffeine/messaging/github";
 import { createLinearPlugin } from "@caffeine/messaging/linear";
 import { createSlackPlugin } from "@caffeine/slack/slack";
 import { readProgress } from "@caffeine/reporting/board-view";
@@ -55,3 +56,14 @@ test("both publication plugins implement publish and verify", () => {
     expect(typeof adapter.implementations.publication.verify).toBe("function");
   }
 });
+
+for (const convert of [githubFailure, failure]) {
+  test(`${convert.name} preserves unknown causes without throwing a secondary error`, () => {
+    for (const cause of [null, undefined, new Error("known"), { message: "known" }, "known"]) {
+      const error = convert(cause);
+      expect(error._tag).toBe(convert === githubFailure ? "GithubError" : "PublicationError");
+      expect(error.cause).toBe(cause);
+      expect(error.message).toBe(cause == null ? "Unknown error" : "known");
+    }
+  });
+}

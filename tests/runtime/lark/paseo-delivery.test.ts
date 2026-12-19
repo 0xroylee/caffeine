@@ -9,6 +9,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -854,48 +855,146 @@ test("uncertain clone is claimed once and never repeated blindly", async () => {
   }
 });
 
-test("new job provisions one checkout, workspace and coordinator and resumes it", async () => {
+test("new job provisions one checkout, workspace and coordinator and resumes it", { timeout: 30000 }, () =>
+  provisionWorkspace("immediate"));
+test("delayed workspace listing recovers the returned ID without a second create", { timeout: 30000 }, () =>
+  provisionWorkspace("delayed"));
+test("an uncertain workspace create stays claimed until the checkout is listed", { timeout: 30000 }, () =>
+  provisionWorkspace("uncertain"));
+test("a legacy workspace claim stays pending until the checkout is listed", { timeout: 30000 }, () =>
+  provisionWorkspace("legacy"));
+test("an invalid create response ID cannot authorize a workspace", { timeout: 30000 }, () =>
+  provisionWorkspace("invalid"));
+
+async function provisionWorkspace(mode: "immediate" | "delayed" | "uncertain" | "legacy" | "invalid") {
   const dir = mkdtempSync(join(tmpdir(), "delivery-new-")),
     bin = join(dir, "bin"),
     home = join(dir, "home"),
     checkout = join(dir, "state", "owner", "repo", "7", "checkout");
   mkdirSync(bin);
   mkdirSync(home);
+  writeFileSync(join(home, "checkout"), checkout);
   const fake =
-    `#!/usr/bin/env node\nconst fs=require('fs'), path=require('path'), a=process.argv.slice(2), n=path.basename(process.argv[1]), h=${
-      JSON.stringify(home)
-    }, c=${
-      JSON.stringify(checkout)
-    }; let result;\nif(n==='gh') { if(a[0]==='api') result={default_branch:'main'}; else {fs.mkdirSync(c,{recursive:true});fs.writeFileSync(h+'/branch','main');fs.appendFileSync(h+'/clones','x');result='';} }\nif(n==='git') { if(a[0]==='-C' && a[2]==='cat-file' && a[3]==='-t') result='commit'; else if(a[0]==='-C' && a[2]==='cat-file' && a[3]==='blob') { if(a[4]==='e'.repeat(40)) result='schemaVersion: "0.1"\\nname: repo\\nrepositories: []\\nworkerDefaults: {model: auto}\\nx-caffeine: {requiredChecks: [unit-tests]}\\n'; else if(a[4]==='b'.repeat(40)) result=fs.existsSync(h+'/bad-effort')?'---\\nworkerRole: foreman\\nharness: {reasoningLevel: none}\\n---\\n':'---\\nworkerRole: foreman\\n---\\n'; else result='---\\nharness: {type: pi, model: pi/sol, reasoningLevel: high}\\n---\\n'; } else if(a[0]==='-C' && a[2]==='ls-tree') { fs.appendFileSync(h+'/repo-reads','x'); result=fs.existsSync(h+'/old-config') ? ['040000 tree '+ 'd'.repeat(40)+'\\t.caffeine','100644 blob '+ 'e'.repeat(40)+'\\t.caffeine/config.json'].join('\\0')+'\\0' : [['040000','tree','d','.caffeine'],['100644','blob','e','.caffeine/factory.yaml'],['040000','tree','f','.caffeine/workers'],['040000','tree','a','.caffeine/workers/coordinator-long'],['100644','blob','b','.caffeine/workers/coordinator-long/worker.md'],['040000','tree','c','.caffeine/workers/review'],['100644','blob','1','.caffeine/workers/review/worker.md']].map(x=>x[0]+' '+x[1]+' '+x[2].repeat(40)+'\\t'+x[3]).join('\\0')+'\\0'; } else if(a[0]==='remote') result='https://github.com/owner/repo.git'; else if(a[0]==='branch') result=fs.readFileSync(h+'/branch','utf8'); else if(a[0]==='status') result=''; else if(a[0]==='switch') {fs.writeFileSync(h+'/branch',a[2]);result='';} else if(a[1]==='--show-toplevel') result=c; else result='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; }\nif(n==='paseo') { if(a[0]==='workspace'&&a[1]==='ls') result=fs.existsSync(h+'/malformed')?[null,{workspaceId:42,cwd:c,isolation:'local'}]:fs.existsSync(h+'/workspace')?[{workspaceId:'w',cwd:c,isolation:'local'}]:[]; else if(a[0]==='workspace'&&a[1]==='create') {fs.writeFileSync(h+'/workspace','x');result={workspaceId:'w'};} else if(a[0]==='run') {fs.appendFileSync(h+'/launches','x');fs.writeFileSync(h+'/model',a[a.indexOf('--model')+1]);result={agentId:'new-agent'};} else if(a[0]==='inspect') result={Cwd:c,Provider:'claude',Model:fs.readFileSync(h+'/model','utf8'),Thinking:'high',Mode:'auto'}; else if(a[0]==='logs') result={agentId:'new-agent',items:[]}; else throw Error(a); }\nprocess.stdout.write(typeof result==='string'?result:JSON.stringify(result));`;
+    `#!/usr/bin/env node\nconst fs=require('fs'), path=require('path'), a=process.argv.slice(2), n=path.basename(process.argv[1]), h=process.env.HOME, c=fs.readFileSync(h+'/checkout','utf8'); let result;\nif(n==='gh') { if(a[0]==='api') result={default_branch:'main'}; else {fs.mkdirSync(c,{recursive:true});fs.writeFileSync(h+'/branch','main');fs.appendFileSync(h+'/clones','x');result='';} }\nif(n==='git') { if(a[0]==='-C' && a[2]==='cat-file' && a[3]==='-t') result='commit'; else if(a[0]==='-C' && a[2]==='cat-file' && a[3]==='blob') { if(a[4]==='e'.repeat(40)) result='schemaVersion: "0.1"\\nname: repo\\nrepositories: []\\nworkerDefaults: {model: auto}\\nx-caffeine: {requiredChecks: [unit-tests]}\\n'; else if(a[4]==='b'.repeat(40)) result=fs.existsSync(h+'/bad-effort')?'---\\nworkerRole: foreman\\nharness: {reasoningLevel: none}\\n---\\n':'---\\nworkerRole: foreman\\n---\\n'; else result='---\\nharness: {type: pi, model: pi/sol, reasoningLevel: high}\\n---\\n'; } else if(a[0]==='-C' && a[2]==='ls-tree') { fs.appendFileSync(h+'/repo-reads','x'); result=fs.existsSync(h+'/old-config') ? ['040000 tree '+ 'd'.repeat(40)+'\\t.caffeine','100644 blob '+ 'e'.repeat(40)+'\\t.caffeine/config.json'].join('\\0')+'\\0' : [['040000','tree','d','.caffeine'],['100644','blob','e','.caffeine/factory.yaml'],['040000','tree','f','.caffeine/workers'],['040000','tree','a','.caffeine/workers/coordinator-long'],['100644','blob','b','.caffeine/workers/coordinator-long/worker.md'],['040000','tree','c','.caffeine/workers/review'],['100644','blob','1','.caffeine/workers/review/worker.md']].map(x=>x[0]+' '+x[1]+' '+x[2].repeat(40)+'\\t'+x[3]).join('\\0')+'\\0'; } else if(a[0]==='remote') result='https://github.com/owner/repo.git'; else if(a[0]==='branch') result=fs.readFileSync(h+'/branch','utf8'); else if(a[0]==='status') result=''; else if(a[0]==='switch') {fs.writeFileSync(h+'/branch',a[2]);result='';} else if(a[1]==='--show-toplevel') result=c; else result='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; }
+if(n==='paseo') {
+  const agentId=fs.existsSync(h+'/other-agent')?'other-agent':'new-agent';
+  if(a[0]==='workspace' && a[1]==='ls') {
+    const record={workspaceId:'w',cwd:c,isolation:'local'};
+    if(fs.existsSync(h+'/malformed')) result=[null,{...record,workspaceId:42}];
+    else if(fs.existsSync(h+'/listing')) result=JSON.parse(fs.readFileSync(h+'/listing','utf8'));
+    else result=fs.existsSync(h+'/workspace') && !fs.existsSync(h+'/delay')?[record]:[];
+  } else if(a[0]==='workspace' && a[1]==='create') {
+    fs.appendFileSync(h+'/creates','x');
+    fs.writeFileSync(h+'/workspace','x');
+    if(fs.existsSync(h+'/lose-response')) process.exit(1);
+    result={workspaceId:fs.existsSync(h+'/invalid-id')?42:'w'};
+  } else if(a[0]==='run') {
+    fs.appendFileSync(h+'/launches',a[a.indexOf('--workspace')+1]);
+    fs.writeFileSync(h+'/model',a[a.indexOf('--model')+1]);
+    result={agentId};
+  } else if(a[0]==='inspect') result={Cwd:c,Provider:'claude',Model:fs.readFileSync(h+'/model','utf8'),Thinking:'high',Mode:'auto'};
+  else if(a[0]==='logs') result={agentId,items:[]};
+  else throw Error(a);
+}\nprocess.stdout.write(typeof result==='string'?result:JSON.stringify(result));`;
   for (const name of ["git", "gh", "paseo"]) {
     writeFileSync(join(bin, name), fake, { mode: 0o755 });
   }
   const saved = { PATH: process.env.PATH, HOME: process.env.HOME };
   Object.assign(process.env, { PATH: bin + ":" + saved.PATH, HOME: home });
   try {
-    const d = createPaseoDelivery({
-        repo: "owner/repo",
-        stateDir: join(dir, "state"),
-      }),
-      job = {
-        root: "r",
-        issueUrl: "https://github.com/owner/repo/issues/7",
-        request: "r",
-        accepted: "Decide the rollout order together.\nDelivery runtime: paseo\n\nRun length: long",
-      };
+    const reopen = () => createPaseoDelivery({ repo: "owner/repo", stateDir: join(dir, "state") });
+    const job = {
+      root: "r",
+      issueUrl: "https://github.com/owner/repo/issues/7",
+      request: "r",
+      accepted: "Decide the rollout order together.\nDelivery runtime: paseo\n\nRun length: long",
+    };
+    const jobDir = join(checkout, "..");
+    const claim = join(jobDir, "workspace.claim");
+    const creates = join(home, "creates");
+    const launches = join(home, "launches");
+    const listing = join(home, "listing");
+    const record = { workspaceId: "w", cwd: checkout, isolation: "local" };
+    const show = (...records: typeof record[]) => writeFileSync(listing, JSON.stringify(records));
+    const d = reopen();
+
+    const otherHome = join(dir, "other-home");
+    const otherListing = join(otherHome, "listing");
+    const otherCheckout = join(dir, "state", "owner", "repo", "8", "checkout");
+    const otherRecord = { workspaceId: "other", cwd: otherCheckout, isolation: "local" };
+    const advanceOther = async () => {
+      process.env.HOME = otherHome;
+      try {
+        return await reopen().advance({ ...job, issueUrl: "https://github.com/owner/repo/issues/8" });
+      } finally {
+        process.env.HOME = home;
+      }
+    };
     writeFileSync(join(home, "malformed"), "x");
     assert.equal((await d.advance(job)).state, "blocked");
     rmSync(join(home, "malformed"));
-    assert.deepEqual(await d.advance(job), {
-      state: "running",
-      runId: "new-agent",
-    });
-    assert.deepEqual(await d.advance(job), {
-      state: "running",
-      runId: "new-agent",
-    });
+    if (mode === "invalid") {
+      writeFileSync(join(home, "invalid-id"), "x");
+      for (let i = 0; i < 2; i++) {
+        const result = await reopen().advance(job);
+        assert.equal(result.state, "blocked");
+        assert.match(result.reason, /Invalid provisioned Paseo workspace ID/);
+      }
+      writeFileSync(join(jobDir, "workspace.json"), "{");
+      const interrupted = await reopen().advance(job);
+      assert.equal(interrupted.state, "blocked");
+      assert.match(interrupted.reason, /Unreadable provisioned Paseo workspace ID/);
+      assert.equal(readFileSync(creates, "utf8"), "x");
+      assert.throws(() => readFileSync(launches), { code: "ENOENT" });
+      return;
+    }
+    if (mode !== "immediate") {
+      writeFileSync(join(home, "delay"), "x");
+      if (mode === "legacy") writeFileSync(claim, "claimed\n");
+      if (mode === "uncertain") writeFileSync(join(home, "lose-response"), "x");
+      assert.deepEqual(await d.advance(job), { state: "running" });
+      const old = new Date(Date.now() - 121_000);
+      utimesSync(claim, old, old);
+      assert.deepEqual(await reopen().advance(job), { state: "running" });
+      assert.deepEqual(await reopen().advance(job), { state: "running" });
+      if (mode === "legacy") {
+        assert.equal(readFileSync(claim, "utf8"), "claimed\n");
+        assert.throws(() => readFileSync(creates), { code: "ENOENT" });
+      } else assert.equal(readFileSync(creates, "utf8"), "x");
+      if (mode === "delayed") {
+        mkdirSync(otherHome);
+        writeFileSync(join(otherHome, "checkout"), otherCheckout);
+        writeFileSync(join(otherHome, "other-agent"), "x");
+        writeFileSync(otherListing, JSON.stringify([otherRecord]));
+        assert.deepEqual(await advanceOther(), { state: "running", runId: "other-agent" });
+        const alias = { ...record, workspaceId: "alias" };
+        show(otherRecord, alias);
+        assert.deepEqual(await reopen().advance(job), { state: "running" });
+        for (const records of [
+          [{ ...record, cwd: checkout + "-other" }],
+          [{ ...record, isolation: "worktree" }],
+          [record, { ...record, cwd: checkout + "-other" }],
+        ]) {
+          show(otherRecord, alias, ...records);
+          assert.equal((await reopen().advance(job)).state, "blocked");
+        }
+        show(otherRecord, alias, record);
+      } else show(record);
+      assert.throws(() => readFileSync(launches), { code: "ENOENT" });
+    }
+    assert.deepEqual(await reopen().advance(job), { state: "running", runId: "new-agent" });
+    assert.deepEqual(await reopen().advance(job), { state: "running", runId: "new-agent" });
     assert.equal(readFileSync(join(home, "clones"), "utf8"), "x");
-    assert.equal(readFileSync(join(home, "launches"), "utf8"), "x");
+    assert.equal(readFileSync(launches, "utf8"), "w");
+    if (mode !== "legacy") assert.equal(readFileSync(creates, "utf8"), "x");
+    if (mode === "delayed") {
+      writeFileSync(otherListing, JSON.stringify([record]));
+      assert.deepEqual(await advanceOther(), { state: "running" });
+      writeFileSync(otherListing, JSON.stringify([record, otherRecord]));
+      assert.deepEqual(await advanceOther(), { state: "running", runId: "other-agent" });
+      assert.equal(readFileSync(join(otherHome, "launches"), "utf8"), "other");
+      assert.throws(() => readFileSync(join(otherHome, "creates")), { code: "ENOENT" });
+    }
     assert.equal(readFileSync(join(home, "model"), "utf8"), "claude-opus-5-5");
     const pin = JSON.parse(
       readFileSync(
@@ -905,7 +1004,6 @@ test("new job provisions one checkout, workspace and coordinator and resumes it"
     );
     assert.equal(pin.runtime, "paseo");
     assert.deepEqual(pin.review_scopes, [], "new unscoped runs use managed checkpoint reviews");
-    const jobDir = join(checkout, "..");
     const marker = JSON.parse(readFileSync(join(jobDir, "paseo-workflow.json"), "utf8"));
     assert.equal(marker.version, 1);
     assert.match(marker.run, /caffeine-owner-repo-7-/);
@@ -917,7 +1015,7 @@ test("new job provisions one checkout, workspace and coordinator and resumes it"
     const incompatible = await d.advance(job);
     assert.equal(incompatible.state, "blocked");
     assert.match(incompatible.reason, /Herdr/);
-    assert.equal(readFileSync(join(home, "launches"), "utf8"), "x");
+    assert.equal(readFileSync(launches, "utf8"), "w");
     assert.deepEqual(pin.required_checks, [
       "unit-tests",
       "confirmed-acceptance",
@@ -927,7 +1025,7 @@ test("new job provisions one checkout, workspace and coordinator and resumes it"
     Object.assign(process.env, saved);
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}
 
 test("existing run requires its stock claim and receipt before provisioning", async () => {
   const { createHash } = await import("node:crypto");

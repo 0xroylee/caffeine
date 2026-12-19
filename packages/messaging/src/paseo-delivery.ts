@@ -526,10 +526,50 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
           typeof w.cwd === "string" &&
           resolve(w.cwd) === checkout &&
           w.isolation === "local";
+        const workspaceFile = join(dir, "workspace.json");
         let list = yield* workspaceList();
+        if (!pinned && !list.some(isLocalCheckout) && !existsSync(workspaceFile)) {
+          // A listing can lag a successful create. Keep this claim even when
+          // the command or the process ends before we can save its result.
+          const owner = yield* exclusiveCreate(join(dir, "workspace.claim"), "claimed\n").pipe(
+            Effect.as(true),
+            Effect.catchTag("AlreadyExists", () => Effect.succeed(false)),
+            Effect.mapError((error) => failure(error.cause)),
+          );
+          if (owner) {
+            const created = yield* json("paseo", [
+              "workspace",
+              "create",
+              "--isolation",
+              "local",
+              "--path",
+              checkout,
+              "--background",
+              "--json",
+            ]).pipe(Effect.catch(() => Effect.void));
+            if (created?.workspaceId !== undefined) {
+              yield* once(workspaceFile, JSON.stringify({ workspaceId: created.workspaceId }) + "\n");
+            }
+            list = yield* workspaceList();
+          }
+        }
+        const provisioned = !pinned && existsSync(workspaceFile);
         let workspace;
-        if (pinned) {
-          const records = list.filter((w: any) => w && w.workspaceId === pinned.workspace);
+        if (pinned || provisioned) {
+          let expectedWorkspace;
+          try {
+            expectedWorkspace = pinned ? pinned.workspace : parse(workspaceFile)?.workspaceId;
+          } catch {
+            return { state: "blocked", reason: "Unreadable provisioned Paseo workspace ID." };
+          }
+          if (
+            typeof expectedWorkspace !== "string" ||
+            !expectedWorkspace.trim() ||
+            expectedWorkspace !== expectedWorkspace.trim()
+          ) {
+            return { state: "blocked", reason: "Invalid provisioned Paseo workspace ID." };
+          }
+          const records = list.filter((w: any) => w && w.workspaceId === expectedWorkspace);
           if (!records.length) return { state: "running" };
           if (records.length !== 1 || !isLocalCheckout(records[0])) {
             return {
@@ -537,27 +577,10 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
               reason: "Pinned Paseo workspace does not match the isolated checkout.",
             };
           }
-          workspace = pinned.workspace;
+          workspace = expectedWorkspace;
         } else {
-          let matches = list.filter(isLocalCheckout);
-          if (matches.length === 0) {
-            const owner = yield* claim(join(dir, "workspace.claim"));
-            if (owner) {
-              yield* json("paseo", [
-                "workspace",
-                "create",
-                "--isolation",
-                "local",
-                "--path",
-                checkout,
-                "--background",
-                "--json",
-              ]).pipe(Effect.catch(() => Effect.void));
-            }
-            list = yield* workspaceList();
-            matches = list.filter(isLocalCheckout);
-            if (matches.length === 0) return { state: "running" };
-          }
+          const matches = list.filter(isLocalCheckout);
+          if (matches.length === 0) return { state: "running" };
           if (
             matches.length !== 1 ||
             typeof matches[0].workspaceId !== "string" ||

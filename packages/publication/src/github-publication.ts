@@ -87,16 +87,17 @@ function publishReviewedTarget(
     });
     const key = (name: string | undefined) => name?.toLowerCase();
     const call = githubApi(api);
-    const branch = yield* call(`repos/${headRepo}/branches/${encodeURIComponent(head)}`);
-    const matchesHead = yield* Effect.try({
-      try: () => branch.commit.sha === sha && branch.commit.commit.tree.sha === tree,
-      catch: failure,
+    const branchPath = `repos/${headRepo}/branches/${encodeURIComponent(head)}`;
+    const reviewedHead = () => Effect.gen(function* () {
+      const branch = yield* call(branchPath);
+      if (branch?.commit?.sha !== sha || branch.commit.commit?.tree?.sha !== tree) {
+        const message =
+          "The published head differs from the reviewed candidate. Reconcile before opening a PR.";
+        return yield* Effect.fail(new HeadMismatch({ message, cause: new Error(message) }));
+      }
+      return branch;
     });
-    if (!matchesHead) {
-      const message =
-        "The published head differs from the reviewed candidate. Reconcile before opening a PR.";
-      return yield* Effect.fail(new HeadMismatch({ message, cause: new Error(message) }));
-    }
+    yield* reviewedHead();
     const pulls = `repos/${repo}/pulls`;
     const headLabel = `${headRepo.split("/")[0]}:${head}`;
     const query = new URLSearchParams({
@@ -140,8 +141,27 @@ function publishReviewedTarget(
       },
       catch: error => pending(`PR publication is pending: repair Claim: ${claim}. ${(error as Error).message}`),
     });
+    const pendingCreate = () => pending(
+      "PR publication is pending: a prior attempt may have created it. " +
+        `Check GitHub for ${headLabel} into ${base}; retry when visible. Claim: ${claim}`,
+    );
     let pr = yield* (existingClaim ? reconcile() : findPr());
+    if (!pr && existingClaim) return yield* Effect.fail(pendingCreate());
     if (!pr) {
+      // GitHub creates by ref name. Check the lock before re-reading the commit,
+      // and before claiming a POST so a refused preflight remains retryable.
+      const protection = yield* call(branchPath + "/protection").pipe(
+        Effect.mapError(error => failure(new Error(
+          `Cannot verify branch protection for ${headRepo}:${head}. ${error.message}`,
+        ))),
+      );
+      if (protection?.lock_branch?.enabled !== true ||
+          protection.allow_fork_syncing?.enabled === true ||
+          protection.allow_deletions?.enabled === true ||
+          (yield* reviewedHead()).protected !== true)
+        return yield* Effect.fail(failure(new Error(
+          `Protect and lock ${headRepo}:${head} with fork syncing and deletion disabled before creating a PR.`,
+        )));
       yield* Effect.try({
         try: () => mkdirSync(stateDir, { recursive: true, mode: 0o700 }),
         catch: failure,
@@ -156,13 +176,7 @@ function publishReviewedTarget(
         if (claimed.error._tag !== "AlreadyExists")
           return yield* Effect.fail(failure(claimed.error.cause));
         pr = yield* reconcile();
-        if (!pr)
-          return yield* Effect.fail(
-            pending(
-              "PR publication is pending: a prior attempt may have created it. " +
-                `Check GitHub for ${headLabel} into ${base}; retry when visible. Claim: ${claim}`,
-            ),
-          );
+        if (!pr) return yield* Effect.fail(pendingCreate());
       }
       if (!pr) {
         const payload: Record<string, string | boolean> = {

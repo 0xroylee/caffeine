@@ -35,7 +35,11 @@ function fixture({input = task, commit = sha, remoteTree = tree, loseReceipt, pr
   const creates: Array<Record<string, string | boolean>> = [];
   function api(endpoint: string, payload?: Record<string, string | boolean>) {
     if (endpoint === `repos/${headRepo}/branches/delivery%2F17`) {
-      return {commit: {sha: commit, commit: {tree: {sha: remoteTree}}}};
+      return {protected: true, commit: {sha: commit, commit: {tree: {sha: remoteTree}}}};
+    }
+    if (endpoint === `repos/${headRepo}/branches/delivery%2F17/protection`) {
+      assert.equal(payload, undefined);
+      return {lock_branch: {enabled: true}, allow_fork_syncing: {enabled: false}};
     }
     if (endpoint.startsWith(`repos/${input.repo}/pulls?`)) {
       const query = new URLSearchParams(endpoint.split('?')[1]);
@@ -53,6 +57,55 @@ function fixture({input = task, commit = sha, remoteTree = tree, loseReceipt, pr
   const stateDir = mkdtempSync(join(testStateRoot, 'claim-'));
   return {api, records, creates, pull, stateDir, open: (input: typeof task & {reviewBytes?: Uint8Array} = task) => openReviewedPr(input, api, {stateDir, reviewStateDir: join(testStateRoot, "caffeine", "reviews")})};
 }
+
+test('new PRs need a protected, locked head before the create claim, and can retry after repair', () => {
+  for (const mode of ['unprotected', 'unlocked', 'missing', 'malformed', 'unreadable', 'sync', 'delete', 'moved', 'tree']) {
+    const f = fixture();
+    let reads = 0;
+    const api = (endpoint: string, payload?: Record<string, string | boolean>) => {
+      if (endpoint.endsWith('/protection')) {
+        assert.equal(endpoint, 'repos/demo/product/branches/delivery%2F17/protection');
+        if (mode === 'unreadable') throw new Error('permission denied');
+        if (mode === 'missing') return {};
+        return {lock_branch: {enabled: mode === 'malformed' ? 'true' : mode !== 'unlocked'},
+          allow_fork_syncing: {enabled: mode === 'sync'}, allow_deletions: {enabled: mode === 'delete'}};
+      }
+      if (endpoint.includes('/branches/')) {
+        reads++;
+        const changed = reads > 1;
+        return {protected: mode !== 'unprotected', commit: {
+          sha: changed && mode === 'moved' ? baseline : sha,
+          commit: {tree: {sha: changed && mode === 'tree' ? baseline : tree}},
+        }};
+      }
+      return f.api(endpoint, payload);
+    };
+    assert.throws(() => openReviewedPr(task, api, {stateDir: f.stateDir}),
+      mode === 'moved' || mode === 'tree' ? /differs from the reviewed/ : /protect|lock/i, mode);
+    assert.equal(f.creates.length, 0, mode);
+    assert.deepEqual(readdirSync(f.stateDir), [], mode);
+    assert.equal(f.open(), url, mode);
+    assert.equal(f.creates.length, 1, mode);
+  }
+});
+
+test('an existing PR or pending claim can reconcile without a lock or a fresh create', () => {
+  const f = fixture({loseReceipt: true});
+  assert.equal(f.open(), url);
+  const api = (endpoint: string, payload?: Record<string, string | boolean>) => {
+    if (endpoint.includes('/branches/')) {
+      assert.ok(!endpoint.endsWith('/protection'));
+      return {protected: false, commit: {sha, commit: {tree: {sha: tree}}}};
+    }
+    return f.api(endpoint, payload);
+  };
+  const options = {stateDir: f.stateDir, reviewStateDir: join(f.stateDir, 'reviews')};
+  f.records.length = 0;
+  assert.throws(() => openReviewedPr(task, api, options), /prior attempt may have created/i);
+  f.records.push(f.pull);
+  assert.equal(openReviewedPr(task, api, options), url);
+  assert.equal(f.creates.length, 1);
+});
 
 test('publishes the passed tree once and resumes at the same URL after a lost response', () => {
   const {open, creates} = fixture({loseReceipt: true});

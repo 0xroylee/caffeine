@@ -389,7 +389,8 @@ test.each(["invalid runtime", "unreadable settings", "torn JSON"])(
       const pulls: Array<typeof pull> = [];
       const api = (request: string, payload?: unknown) => {
         calls.push(request);
-        if (request.includes("/branches/")) return { commit: { sha, commit: { tree: { sha: tree } } } };
+        if (request.endsWith("/protection")) return { lock_branch: { enabled: true } };
+        if (request.includes("/branches/")) return { protected: true, commit: { sha, commit: { tree: { sha: tree } } } };
         if (request === `repos/${repo}/pulls` && payload) {
           pulls.push(pull);
           return pull;

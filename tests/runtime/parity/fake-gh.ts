@@ -14,8 +14,10 @@ const pull = {
   base: { ref: "trunk", repo: { full_name: "demo/product" } },
   head: { ref: "delivery/17", sha, repo: { full_name: headRepo } },
 };
-if (endpoint.includes("/branches/")) {
-  console.log(JSON.stringify({ commit: {
+if (endpoint.endsWith("/protection")) {
+  console.log(JSON.stringify({ lock_branch: { enabled: true } }));
+} else if (endpoint.includes("/branches/")) {
+  console.log(JSON.stringify({ protected: true, commit: {
     sha: mode === "head-mismatch" ? "c".repeat(40) : sha,
     commit: { tree: { sha: mode === "tree-mismatch" ? "d".repeat(40) : tree } },
   } }));

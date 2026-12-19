@@ -1,5 +1,19 @@
 # Bug FAQ
 
+## Why does GitHub publication ask me to protect and lock the head?
+
+GitHub opens a PR by branch name. In a [simulated publication](../tests/runtime/open-reviewed-pr.test.ts), moving the head after the first check could open a PR on an unreviewed commit. The [publisher](../packages/publication/src/github-publication.ts) now checks [branch protection](plugins.md#select-the-publication-plugin) and rechecks the reviewed commit and tree before claiming a new PR. If the lock is missing or unreadable, restore it or the publishing account’s read access and retry. Existing PRs can still be reconciled.
+
+## Why is Paseo waiting for a workspace?
+
+When the workspace list lagged a successful create for more than two minutes, a retry could issue a second create and leave two matches. The [Paseo worker](../packages/messaging/src/paseo-delivery.ts) now retains `workspace.claim` across retries and checks the returned workspace ID against the local checkout when available. The [provisioning tests](../tests/runtime/lark/paseo-delivery.test.ts) age the claim by 121 seconds and then restore listing visibility.
+
+Check the host’s workspace list and the job’s `workspace.json` before intervening. An empty list alone cannot establish that creation failed. If the outcome is uncertain, keep the claim. If the host confirms no workspace was created and no request is in flight, stop the worker and clear only the affected job’s `workspace.claim` before retrying.
+
+## Why did an error handler throw while reading a message?
+
+Passing `null` or `undefined` to the GitHub or publication error helper used to hide the original failure behind a second exception. Both now [extract a message safely](../packages/core/src/shared/error-message.ts) and retain the original cause. The [plugin tests](../tests/runtime/plugin-contract.test.ts) cover nullish values, strings, ordinary errors and objects with a message.
+
 ## Why did a merged Paseo run stay at the Deliver stage on the board?
 
 Runs #204, #205 and #218 published and merged their PRs, but `caffeine board` showed them in progress. Their `paseo-state.json` stayed at `stage: deliver` with no deliver event, because nothing submitted the final `deliver` decision before `run-end.json` said `finished`. Run `caffeine workflow paseo current --run DIR --settings DIR/required-checks.json` on such a run to see the stage.

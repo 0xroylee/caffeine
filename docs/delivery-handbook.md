@@ -91,6 +91,8 @@ For a reviewed change that stays local, say “I confirm this brief. Implement, 
 
 If two outcomes would make sense to the user, a concrete example helps settle the choice. For example, when stock is 5 and a file says 3, should import leave 3 or 8? Once the outcome is clear, the coordinator can test a technical uncertainty locally. The builder and reviewer use the same example on the delivered change. A known link fix can go straight to the destination and label check. [Pre-build examples](../skills/deliver-task/references/plan.md#test-a-decision-before-building)
 
+**Before opening a new PR**, arrange for the pushed head branch to be [protected and locked](plugins.md#select-the-publication-plugin). If the branch is unlocked, Caffeine stops before creation. Retry after the head repository owner locks it.
+
 **Read the result.** Expect a completion window when the implementation plan is accepted. The coordinator decides whether to do the work directly or bring in a worker. For a PR, independent review and the required checks must cover the version that gets published. Open the returned PR link and check the target branch, diff, review, and test results. [Plan and ETA](../skills/deliver-task/references/plan.md#delivery-eta) · [PR delivery](../skills/intake-task/references/review-to-pr.md)
 
 **Know when a PR can merge.** You can authorize a merge after review in the brief. A separate exception allows a low-risk PR into `integration` without explicit merge approval when all [authorization conditions](../skills/deliver-task/references/safety-boundaries.md#1-authorization) hold. Deployment requires separate permission each time.
