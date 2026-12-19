@@ -107,9 +107,10 @@ function build(group: readonly (readonly [string, string])[], chunkDir: string) 
 // Runtime chunks and copied intake scripts work in separate layouts. Give
 // both a local name for the same self-contained YAML chunk.
 const yamlEntry = resolve(root, "bundled-yaml.mjs");
+// Limit this private bundle to the YAML exports used by the shipped commands.
 const yamlBuild = await Bun.build({
   root,
-  files: { [yamlEntry]: 'export * from "yaml";' },
+  files: { [yamlEntry]: 'export { CST, Document, Lexer, Parser, Scalar, isAlias, isMap, isPair, isScalar, isSeq, parse, parseDocument, stringify, visit } from "yaml";' },
   entrypoints: [yamlEntry],
   target: "node",
   format: "esm",

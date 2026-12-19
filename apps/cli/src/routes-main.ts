@@ -1,5 +1,5 @@
 import { linkedRuntime } from "@caffeine/core/host/settings";
-import { deliveryRuntime } from "@caffeine/core/shared/runtime-selection";
+import { deliveryRuntime, runtimeName } from "@caffeine/core/shared/runtime-selection";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { Effect } from "effect";
@@ -10,12 +10,22 @@ import { appendEvents, CatalogFailure, pick, pinView, readEvents, selection, ver
 import { verifyRoute } from "@caffeine/core/routes/verify/index";
 import type { Route, ResolvedRoute, RoleId } from "@caffeine/core/routes/resolve";
 
-function readPin(path: string): Record<RoleId, ResolvedRoute> {
+import { hostRouteEvaluator } from "@caffeine/delivery/native-route";
+
+function readPin(path: string, mode?: "check" | "verify") {
   const pin = JSON.parse(readFileSync(path, "utf8"));
-  if (!pin.routes || typeof pin.routes !== "object") throw new Error("Invalid routes pin.");
+  const routes = pin.routes as Record<RoleId, ResolvedRoute>;
+  if (!routes || typeof routes !== "object" || Array.isArray(routes)) throw new Error("Invalid routes pin.");
+  if (pin.nativePolicy !== undefined) {
+    const host = runtimeName(pin.nativePolicy);
+    if (host !== runtimeName(pin.runtime)) throw new Error("Invalid native routes pin.");
+    if (mode) throw new Error(`Route ${mode} is unavailable for native pins. Inspect the run's native worker evidence.`);
+    return { routes, evaluate: hostRouteEvaluator(host) };
+  }
   deliveryRuntime(pin.runtime);
-  return pin.routes;
+  return { routes };
 }
+
 try {
   const [command, ...args] = process.argv.slice(2);
   if (command !== "ls" && command !== "pin" && command !== "verify" && command !== "pick")
@@ -55,7 +65,9 @@ try {
   if (v["failed-attempt"] !== undefined && command !== "pick") throw new Error("Invalid failed reviewer attempt.");
   if (command === "pick") {
     if (!v.pin || v.repo || v.base || v.task || v.out || v.check || v.agent || v.token || v.provider || v.model || v.effort || v.mode || v.fast || (v.approve !== undefined && !/^\d+$/.test(v.approve))) throw new Error("Invalid pick options.");
-    const result = pick(v.pin, readPin(v.pin), { role: v.role as RoleId | undefined, all: v.all, failed: v.failed, failedKind: v["failed-kind"], failedAttempt: v["failed-attempt"], reason: v.reason, approve: v.approve === undefined ? undefined : Number(v.approve), approval: v.approval, decline: v.decline, attempt: v.attempt }, localPaseo);
+    const { routes, evaluate } = readPin(v.pin);
+    const result = pick(v.pin, routes, { role: v.role as RoleId | undefined, all: v.all, failed: v.failed, failedKind: v["failed-kind"], failedAttempt: v["failed-attempt"], reason: v.reason, approve: v.approve === undefined ? undefined : Number(v.approve), approval: v.approval, decline: v.decline, attempt: v.attempt }, localPaseo,
+      evaluate);
     process.stdout.write(v.json ? JSON.stringify(result, null, 2) + "\n" : JSON.stringify(result) + "\n");
     process.exitCode = result.status === "selected" ? 0 : result.status === "needs-approval" ? 5 : 6;
   } else if (command === "verify") {
@@ -80,10 +92,11 @@ try {
     )
       throw new Error("Invalid verify options.");
     let expected: Route | undefined;
+    let pinned: Record<RoleId, ResolvedRoute> | undefined;
     if (v.pin) {
       if (!roleIds.includes(v.role as RoleId)) throw new Error("Invalid route role.");
-      const routes = readPin(v.pin);
-      expected = verificationRoute(v.pin, routes, v.role as RoleId, v.agent, v.token);
+      pinned = readPin(v.pin, "verify").routes;
+      expected = verificationRoute(v.pin, pinned, v.role as RoleId, v.agent, v.token);
     } else
       expected = {
         provider: v.provider!,
@@ -97,7 +110,7 @@ try {
       if (!expected.provider || !expected.model || !expected.effort) throw new Error("Invalid route.");
     }
     const result = expected ? verifyRoute({ agentId: v.agent, token: v.token, expected }) : { status: "unavailable" as const, observed: {}, evidence: {}, sources: [], reason: "no current selection", missing: [] };
-    if (v.pin) appendEvents(v.pin, readPin(v.pin), "verify", [{ role: v.role as RoleId, kind: "verified", agentId: v.agent, result: result.status,
+    if (v.pin && pinned) appendEvents(v.pin, pinned, "verify", [{ role: v.role as RoleId, kind: "verified", agentId: v.agent, result: result.status,
       ...((v.role === "build" || v.role === "build-mechanical") && /^recovery-[0-9a-f-]{36}$/.test(v.token) ? { recoveryToken: v.token } : {}), ...(expected ? {route: expected} : {reason: "no current selection"}) }]);
     process.stdout.write(
       v.json
@@ -114,7 +127,7 @@ try {
       throw new Error("Invalid route options.");
     let routes: Record<RoleId, ResolvedRoute>;
     if (v.pin) {
-      routes = readPin(v.pin);
+      routes = readPin(v.pin, v.check ? "check" : undefined).routes;
     } else {
       const { repo, base } = resolveBaseline(v.repo ?? process.cwd(), v.base);
       const task = v.task ? JSON.parse(readFileSync(v.task, "utf8")) : { requiredChecks: [] };

@@ -91,7 +91,7 @@ test("one delivery command switches from Paseo to Orca with trusted host checks"
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test("local checks use task, committed repo, linked runtime and old pin in precedence order", () => {
+test("fresh local and PR capability checks follow task, repo and linked runtime precedence while old pins retain Paseo", () => {
   const home = mkdtempSync(join(tmpdir(), "caffeine-runtime-precedence-"));
   try {
     const repo = join(home, "project"), settings = join(repo, ".caffeine");
@@ -127,8 +127,10 @@ workerDefaults: {model: auto}
     };
     const local = (...args: string[]) => run("check", "--for", "local", "--repo", ".", ...args);
     commit();
+    const baseline = git("rev-parse", "HEAD").toString("utf8").trim();
     const previousPin = '{"required_checks":[]}\n';
     writeFileSync(pin, previousPin);
+    assert.equal(run("check", "--repo", ".").output.runtime, "paseo");
     assert.equal(run("link", "herdr").status, 0);
     writeFileSync(workers, "schemaVersion: 1\n");
     const disabled = local();
@@ -140,11 +142,23 @@ workerDefaults: {model: auto}
     }}));
     assert.equal(local().output.runtime, "herdr");
     assert.equal(run("check", "--for", "local").output.runtime, "herdr");
-    assert.equal(run("check", "--repo", ".").output.runtime, "paseo");
+    assert.equal(run("check").output.runtime, "herdr");
+    assert.equal(run("check", "--repo", ".").output.runtime, "herdr");
+    assert.equal(run("check", "--runtime", "paseo").output.runtime, "paseo");
+    const guide = readFileSync(join(import.meta.dirname, "../../../skills/deliver-task/references/runtime.md"), "utf8");
+    assert.ok(guide.includes('caffeine runtime check --repo "$product_repo" --base "$baseline_sha" --task "$task_settings"'));
+    for (const policy of [{}, { workflowPolicy: { delivery: { target: "pr" } } }]) {
+      writeFileSync(task, JSON.stringify({ requiredChecks: [], ...policy }));
+      const check = run("check", "--repo", repo, "--base", baseline, "--task", task);
+      assert.equal(check.status, 0, check.output.error);
+      assert.equal(check.output.runtime, "herdr");
+    }
     writeFileSync(task, '{"runtime":"paseo","requiredChecks":[]}');
     assert.equal(local("--task", task).output.runtime, "paseo");
     commit("orca");
     assert.equal(local().output.runtime, "orca");
+    assert.equal(run("check", "--repo", repo).output.runtime, "orca");
+    assert.equal(run("check", "--repo", repo, "--task", task).output.runtime, "paseo");
     assert.equal(local("--task", task).output.runtime, "paseo");
     assert.equal(run("link", "orca").status, 0);
     assert.equal(run("check", "--pin", pin).output.runtime, "paseo");
@@ -167,7 +181,12 @@ test("runtime checks reflect local configuration without starting jobs or touchi
       purpose: "delivery",
       compatible: true,
     });
-    for (const name of ["herdr", "orca", "missing", "constructor", ""]) {
+    for (const name of ["herdr", "orca"]) {
+      const result = run("--runtime", name);
+      assert.equal(result.status, 0);
+      assert.deepEqual(JSON.parse(result.stdout), { runtime: name, purpose: "delivery", compatible: true });
+    }
+    for (const name of ["missing", "constructor", ""]) {
       const result = run("--runtime", name);
       assert.equal(result.status, 3);
       assert.equal(JSON.parse(result.stdout).compatible, false);
@@ -206,7 +225,7 @@ backends:
     stubTools(tools, "orca");
     assert.equal(JSON.parse(run("--for", "local", "--runtime", "orca").stdout).runtime, "orca");
     assert.equal(JSON.parse(run("--for", "job", "--runtime", "orca").stdout).runtime, "orca");
-    assert.equal(run("--runtime", "orca").status, 3);
+    assert.equal(run("--runtime", "orca").status, 0);
     writeFileSync(pin, "{}");
     assert.notEqual(run("--pin", pin).status, 0);
   } finally {

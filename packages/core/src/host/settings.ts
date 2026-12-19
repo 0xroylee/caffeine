@@ -105,3 +105,19 @@ export function writeHost(
     throw new IncompatibleRuntime(`Cannot write host settings at ${host.path}: ${(error as Error).message}`);
   }
 }
+
+export function trustedRepo(checkout: string) {
+  const host = readHost();
+  if (host.status === "needs-repair") throw new IncompatibleRuntime(repairMessage(host));
+  const root = host.status === "ok" ? host.value.repos : undefined;
+  if (!root || typeof root !== "object" || Array.isArray(root))
+    throw new IncompatibleRuntime(`Register the checkout and trusted checks in ${host.path} repos.`);
+  const matches = Object.values(root).filter(entry =>
+    entry && typeof entry === "object" && Array.isArray(entry.checkouts) && entry.checkouts.includes(checkout));
+  const entry = matches[0];
+  const invalid = () => new IncompatibleRuntime(`Missing or invalid trusted checkout, checks or slots in ${host.path} repos for ${checkout}.`);
+  if (matches.length !== 1 || typeof entry.checksFile !== "string" || !entry.checksFile.startsWith("/"))
+    throw invalid();
+  if (!entry.slots || typeof entry.slots !== "object" || Array.isArray(entry.slots)) throw invalid();
+  return { path: host.path, checksFile: entry.checksFile, slots: entry.slots as Record<string, unknown> };
+}

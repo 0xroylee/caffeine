@@ -8,7 +8,7 @@ An operator on one host can start a job on Herdr or Paseo. They can see which sy
 
 Success means four things. Each confirmed write reaches the single worker identified by the job record. A lost response never leads to a second launch or a second prompt. Saved history stays readable when either backend is down. Existing Lark delivery jobs behave as they do today.
 
-Production Lark jobs remain under the existing Paseo delivery route. The local CLI can read those jobs and directs operators to their Lark thread for actions. [Delivery wiring](../plugins/lark/src/bridge.ts) · [Queue seam](../packages/messaging/src/delivery-queue.ts)
+Confirmed Lark and Slack starts share one queue and select the delivery runtime. Existing Paseo runs retain their owner and verifier. The local CLI can read those jobs and directs operators to their Lark thread for actions. [Delivery wiring](../plugins/lark/src/bridge.ts) · [Queue seam](../packages/messaging/src/delivery-queue.ts)
 
 ## Local Pi adapters
 
@@ -40,8 +40,8 @@ Use `caffeine runtime check` before starting work. It reads settings locally, wi
 | Runtime | Lark and PR delivery | Local review | Local job |
 | --- | --- | --- | --- |
 | Paseo | Default | Existing workflow | Default |
-| Herdr | Unavailable | Separate Pi sessions via `caffeine delivery` | Pi 1.7.0, opt in via `workers.yaml` |
-| Orca | Unavailable | [Dedicated Pi sessions](orca.md) | Opt-in Pi only |
+| Herdr | Confirmed handoff, fresh same-repo branch. Tested live with a local Git remote and a file-based publication plugin. GitHub PRs tested with a controlled double. | Claude Code, Codex or Pi in separate sessions | Pi 1.7.0, opt in via `workers.yaml` |
+| Orca | Confirmed handoff, fresh same-repo branch (fixture) | [Claude Code, Codex or Pi](orca.md) · fixture | Opt-in Pi only |
 
 ```sh
 caffeine runtime check --runtime paseo
@@ -258,3 +258,53 @@ Paseo may strip trailing whitespace from a prompt file. The receipt check accept
 Baseline verification used Bun 1.4.4 and passed 10 existing tests for Herdr board attribution, Paseo delivery and worker interruption. [Herdr agent automation](https://herdr.dev/tui/docs/agent-automation/) · [Paseo CLI](https://paseo.sh/docs/cli)
 
 The saved Orca observations reproduced the hold decision in three trials.
+
+## Native Claude Code and Codex delivery
+
+Herdr and Orca can mix Claude Code, Codex, and Pi across roles. Use `provider: claude`, `provider: codex`, or `provider: pi` with a `provider/model` identifier for Pi. Planning uses the Blueprint stage’s plan or plan-specialist route and a planner slot. A configured build-mechanical route uses the fixer slot for corrections. Otherwise corrections reuse the build route. Use the model IDs reported by the native transcripts and set effort explicitly. The adapter verifies model and effort at READY and again on assignment turns. If the CLI cannot accept the requested effort, Caffeine pauses unless the route permits a downgrade. Native fast requests are saved with a warning and run at normal speed. Prefer Claude Sonnet for native review. Sonnet 5.5 High passed live on Herdr, while Haiku 5.5 Low twice omitted the required footer and correctly stayed at `INSUFFICIENT_EVIDENCE`. Haiku passed live for planning and building with a Codex Sol Low reviewer.
+
+A separate live Herdr 0.9.0 run used the named Blueprint `ship`, with Claude Code Sonnet 5.5 High for planning and review and Codex GPT-6.2 Sol Low for building. It committed the reviewed tree, pushed one fresh branch to an isolated local bare Git remote and published through the file-based test plugin. A read-only status check verified the remote commit and tree. The GitHub PR path for Herdr and Orca uses controlled doubles.
+
+Another live Herdr probe used the linked default for standalone review on Claude Code Haiku 5.5 Low and triage on Codex GPT-6.2 Sol Low. Each rerun returned the identical saved report and left the checkout unchanged. The probe measured routing and replay. Sonnet remains the recommendation for required native delivery review.
+
+Under `repos` in the host's `caffeine/host.json`, register the canonical checkout, an absolute trusted checks file outside it, and the reserved slots for each host. For example:
+
+```json
+{
+  "schemaVersion": 1,
+  "repos": {
+    "example/project": {
+      "checkouts": ["/work/project"],
+      "checksFile": "/trusted/project-checks.json",
+      "slots": {
+        "herdr": {"implementer": "w1:p1", "reviewers": ["w1:p2"], "advisory": "w1:p3", "planner": "w1:p4", "fixer": "w1:p5"},
+        "orca": {"implementer": "build", "reviewers": ["review"], "advisory": "inspect", "planner": "plan", "fixer": "fix"}
+      }
+    }
+  }
+}
+```
+
+Enable the desired host in `workers.yaml`. Herdr uses a reserved pane already in the checkout. Orca requires its dedicated profile selected by `ORCA_USER_DATA_PATH`. Delivery stores the resolved route and slot assignments. With no native role route, local delivery continues to use the configured Pi profile.
+
+On Herdr, delivery with explicit native-managed routes skips advisory scopes and records the reason in the review plan's `skipped` field. This applies to Claude Code, Codex, and explicit Pi routes. Default Herdr Pi delivery and saved legacy Pi runs keep their concurrent optional reviewers. Orca documents the same advisory skip in [Evidence and recovery](orca.md#evidence-and-recovery).
+
+Native turns run one process per prompt. Herdr pane actions use their exit status. The worker records its exit separately because a launch response alone cannot prove completion. Herdr 0.9.0 can briefly list an exited worker in its top-level `agent` field. Caffeine waits for that pane to settle after its own recorded exit and requires an empty pane before sending. A known interruption can use a fresh key within the attempt budget. A native review with a missing footer line or text after its verdict can receive one formatting retry within that budget. Review retries keep the original frozen diff and check receipts. An uncertain dispatch remains pending for reconciliation. Claude reviewers use restricted read tools and Codex reviewers use the read-only sandbox.
+
+| Harness | Runtime | Fast and effort evidence |
+| --- | --- | --- |
+| Claude Code | Herdr | Standard speed with a warning if fast is requested. The session transcript must match the pinned model and effort. The Herdr integration has fixture coverage and an opt-in live probe. |
+| Codex | Herdr | Standard speed with a warning if fast is requested. The rollout and turn context must match the pinned model and effort. The Herdr integration has fixture coverage and an opt-in live probe. |
+| Claude Code or Codex | Orca | The same fast and effort rules apply. Both harnesses have CLI double coverage. Orca is pending live verification. |
+| Pi | Herdr or Orca | Mixed delivery verifies the pinned model and thinking level through the Pi socket. A fast request warns and uses standard speed. |
+| Claude Code, Codex, or Pi | Paseo | Existing delivery routes use the Paseo catalog and route policy. Hosted advisory passes the selected Claude effort as Paseo thinking in plan mode. Fast requests warn and use standard speed. |
+
+Named review or triage uses the Blueprint's resolved runtime. A linked runtime or an explicit `--runtime paseo|herdr|orca` also selects hosted advisory for a built-in preset. `--hosted` selects a hosted turn even on a host without a linked runtime. When a native route needs billing approval, the run reports the exact candidate and the `caffeine route pick` command for approval. Repeat the original Blueprint command to continue that request. Use plain `caffeine route ls` to inspect a native pin and the run's worker evidence to check its verified route. When delivery ends, Caffeine checks the slots of every native job it started, including any advisory reviewer from a saved run. Later acquisition can release a slot after evidence settles or inventory becomes available. Active and uncertain turns retain their slots. `--direct` or `--model` uses the tool-free Claude judge and requires its own run directory. Hosted advisory produces a standalone report. An unselected built-in still uses the direct judge.
+
+The opt-in Herdr probe accepts a checkout and two distinct reserved panes in the selected session:
+
+```sh
+CAFFEINE_LIVE_NATIVE=1 bun tests/runtime/workers/native-harness-live.ts /work/project caffeine w1:p1 w1:p2
+```
+
+The native Orca path is covered by injected I/O and CLI doubles. Live native Orca verification is pending.

@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { pathToFileURL } from "node:url";
 import { chooseBlueprint, gitEnv, resolveBaseline, resolveLocalDelivery } from "@caffeine/core/intake-task/repo-config";
 import {
   advance,
@@ -16,10 +17,15 @@ import {
 } from "@caffeine/delivery/delivery";
 import { assertFrozen, baselineTree, validateChecks } from "@caffeine/delivery/delivery-git";
 import { jobStatePath, localProfile, Refused, workerSettings } from "@caffeine/core/jobs/runtime";
-import { piRuntimes } from "@caffeine/delivery/jobs";
-import { openJobs } from "@caffeine/core/jobs/store";
+import { correctionLimit, localDeliveryPath, nativeDeliveryEnded } from "@caffeine/core/jobs/local-delivery-state";
+import { advancePublication, readPrHandoff, type HostPublisher } from "@caffeine/delivery/host-publication";
+import { packageRoot } from "@caffeine/core/shared/paths";
+import { deliveryHosts, finishNativeDelivery } from "@caffeine/delivery/jobs";
+import { claimNativeRun, hostRoutePin, nativeRoute, persistHostRoutes, pickHostRoute } from "@caffeine/delivery/native-route";
+import { readEvents, selection as routeSelection } from "@caffeine/core/routes/pick";
+import { jobsWriterTimeoutMs, openJobs } from "@caffeine/core/jobs/store";
 import { buildGuidance, planningGuidance } from "@caffeine/core/workflow/blueprint";
-import { linkedRuntime } from "@caffeine/core/host/settings";
+import { linkedRuntime, trustedRepo } from "@caffeine/core/host/settings";
 import type { NamedBlueprint } from "@caffeine/core/workflow/named-blueprints";
 import { checkTarget, runtimeName } from "@caffeine/core/shared/runtime-selection";
 import { initPaseo, localPaseoStatus, showPaseo, type Settings } from "@caffeine/delivery/paseo";
@@ -29,6 +35,7 @@ import {
   recovery,
   saveWorkflow,
   stageChecks,
+  step,
   validateWorkflow,
   type Workflow,
 } from "@caffeine/core/workflow/engine";
@@ -41,7 +48,7 @@ const usage = `Usage: caffeine delivery start --run NEW_DIR --repo DIR --brief F
        caffeine delivery resume|status --run DIR
        caffeine delivery correct --run DIR --brief FILE (local Pi workers)
 Options: --json, --runtime NAME, --checkpoints FILE (JSON array of goals), --max-attempts N (default 20)
-Local delivery only. Start from a clean checkout with an external run directory.
+Start from a clean checkout with an external run directory. Herdr and Orca require --pr-handoff FILE for PR delivery.
 Paseo: the coordinator dispatches work and records decisions with caffeine workflow paseo advance.
 Herdr: also supply --checks FILE --implementer-pane w1:p1 --reviewer-pane w2:p1.
 Orca: set backends.orca.checksFile in workers.yaml or pass --checks FILE.
@@ -53,12 +60,21 @@ function brief(path: string) {
   if (!text || Buffer.byteLength(text) > 8000) throw new Refused("Supply a brief of 1–8000 bytes.");
   return text;
 }
-function start(
+async function loadHostPublisher(): Promise<HostPublisher> {
+  const root = packageRoot(import.meta.url);
+  const path = "skills/intake-task/scripts/open-reviewed-pr.mjs";
+  if (!readFileSync(join(root, ".node-runtime"), "utf8").split("\n").includes(path))
+    throw new Refused("Install the publication bundle before starting PR delivery.");
+  const entry = pathToFileURL(join(root, path));
+  return (await import(entry.href)).hostPublisher;
+}
+
+async function start(
   run: string,
   options: Record<string, string>,
   reviewerPanes: string[],
   context?: { repo: string; base: string; named: NamedBlueprint },
-): Delivery | undefined {
+): Promise<Delivery | undefined> {
   const { repo, base } = context ?? resolveBaseline(options.repo!);
   const taskSettings = options.task ? JSON.parse(readFileSync(options.task, "utf8")) : { requiredChecks: [] };
   if (options.runtime !== undefined) {
@@ -66,15 +82,22 @@ function start(
       throw new Refused("Expected task settings.");
     taskSettings.runtime = runtimeName(options.runtime);
   }
-  const { settings, routes } = resolveLocalDelivery(
+  const { settings, routes, native } = resolveLocalDelivery(
     repo,
     base,
     taskSettings,
     linkedRuntime,
     context?.named,
+    options["pr-handoff"] !== undefined,
   );
   const runtime = settings.runtime ?? "paseo";
-  checkTarget("local", settings.workflow_policy?.delivery?.target);
+  const target = options["pr-handoff"] ? "pr" : "local";
+  checkTarget(target === "pr" ? "delivery" : "local", settings.workflow_policy?.delivery?.target);
+  if (target === "pr" && runtime === "paseo")
+    throw new Refused("Use the existing managed Paseo handoff for PR delivery on Paseo.");
+  const handoff = options["pr-handoff"] &&
+    readPrHandoff(options["pr-handoff"], repo, settings.publication?.plugin === "file-publication");
+  if (handoff) (await loadHostPublisher()).select(handoff.repo, settings.publication);
   if (!settings.required_checks.length)
     throw new Refused("Local delivery requires at least one required check.");
   if (
@@ -115,9 +138,9 @@ function start(
   const checkpoints = goals.map((_, index) => "CP" + (index + 1));
   const workflowPolicy = {
     ...policy,
-    delivery: { target: "local" as const },
+    delivery: { target },
     recovery: { ...policy?.recovery, maxAttempts },
-  };
+  } satisfies NonNullable<Delivery["settings"]["workflow_policy"]>;
   const localSettings = { ...settings, runtime, workflow_policy: workflowPolicy };
   const pin = join(run, "required-checks.json");
   function saveSettings(value: unknown) {
@@ -156,29 +179,60 @@ function start(
     initPaseo(run, local, checkpoints, pin);
     return;
   }
-  const delivery = piRuntimes[runtime].delivery;
-  const host = workerSettings();
+  const delivery = deliveryHosts[runtime];
+  const host = workerSettings(native ? runtime : undefined, native ? undefined : runtime);
   const id = randomUUID();
   let implementer = options["implementer-pane"];
   let checksFile = options.checks;
+  let planner: string | undefined;
+  let fixer: string | undefined;
+  if (native || handoff) {
+    const trusted = trustedRepo(repo);
+    if (!outside(realpathSync(trusted.path)) || !outside(realpathSync(trusted.checksFile)) ||
+        !outside(realpathSync(host.configPath)))
+      throw new Refused("Keep native host settings and trusted checks outside the checkout.");
+    if (checksFile !== undefined && realpathSync(checksFile) !== realpathSync(trusted.checksFile))
+      throw new Refused("Use the checks file registered for this checkout on the host.");
+    checksFile = trusted.checksFile;
+    const slots = trusted.slots[runtime] as { implementer?: unknown; reviewers?: unknown; planner?: unknown; fixer?: unknown } | undefined;
+    if (!slots || typeof slots.implementer !== "string" || !Array.isArray(slots.reviewers) ||
+        slots.reviewers.some(slot => typeof slot !== "string"))
+      throw new Refused("Register an implementer and reviewer slots for this runtime on the host.");
+    const approvedReviewers = slots.reviewers;
+    if ((implementer !== undefined && implementer !== slots.implementer) ||
+        (reviewerPanes.length && reviewerPanes.some(pane => !approvedReviewers.includes(pane))))
+      throw new Refused("Use native slots registered for this checkout on the host.");
+    if (native?.plan) {
+      if (typeof slots.planner !== "string") throw new Refused("Register the plan route's planner slot on the host.");
+      planner = slots.planner;
+    }
+    if (native?.fix) {
+      if (typeof slots.fixer !== "string") throw new Refused("Register the configured fix route's fixer slot on the host.");
+      fixer = slots.fixer;
+    }
+    implementer ??= slots.implementer;
+    if (!reviewerPanes.length) reviewerPanes = slots.reviewers;
+  }
   if (implementer === undefined && !reviewerPanes.length && delivery.defaultPanes) {
     const defaults = delivery.defaultPanes(id);
     implementer = defaults.implementer;
     reviewerPanes = [defaults.reviewer];
   }
-  if (checksFile === undefined && delivery.defaultChecksFile) {
+  if (!native && checksFile === undefined && delivery.defaultChecksFile) {
     checksFile = delivery.defaultChecksFile(host);
     if (!outside(realpathSync(host.configPath)))
       throw new Refused("Keep the worker configuration for trusted checks outside the checkout.");
   }
   if (!checksFile || !implementer) throw new Refused(usage);
-  const profile = localProfile(runtime, host);
+  const profile = native ? host[runtime] : localProfile(runtime, host);
+  if (!profile.enabled) throw new Refused(runtime + " is disabled in workers.yaml.");
   const panes = { implementer, reviewer: reviewerPanes[0]! };
+  const allPanes = [panes.implementer, ...reviewerPanes, ...(planner ? [planner] : []), ...(fixer ? [fixer] : [])];
   if (
     reviewerPanes.length < 1 ||
     reviewerPanes.length > 3 ||
-    new Set([panes.implementer, ...reviewerPanes]).size !== reviewerPanes.length + 1 ||
-    ![panes.implementer, ...reviewerPanes].every((x) => delivery.panePattern.test(x))
+    new Set(allPanes).size !== allPanes.length ||
+    !allPanes.every((x) => delivery.panePattern.test(x))
   )
     throw new Refused(
       "Use distinct worker panes or slots for the implementer and one to three reviewers.",
@@ -196,10 +250,30 @@ function start(
     policy: workflowPolicy,
     checkpoints,
     runtime,
-    target: "local",
+    target,
     requiredChecks: settings.required_checks,
   });
-  saveSettings(localSettings);
+  let routeBytes: string | undefined;
+  let selected: Record<"implementer" | "reviewer", ReturnType<typeof nativeRoute>> & Partial<Record<"plan" | "fix", ReturnType<typeof nativeRoute>>> | undefined;
+  if (native && routes) {
+    const pinned = hostRoutePin(routes.routes);
+    const requestHash = createHash("sha256").update(JSON.stringify(
+      [repo, base, task, goals, localSettings, allPanes, source, checks, ...(handoff ? [handoff] : [])],
+    )).digest("hex");
+    claimNativeRun(run, "delivery", requestHash);
+    routeBytes = JSON.stringify({ ...routes, runtime, nativePolicy: runtime, routes: pinned, requestHash }, null, 2) + "\n";
+    const file = join(run, "routes.json");
+    persistHostRoutes(file, routeBytes);
+    const choose = (role: keyof typeof pinned) => nativeRoute(profile, { ...pinned[role],
+      route: pickHostRoute(file, pinned, role, runtime) });
+    selected = {
+      implementer: choose(native.buildRole),
+      reviewer: choose("review"),
+      ...(native.plan && native.planRole ? { plan: choose(native.planRole) } : {}),
+      ...(native.fix ? { fix: choose("build-mechanical") } : {}),
+    };
+    persistHostRoutes(pin, JSON.stringify(localSettings, null, 2) + "\n");
+  } else saveSettings(localSettings);
   return {
     id,
     performanceStartedAt: Date.now(),
@@ -208,7 +282,19 @@ function start(
     inputTree: baselineTree(repo, base),
     run,
     settings: localSettings,
+    ...(handoff ? { prHandoff: handoff } : {}),
     profile,
+    ...(selected && routeBytes ? {
+      nativeProfiles: { implementer: selected.implementer.profile, reviewer: selected.reviewer.profile },
+      nativeRoleIds: { implementer: native!.buildRole, reviewer: "review" as const,
+        ...(native!.planRole && selected.plan ? { plan: native!.planRole } : {}),
+        ...(selected.fix ? { fix: "build-mechanical" as const } : {}) },
+      nativeRoutesSha256: createHash("sha256").update(routeBytes).digest("hex"),
+      stageWorkers: {
+        ...(selected.plan && planner ? { plan: { profile: selected.plan.profile, pane: planner } } : {}),
+        ...(selected.fix && fixer ? { fix: { profile: selected.fix.profile, pane: fixer } } : {}),
+      },
+    } : {}),
     panes,
     reviewerPanes,
     goals,
@@ -314,6 +400,8 @@ async function main() {
       runtime: { type: "string" },
       brief: { type: "string" },
       task: { type: "string" },
+      "pr-handoff": { type: "string" },
+      "verify-publication": { type: "boolean" },
       checks: { type: "string" },
       "implementer-pane": { type: "string" },
       "reviewer-pane": { type: "string", multiple: true },
@@ -342,6 +430,9 @@ async function main() {
     (requested === "run" ? positionals.length !== 2 : positionals.length !== 1) ||
     !["start", "resume", "status", "correct"].includes(cmd) ||
     !values.run ||
+    (values["verify-publication"] && cmd !== "status" && cmd !== "resume") ||
+    (values["pr-handoff"] !== undefined && (cmd !== "start" || !values["pr-handoff"] ||
+      values.schedule !== undefined || (values.trigger !== undefined && values.trigger !== "manual"))) ||
     (cmd !== "start" &&
       (values.runtime !== undefined ||
         values.checks !== undefined ||
@@ -372,7 +463,8 @@ async function main() {
       const baseline = resolveBaseline(options.repo!);
       const { preset, named } = chooseBlueprint(baseline.repo, baseline.base, positionals[1]!);
       if (preset !== "delivery" || !named) throw new Refused("Expected a delivery Blueprint.");
-      if (named.target === "pr") throw new Refused("This Blueprint requests PR delivery. A confirmed PR handoff is required.");
+      if (named.target === "pr" && !values["pr-handoff"])
+        throw new Refused("This Blueprint requests PR delivery. A confirmed PR handoff is required.");
       context = { ...baseline, named };
     }
     const entry = triggeredRun(deliveryPreset.name, {
@@ -395,10 +487,10 @@ async function main() {
   // Only a private local controller record can supply executable check commands.
   const root = jobStatePath();
 
-  const file = join(root, "delivery-" + createHash("sha256").update(run).digest("hex") + ".sqlite");
+  const file = localDeliveryPath(root, run);
   if (cmd === "start" && existsSync(file))
     throw new Refused("A local delivery record already exists for this run.");
-  const initial = cmd === "start" ? start(run, options, reviewerPanes, context) : undefined;
+  const initial = cmd === "start" ? await start(run, options, reviewerPanes, context) : undefined;
   if (!initial && existsSync(join(run, "paseo-state.json"))) {
     if (existsSync(file)) throw new Refused("Conflicting delivery records for this run.");
     return paseoDelivery(run, cmd, !!values.json);
@@ -422,20 +514,58 @@ async function main() {
       const s: Delivery = JSON.parse(raw);
       if (s.workflow) validateWorkflow(s.workflow);
       if (s.run !== run) throw new Refused("Run directory changed.");
+      if (s.nativeRoutesSha256) {
+        const routeFile = join(run, "routes.json");
+        const bytes = readFileSync(routeFile);
+        if (createHash("sha256").update(bytes).digest("hex") !== s.nativeRoutesSha256)
+          throw new Refused("Pinned native routes changed.");
+        if (cmd !== "status" && !s.result) {
+          if (!s.nativeRoleIds) throw new Refused("The saved native delivery has no recorded route selection.");
+          const pinned = JSON.parse(bytes.toString()).routes;
+          const journal = readEvents(routeFile, pinned);
+          for (const [stage, role] of Object.entries(s.nativeRoleIds)) {
+            const expected = stage === "plan" || stage === "fix" ? s.stageWorkers?.[stage]?.profile
+              : s.nativeProfiles?.[stage as "implementer" | "reviewer"];
+            const current = routeSelection(pinned[role], role, journal)?.route;
+            if (!current || !expected || JSON.stringify(nativeRoute(s.profile, { ...pinned[role], route: current }).profile) !== JSON.stringify(expected))
+              throw new Refused("The pinned native route requires recorded approval.");
+          }
+        }
+      }
       if (s.tree && (cmd === "status" || s.result)) assertFrozen(s, s.tree);
+      if (cmd === "status" && values["verify-publication"] && s.prHandoff && s.result?.verdict === "PASS")
+        s.publicationProgress = await advancePublication(s, await loadHostPublisher(), "verify");
       if (cmd !== "status") {
-        if (correction) {
+        if (values["verify-publication"]) {
+          if (!s.prHandoff || s.result?.verdict !== "PASS")
+            throw new Refused("No accepted publication to reconcile.");
+          s.publicationProgress = await advancePublication(s, await loadHostPublisher(), "repair");
+          if (s.publicationProgress.state === "published" && s.workflow?.stage !== "end")
+            s.workflow = step(s.workflow!, "pass", s.tree);
+        } else if (correction) {
           correct(s, correction);
           correction = undefined;
         } else if (cmd === "resume" && s.plan && s.result?.verdict === "INSUFFICIENT_EVIDENCE") {
           recoverReview(s);
+        } else if (s.prHandoff && s.result?.verdict === "NEEDS_CHANGES" && s.tree && !correctionLimit(s)) {
+          correct(s, s.brief);
+        } else if (s.prHandoff && s.result?.verdict === "PASS" && s.workflow?.stage !== "end") {
+          s.publicationProgress = await advancePublication(s, await loadHostPublisher());
+          if (s.publicationProgress.state === "published") s.workflow = step(s.workflow!, "pass", s.tree);
         } else if (!s.result) await advance(s);
         const next = JSON.stringify(s);
         if (next !== raw) {
           db.prepare("UPDATE delivery SET data=?").run(next);
           recordProgress(s);
         }
-        db.exec("COMMIT");
+        if (nativeDeliveryEnded(s)) {
+          finishNativeDelivery(s.repo, s.run, s.id, () => {
+            // A terminal result can outlive a failed jobs marker write.
+            db.exec(`PRAGMA busy_timeout = ${jobsWriterTimeoutMs}`);
+            try { db.exec("COMMIT"); }
+            finally { db.exec("PRAGMA busy_timeout = 1000"); }
+          });
+        } else db.exec("COMMIT");
         const previous: Delivery = JSON.parse(raw);
         const usage = (checkpoint?: string) => {
           const rows = s.buildUsage?.filter((x) => !checkpoint || x.checkpoint === checkpoint);
@@ -509,7 +639,11 @@ async function main() {
           });
         }
         if (s.workflow) saveWorkflow(run, s.workflow);
-        if (!s.result && Date.now() < deadline) {
+        const pendingPublication = s.prHandoff && s.result?.verdict === "PASS" &&
+          s.workflow?.stage !== "end" && s.publicationProgress?.state !== "blocked";
+        const pendingCorrection = s.prHandoff && s.result?.verdict === "NEEDS_CHANGES" &&
+          s.tree && !correctionLimit(s);
+        if (!values["verify-publication"] && (!s.result || pendingPublication || pendingCorrection) && Date.now() < deadline) {
           if (next === raw) await delay(400);
           continue;
         }
@@ -529,6 +663,15 @@ async function main() {
         tree: s.tree,
         evidence: folder(s),
         ...s.result,
+        ...(s.prHandoff ? {
+          publication: s.publicationProgress ?? { state: "pending", plugin: s.settings.publication?.plugin ?? "github-publication" },
+          ...(s.result?.verdict === "PASS" && (s.workflow?.stage !== "end" || s.publicationProgress?.state !== "published")
+            ? { verdict: undefined, reason: s.publicationProgress?.reason }
+            : {}),
+          ...(s.result?.verdict === "NEEDS_CHANGES" && s.tree && !correctionLimit(s)
+            ? { verdict: undefined, phase: "correcting" }
+            : {}),
+        } : {}),
       };
       printSummary(summary, !!values.json);
       return;

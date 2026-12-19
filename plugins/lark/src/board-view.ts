@@ -13,6 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import {
   emptyBoard,
+  loadExecution,
   loadLocalProgress,
   piSessionPath,
   type Agent,
@@ -178,6 +179,7 @@ export function loadProgress(
     }
     const issue = issuePath(deliveryDir, t.issue);
     if (!issue) return;
+    if (/^host-[0-9a-f]{64}$/.test(t.runId)) return loadLocalProgress(view, join(issue.dir, t.runId));
     const handoffs = join(issue.dir, "handoffs");
     if (!existsSync(handoffs)) return;
     const attempts = [];
@@ -198,6 +200,7 @@ export function loadProgress(
       throw new Error("Unmatched run");
     view.progress = latest;
     view.workflow = readWorkflow(dir);
+    loadExecution(view, dir);
   } catch {
     view.progressNotice =
       "Progress unavailable. Check the run directory and latest saved revision.";

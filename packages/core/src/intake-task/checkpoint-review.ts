@@ -1,4 +1,4 @@
-import { checkTarget, deliveryRuntime } from "../shared/runtime-selection.ts";
+import { checkTarget, deliveryRuntime, selectRuntime } from "../shared/runtime-selection.ts";
 import type { ReviewScope } from "./repo-config.ts";
 
 export type ScopeSetting = Pick<ReviewScope, "id"> & {
@@ -183,7 +183,9 @@ export function checkpointReview(
 export function checkAcceptance(input: GateInput): ReviewResult {
   const { required } = input;
   try {
-    deliveryRuntime(required?.runtime);
+    if (required?.workflow_policy?.delivery?.target === "pr")
+      selectRuntime(required.runtime ?? "paseo", "delivery");
+    else deliveryRuntime(required?.runtime);
     checkTarget("delivery", required?.workflow_policy?.delivery?.target);
   } catch (error) {
     return gap((error as Error).message);

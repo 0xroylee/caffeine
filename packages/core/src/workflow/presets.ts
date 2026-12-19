@@ -1,4 +1,5 @@
 import type { Task } from "../intake-task/repo-config.ts";
+import { runtimeName } from "../shared/runtime-selection.ts";
 
 export const deliveryPreset = {
   name: "delivery",
@@ -36,7 +37,7 @@ export function selectDelivery(name: string, trigger: string) {
   return deliveryPreset.name;
 }
 // The ticket worker supplies only these task fields; project settings remain effective.
-export function ticketTask(input: unknown): Task {
+export function ticketTask(input: unknown, host = false): Task {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("ticket.ready task must be an object with requiredChecks.");
   const task = input as Record<string, unknown>;
@@ -52,5 +53,19 @@ export function ticketTask(input: unknown): Task {
     throw new Error(
       "ticket.ready requiredChecks must be empty or contain only confirmed-acceptance.",
     );
-  return { ...task, requiredChecks: ["confirmed-acceptance"] } as Task;
+  return { ...task, requiredChecks: host ? [] : ["confirmed-acceptance"] } as Task;
+}
+
+export function ticketDeliveryChoice(accepted: string) {
+  const field = (label: string) => {
+    const matches = [...accepted.matchAll(new RegExp(`^${label}:[ \\t]*(.*)$`, "gim"))];
+    if (matches.length > 1) throw new Error("Specify a single " + label.toLowerCase() + ".");
+    return matches[0]?.[1]?.trim();
+  };
+  const runtime = field("Delivery runtime");
+  return {
+    runtime: runtime === undefined ? undefined : runtimeName(runtime.toLowerCase()),
+    blueprint: field("Delivery blueprint") ?? deliveryPreset.name,
+    reviewScopes: field("Review scopes"),
+  };
 }

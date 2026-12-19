@@ -25,7 +25,7 @@ export function claudeEvidence(runId: string, token: string, model: string, effo
   if (result.kind === "request" || result.model !== model || result.effort !== effort)
     throw new Error("Coordinator effective route is unverified");
 }
-function readClaude(session: string, token: string, home: string, requireKey = false) {
+export function readClaude(session: string, token: string, home: string, requireKey = false) {
   const projects = join(home, ".claude", "projects");
   const files: string[] = [];
   for (const d of readdirSync(projects, { withFileTypes: true })) {

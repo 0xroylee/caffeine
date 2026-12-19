@@ -14,6 +14,7 @@ const Paseo = Schema.Struct({
   enabled: Schema.Boolean,
   host: Schema.NullOr(Schema.String),
   provider: Schema.Literals(["claude", "pi"]),
+  advisory: Schema.optionalKey(Schema.Literal(true)),
   model: Schema.optionalKey(Schema.String),
   thinking: Schema.optionalKey(Schema.String),
 });
@@ -25,10 +26,14 @@ const delivery = Schema.optionalKey(
   }),
 );
 const piFields = {
+  harness: Schema.optionalKey(Schema.Literals(["pi", "claude", "codex"])),
+  effort: Schema.optionalKey(Schema.Literals(["none", "low", "medium", "high", "xhigh", "max"])),
+  fast: Schema.optionalKey(Schema.Boolean),
   provider: Schema.String,
   model: Schema.String,
   tools: Schema.Array(Schema.Literals(["read", "grep", "find", "ls", "bash", "edit", "write"])),
   startTimeoutMs: Schema.Number,
+  thinking: Schema.optionalKey(Schema.Literals(["off", "minimal", "low", "medium", "high", "xhigh", "max"])),
 };
 const Herdr = Schema.Struct({
   backend: Schema.Literal("herdr"),
@@ -44,7 +49,6 @@ const Orca = Schema.Struct({
   dedicated: Schema.Boolean,
   userDataPath: Schema.String,
   statusExtension: Schema.String,
-  thinking: Schema.optionalKey(Schema.Literals(["off", "minimal", "low", "medium", "high", "xhigh", "max"])),
   delivery,
   ...piFields,
 });
@@ -71,19 +75,40 @@ export type Observation = {
   lastStatus?: string;
   lastAt?: string;
 };
-export type Receipt = { input: string; output: string | null };
+export type Receipt = { input: string; output: string | null; interrupted?: true };
+export type NativeDispatch = { admit(publish: () => void): boolean; beforeSpawn?: () => void; resetAfterAbort?: () => void };
 export type RuntimeAdapter = {
-  launch(job: SavedJob): Promise<void>;
-  find(job: SavedJob): Promise<Binding | null>;
+  launch(job: SavedJob, dispatch?: NativeDispatch): Promise<void>;
+  find(job: SavedJob, recover?: {
+    maxAttempts: number;
+    beforeRetry?: (() => void) | undefined;
+    dispatch?: NativeDispatch;
+  }): Promise<Binding | null>;
   observe(job: SavedJob, binding: Binding): Promise<Observation>;
-  submit(job: SavedJob, binding: Binding, prompt: string): Promise<void>;
+  submit(job: SavedJob, binding: Binding, prompt: string, dispatch?: NativeDispatch): Promise<void>;
   receipt(job: SavedJob, binding: Binding, prompt: string): Promise<Receipt | null>;
   finishedAfterExit?(job: SavedJob, binding: Binding): Promise<boolean>;
 };
 
 export class Refused extends Error {}
+// A native launch can exit after accepting READY without a usable binding.
+export class NativeLaunchExhausted extends Refused {
+  static readonly reason = "Native launch READY interrupted and the attempt budget is exhausted.";
+  readonly acceptedPrompt: string;
+  constructor(acceptedPrompt: string) {
+    super(NativeLaunchExhausted.reason);
+    this.acceptedPrompt = acceptedPrompt;
+  }
+}
 // An adapter can release a durable intent only if no external call was made.
 export class DeferredBeforeDispatch extends Refused {}
+export class NativeDispatchDeferred extends DeferredBeforeDispatch {
+  readonly retryable: boolean;
+  constructor(message: string, retryable = true) {
+    super(message);
+    this.retryable = retryable;
+  }
+}
 
 export const orcaSlot = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 
@@ -120,7 +145,7 @@ function obj(value: unknown): Record<string, unknown> {
     throw new Error("Expected a mapping in workers.yaml.");
   return value as Record<string, unknown>;
 }
-export function workerSettings() {
+export function workerSettings(native?: Backend, standalone?: Backend | "default") {
   const path =
     setting("WORKER_CONFIG") ?? hostPath(join(homedir(), ".config"), "workers.yaml");
   let raw: Record<string, unknown>;
@@ -138,8 +163,11 @@ export function workerSettings() {
   const paseoRaw = obj(backends.paseo ?? {});
   const herdrRaw = obj(backends.herdr ?? {});
   const orcaRaw = obj(backends.orca ?? {});
+  if (paseoRaw.advisory !== undefined) throw new Error("Advisory profiles are assigned by caffeine blueprint.");
   if (paseoRaw.mode !== undefined && paseoRaw.mode !== "auto")
     throw new Error("Paseo Claude jobs use auto mode.");
+  if ([herdrRaw, orcaRaw].some(raw => raw.harness !== undefined || raw.effort !== undefined || raw.fast !== undefined))
+    throw new Error("Native harness settings come from delivery routes.");
   if (herdrRaw.delivery !== undefined)
     throw new Error("Delivery identities are assigned by caffeine delivery.");
   if (herdrRaw.kinds !== undefined && JSON.stringify(herdrRaw.kinds) !== '["pi"]')
@@ -151,6 +179,8 @@ export function workerSettings() {
     ...paseoRaw,
     backend: "paseo",
   });
+  const herdrOptions = { ...herdrRaw };
+  delete herdrOptions.thinking;
   const herdr = Schema.decodeUnknownSync(Herdr)({
     enabled: false,
     session: "caffeine",
@@ -158,13 +188,16 @@ export function workerSettings() {
     model: "",
     tools: [],
     startTimeoutMs: 30_000,
-    ...herdrRaw,
+    ...herdrOptions,
     backend: "herdr",
     configRoot: herdrConfigRoot(),
   });
   if (orcaRaw.delivery !== undefined) throw new Error("Delivery identities are assigned by caffeine delivery.");
   const orca = Schema.decodeUnknownSync(Orca)({ enabled: false, dedicated: false, userDataPath: "", statusExtension: "", provider: "", model: "", tools: [], startTimeoutMs: 30_000, ...orcaRaw, backend: "orca" });
-  if (orca.enabled && (!orca.dedicated || !isAbsolute(orca.userDataPath) || !isAbsolute(orca.statusExtension) || !orca.provider || !orca.model))
+  const selectedJob = standalone === "default" ? selected : standalone;
+  const validatePi = (backend: Backend) => !native && (!selectedJob || selectedJob === backend);
+  if (orca.enabled && (!selectedJob || selectedJob === "orca") &&
+      (!orca.dedicated || !isAbsolute(orca.userDataPath) || (validatePi("orca") && (!isAbsolute(orca.statusExtension) || !orca.provider || !orca.model))))
     throw new Error("Orca requires dedicated: true, absolute userDataPath and statusExtension paths, and a Pi provider and model.");
   if (!Number.isSafeInteger(orca.startTimeoutMs) || orca.startTimeoutMs < 1000 || orca.startTimeoutMs > 60_000)
     throw new Error("Specify an Orca timeout between 1000 and 60000 ms.");
@@ -175,7 +208,7 @@ export function workerSettings() {
     herdr.startTimeoutMs > 60_000
   )
     throw new Error("Specify a valid Herdr session and timeout between 1000 and 60000 ms.");
-  if (herdr.enabled && (!herdr.provider || !herdr.model))
+  if (herdr.enabled && validatePi("herdr") && (!herdr.provider || !herdr.model))
     throw new Error("Set the Herdr Pi provider and model in workers.yaml.");
   if (paseo.host && !/^(?:127\.0\.0\.1|localhost):[0-9]+$/.test(paseo.host))
     throw new Error("Paseo jobs require the local daemon or an explicit loopback endpoint.");
@@ -186,7 +219,17 @@ export function workerSettings() {
 
 export type HerdrProfile = Extract<Runtime, { backend: "herdr" }>;
 export type PiProfile = Extract<Runtime, { backend: "herdr" | "orca" }>;
-export function localProfile(backend: PiProfile["backend"] = "herdr", settings = workerSettings()) {
+export function nativeHarness(profile: Runtime) {
+  return profile.backend === "paseo" || profile.harness === "pi" ? undefined : profile.harness;
+}
+
+export function nativeWorkerProfile(backend: PiProfile["backend"]) {
+  const profile = workerSettings(backend)[backend];
+  if (!profile.enabled) throw new Refused(backend + " is disabled in workers.yaml.");
+  return profile;
+}
+
+export function localProfile(backend: PiProfile["backend"] = "herdr", settings = workerSettings(undefined, backend)) {
   const profile = settings[backend];
   if (!profile.enabled) throw new Refused(backend + " is disabled in workers.yaml.");
   if (!profile.tools.includes("read") || !profile.tools.some((t) => t === "edit" || t === "write"))
@@ -196,7 +239,8 @@ export function localProfile(backend: PiProfile["backend"] = "herdr", settings =
   return profile;
 }
 
-export function command(name: string, args: string[], cwd: string, timeout = 12_000) {
+export const workerCommandTimeoutMs = 12_000;
+export function command(name: string, args: string[], cwd: string, timeout = workerCommandTimeoutMs) {
   return execFileSync(name, args, {
     cwd,
     encoding: "utf8",

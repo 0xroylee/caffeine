@@ -20,11 +20,12 @@ import {
   type Candidate,
   type Checks,
 } from "./delivery-git.ts";
-import { turn, type WorkerPlan, type Actor } from "./delivery-worker.ts";
-import { piRuntimes } from "./jobs.ts";
+import { NativeWorkerExhausted, turn, type WorkerPlan, type Actor } from "./delivery-worker.ts";
+import { deliveryHosts, reviewPolicy } from "@caffeine/runtimes/delivery-hosts";
 import { operationSubmitted, operationPrompt } from "@caffeine/core/jobs/store";
+import { correctionLimit, usedAttempts } from "@caffeine/core/jobs/local-delivery-state";
 import { fullReview, reviewFocus } from "@caffeine/core/workflow/review-focus";
-import { jobStatePath, maxPromptBytes, Refused } from "@caffeine/core/jobs/runtime";
+import { nativeHarness, jobStatePath, maxPromptBytes, Refused } from "@caffeine/core/jobs/runtime";
 import {
   type CorrectionContext,
   rejectedReason,
@@ -44,6 +45,17 @@ type Settings = ReturnType<typeof resolveLocalConfig>;
 export type Delivery = Candidate &
   WorkerPlan & {
     settings: Settings;
+    prHandoff?: import("./host-publication.ts").PrHandoff;
+    publicationProgress?: import("./host-publication.ts").PublicationProgress;
+    nativeRoleIds?: Partial<Record<"implementer" | "reviewer" | "plan" | "fix", import("@caffeine/core/routes/resolve").RoleId>>;
+    nativeRoutesSha256?: string;
+    planningRetries?: number;
+    stageWorkers?: Partial<Record<"plan" | "fix", { profile: WorkerPlan["profile"]; pane: string }>>;
+    stageActors?: Partial<Record<"plan" | "fix", Actor>>;
+    nativeRecoveryExhausted?: true;
+    nativeFooterRetried?: string[];
+    nativeReviewRetries?: number;
+    attemptImplementer?: Actor;
     performanceStartedAt?: number;
     buildUsage?: { checkpoint: string; freshTokens?: number; cacheRead?: number }[];
     performanceModel?: { model: string; provider: string };
@@ -114,7 +126,7 @@ const checkpoint = (s: Delivery) => {
 };
 // Keep ordinary turns byte-identical. A long assignment travels by immutable
 // reference so a retry can prove it is sending the same request.
-function boundedPrompt(s: Delivery, prompt: string, review = false) {
+function boundedPrompt(s: Delivery, prompt: string, review = false, nativeFooter = "") {
   if (Buffer.byteLength(prompt) <= maxPromptBytes) return prompt;
   const hash = createHash("sha256").update(prompt).digest("hex");
   // Pi paginates by both bytes and lines. Split even a single long JSON
@@ -122,7 +134,8 @@ function boundedPrompt(s: Delivery, prompt: string, review = false) {
   const parts = [""];
   let bytes = 0,
     lines = 1;
-  for (const ch of prompt) {
+  const assignment = nativeFooter ? prompt.slice(0, -(nativeFooter.length + 1)) : prompt;
+  for (const ch of assignment) {
     const size = Buffer.byteLength(ch);
     if (bytes + size > 40_000 || lines >= 1000) {
       parts.push("");
@@ -151,7 +164,7 @@ function boundedPrompt(s: Delivery, prompt: string, review = false) {
     "Assignment parts: " + parts.length,
     "Read every part in order, replacing the final -1.txt with -2.txt and so on. Join without separators.",
     ...(review ? ["Diff: " + join(folder(s), "candidate.diff")] : []),
-    "Follow the assignment including its exact final response format.",
+    nativeFooter || "Follow the assignment including its exact final response format.",
   ].join("\n");
 }
 
@@ -176,7 +189,7 @@ function save(s: Delivery, name: string, data: unknown) {
 function eligibleReviewers(s: Delivery) {
   const reviewers = s.reviewers ?? (s.reviewer ? [s.reviewer] : []);
   const optional = s.advisoryReviewer;
-  if (piRuntimes[s.profile.backend].delivery.review.mode === "exclusive" && optional) {
+  if (reviewPolicy(s.profile.backend, !!s.nativeProfiles).mode === "exclusive" && optional) {
     return reviewers.filter((a) => a.job !== optional.job && a.session !== optional.session);
   }
   // Preflight appends to the list before persisting it.
@@ -186,7 +199,7 @@ function eligibleReviewers(s: Delivery) {
 export function scopes(
   settings: Settings,
   reviewerCount = 1,
-  backend?: Delivery["profile"]["backend"],
+  review?: ReturnType<typeof reviewPolicy>,
 ) {
   const required = new Map([
     ["correctness", "Verify behavior, regressions and every acceptance requirement."],
@@ -202,7 +215,6 @@ export function scopes(
     if (scope.mode === "advisory") advisory.set(scope.id, scope.focus ?? scope.id);
     else required.set(scope.id, scope.focus ?? scope.id);
   }
-  const review = backend && piRuntimes[backend].delivery.review;
   const sequential = settings.workflow_policy?.review?.parallel === false;
   if (review?.mode === "exclusive" || reviewerCount === 1 || sequential) {
     const reason = review?.mode === "exclusive"
@@ -233,6 +245,31 @@ export function recordProgress(s: Delivery) {
   const previous = latestProgress(s.run)?.data;
   const ids = s.workflow?.checkpoints ?? ["CP1"];
   const selected = s.workflow?.index ?? 0;
+  const pinned = s.nativeRoleIds
+    ? JSON.parse(readFileSync(join(s.run, "routes.json"), "utf8")).routes as Record<string, { route: import("@caffeine/core/routes/resolve").Route }>
+    : undefined;
+  const actorRoles = [
+    ["plan", s.stageWorkers?.plan?.profile, s.stageActors?.plan],
+    ["implementer", s.nativeProfiles?.implementer, s.implementer],
+    ["fix", s.stageWorkers?.fix?.profile, s.stageActors?.fix],
+    ["reviewer", s.nativeProfiles?.reviewer, s.reviewer],
+  ] as const;
+  const roles = actorRoles.flatMap(([role, profile, actor]) => {
+    if (!profile) return [];
+    const primary = pinned?.[s.nativeRoleIds?.[role] ?? ""]?.route;
+    const route = (value: { provider: string; model: string; effort?: string; fast?: boolean }) =>
+      ({ provider: value.provider, model: value.model, ...(value.effort ? { effort: value.effort } : {}),
+        ...(value.fast !== undefined ? { fast: value.fast } : {}) });
+    return [{ role, ...(primary ? { requested: route(primary) } : {}),
+      effective: route({ ...profile, provider: profile.harness ?? "pi" }),
+      ...(actor?.session ? { session: actor.session } : {}) }];
+  });
+  const blueprint = s.settings.blueprint_selection;
+  const publication = s.prHandoff || s.settings.publication ? {
+    plugin: s.settings.publication?.plugin ?? "github-publication",
+    state: s.publicationProgress?.state ?? (s.prHandoff ? "pending" : "local"),
+    ...(s.publicationProgress?.prUrl ? { prUrl: s.publicationProgress.prUrl } : {}),
+  } : undefined;
   const checkpoints = ids.map((id, index) => {
     const prior = previous?.units[0]?.checkpoints.find((c) => c.id === id);
     if (index !== selected) {
@@ -274,10 +311,15 @@ export function recordProgress(s: Delivery) {
     revision: (previous?.revision ?? 0) + 1,
     coordinatorId: s.id,
     title:
-      previous && !Object.values(piRuntimes).some((host) => host.delivery.title === previous.title)
+      previous && !Object.values(deliveryHosts).some((host) => host.title === previous.title)
         ? previous.title
-        : piRuntimes[s.profile.backend].delivery.title,
+        : deliveryHosts[s.profile.backend].title,
     action: s.result?.reason ?? null,
+    ...(blueprint || publication || roles.length ? { execution: {
+      ...(blueprint ? { blueprint: `${blueprint.origin}:${blueprint.name}` } : {}),
+      ...(publication ? { publication } : {}),
+      roles,
+    } } : {}),
     units: [{ id: "local", checkpoints }],
   });
 }
@@ -407,12 +449,8 @@ function pendingReason(s: Delivery) {
 export function correct(s: Delivery, brief: string) {
   if (s.result?.verdict !== "NEEDS_CHANGES" || !s.tree)
     throw new Refused("Corrections require a confirmed blocker.");
-  if (s.workflow && recovery(s.workflow).reviewRoundsRemaining === 0)
-    throw new Refused("Review round limit reached. Preserve the frozen evidence.");
-  if ((s.attempts ?? s.round) >= (s.maxAttempts ?? (s.workflow ? 20 : 3)))
-    throw new Refused(
-      "Local attempt budget exhausted. Keep the evidence and report remaining blockers.",
-    );
+  const limit = correctionLimit(s);
+  if (limit) throw new Refused(limit);
   assertFrozen(s, s.tree);
   const context = (s.correctionContext ??= archivedContext(s) || {
     reviews: [],
@@ -440,6 +478,7 @@ export function correct(s: Delivery, brief: string) {
   delete s.tree;
   delete s.legacyAttempts;
   delete s.reviewFocus;
+  delete s.nativeFooterRetried;
   delete s.plan;
   delete s.priorAttempt;
   delete s.recoveredAttempts;
@@ -461,12 +500,25 @@ function returnToFix(s: Delivery, reason: string) {
 // Only a settled, incomplete report can be supplemented. An in-flight turn
 // always reconciles under its original key.
 export function recoverReview(s: Delivery) {
+  if (s.nativeRecoveryExhausted) return;
   if (!s.plan || !s.tree || s.result?.verdict !== "INSUFFICIENT_EVIDENCE")
     throw new Refused("No incomplete review to recover.");
   assertFrozen(s, s.tree);
   diffFile(s, s.tree, folder(s), true);
   const repeated = pendingReason(s);
   if (repeated) return returnToFix(s, repeated);
+  if (nativeHarness(s.nativeProfiles?.reviewer ?? s.profile)) {
+    const formatting = s.plan.assignments.filter(assignment => assignment.mode === "required" &&
+      !s.missingReads?.includes(assignment.attempt) &&
+      footerMalformed(s.reports?.[assignment.attempt]));
+    if (formatting.length) {
+      if (retryNativeReview(s, s.plan, formatting.map(assignment => ({ assignment, formatting: true })))) {
+        delete s.result;
+        s.phase = "review";
+      }
+      return;
+    }
+  }
   const recovered: string[] = [];
   for (const assignment of s.plan.assignments) {
     const verdict = reportVerdict(s.tree, s.reports?.[assignment.attempt], assignment, s.plan);
@@ -499,11 +551,73 @@ function priorEvidence(s: Delivery) {
   ];
 }
 
+function footer(plan: ReviewPlan, assignment: ReviewPlan["assignments"][number]) {
+  return [
+    "Review-assignment: " + plan.checkpoint + " " + plan.round + " " + assignment.reviewerRunId + " " + assignment.mode,
+    "Review-attempt: " + assignment.attempt,
+    "Review-scopes: " + assignment.scopes.map(scope => scope.id).join(","),
+    "Reviewed-tree: " + plan.tree,
+    "VERDICT: <decision>",
+  ];
+}
+function footerMalformed(report?: string) {
+  if (!report?.trim()) return false;
+  const lines = report.trimEnd().split(/\r?\n/);
+  const labels = ["Review-assignment:", "Review-attempt:", "Review-scopes:", "Reviewed-tree:", "VERDICT:"];
+  if (labels.some(label => !lines.some(line => line.startsWith(label)))) return true;
+  return lines.some((line, index) => {
+    const decision = /^VERDICT: (PASS|NEEDS_CHANGES|INSUFFICIENT_EVIDENCE)(?![A-Za-z0-9_])/.exec(line);
+    return !!decision && (index < lines.length - 1 || !!line.slice(decision[0].length).trim());
+  });
+}
+
+const footerInstruction = "End your reply with these five lines exactly once, replacing only <decision> with PASS, NEEDS_CHANGES or INSUFFICIENT_EVIDENCE. Stop immediately after the VERDICT line.";
+function nativeReviewFooter(plan: ReviewPlan, assignment: ReviewPlan["assignments"][number]) {
+  return [footerInstruction, ...footer(plan, assignment)].join("\n");
+}
+
+function finishNativeExhaustion(s: Delivery, reason: string) {
+  s.nativeRecoveryExhausted = true;
+  finish(s, { verdict: "INSUFFICIENT_EVIDENCE", reason });
+}
+
+async function requiredReadiness(s: Delivery, worker: typeof turn, ...request: Parameters<typeof turn>) {
+  try {
+    return await worker(...request);
+  } catch (error) {
+    if (!(error instanceof NativeWorkerExhausted)) throw error;
+    assertFrozen(s, s.inputTree);
+    finishNativeExhaustion(s, error.message);
+  }
+}
+
+function retryNativeReview(s: Delivery, plan: ReviewPlan, retries: {
+  assignment: ReviewPlan["assignments"][number]; formatting: boolean;
+}[]) {
+  const formatting = retries.filter(retry => retry.formatting);
+  const repeated = formatting.some(({ assignment }) => s.nativeFooterRetried?.includes(assignment.reviewerRunId));
+  if (repeated || usedAttempts(s) + retries.length > (s.maxAttempts ?? 20)) {
+    finishNativeExhaustion(s, repeated ? "Native review footer invalid after its formatting retry."
+      : formatting.length ? "Native review footer invalid and the attempt budget is exhausted."
+      : "Native review interrupted and the attempt budget is exhausted.");
+    return false;
+  }
+  s.nativeReviewRetries = (s.nativeReviewRetries ?? 0) + retries.length;
+  for (const { assignment, formatting } of retries) {
+    if (formatting) (s.nativeFooterRetried ??= []).push(assignment.reviewerRunId);
+    assignment.attempt = randomUUID();
+    (s.recoveredAttempts ??= []).push(assignment.attempt);
+  }
+  save(s, "review-plan.json", plan);
+  return true;
+}
+
 function reviewPrompt(
   s: Delivery,
   plan: ReviewPlan,
   a: ReviewPlan["assignments"][number],
   legacyNotice = false,
+  nativeFooter = "",
 ) {
   const replacement = s.recoveredAttempts?.includes(a.attempt);
   const focus = replacement ? fullReview : s.reviewFocus;
@@ -554,12 +668,9 @@ function reviewPrompt(
           "For each blocker link the assigned rule to a supported condition, expected and observed effects, and reproducible evidence. A new input can disprove an existing invariant. Keep unsupported hardening advisory. Missing mandatory evidence is INSUFFICIENT_EVIDENCE.",
         ]
       : []),
-    "Give concrete evidence for findings. Choose PASS, NEEDS_CHANGES or INSUFFICIENT_EVIDENCE. End with exactly these lines, replacing <decision>.",
-    "Review-assignment: " + plan.checkpoint + " " + s.round + " " + a.reviewerRunId + " " + a.mode,
-    "Review-attempt: " + a.attempt,
-    "Review-scopes: " + a.scopes.map((x) => x.id).join(","),
-    "Reviewed-tree: " + plan.tree,
-    "VERDICT: <decision>",
+    ...(nativeFooter
+      ? ["Give concrete evidence for findings.", nativeFooter]
+      : ["Give concrete evidence for findings. Choose PASS, NEEDS_CHANGES or INSUFFICIENT_EVIDENCE. End with exactly these lines, replacing <decision>.", ...footer(plan, a)]),
   ].join("\n");
 }
 
@@ -572,18 +683,18 @@ export async function advance(
 ) {
   verifyBaseline(s);
   mkdirSync(folder(s), { recursive: true, mode: 0o700 });
-  const review = piRuntimes[s.profile.backend].delivery.review;
+  const review = reviewPolicy(s.profile.backend, !!s.nativeProfiles);
   if (s.phase === "preflight") {
     const panes = s.reviewerPanes ?? [s.panes.reviewer];
     const reviewers = eligibleReviewers(s);
     // A provisioned advisory slot stays reserved even if this host must skip it.
-    const selected = scopes(s.settings, panes.length);
-    const reserved = selected.advisory.length ? 1 : 0;
+    const selected = scopes(s.settings, panes.length, s.nativeProfiles ? review : undefined);
+    const reserved = selected.advisory.length || (s.nativeProfiles && s.advisoryReviewer) ? 1 : 0;
     const requiredCount = Math.min(panes.length - reserved, selected.scopes.length);
     const index = reviewers.length;
     const role = index < requiredCount ? "reviewer" : "implementer";
     const key = s.id + ":" + role + (role === "reviewer" && panes.length > 1 ? ":" + index : "");
-    const plan = role === "reviewer" ? { ...s, panes: { ...s.panes, reviewer: panes[index]! } } : s;
+    const plan = role === "reviewer" ? { ...s, attempts: usedAttempts(s), panes: { ...s.panes, reviewer: panes[index]! } } : { ...s, attempts: usedAttempts(s) };
     let optional: Awaited<ReturnType<typeof turn>>;
     if (review.mode === "concurrent" && reserved && !s.advisoryReviewer) {
       const optionalKey = s.id + ":reviewer:" + requiredCount;
@@ -600,8 +711,8 @@ export async function advance(
         })
         .catch(() => {});
     }
-    const ready = await worker(
-      plan,
+    const ready = await requiredReadiness(
+      s, worker, plan,
       role,
       undefined,
       key,
@@ -615,10 +726,13 @@ export async function advance(
     )
       s.advisoryReviewer = optional.actor;
     if (!ready) return;
+    if (ready.retries) s.attempts = (s.attempts ?? 1) + ready.retries;
     if (ready.reply.trim() !== "READY " + key)
       throw new Refused("Missing " + role + " readiness acknowledgement.");
     if (reviewers.some((a) => a.job === ready.actor.job || a.session === ready.actor.session))
-      throw new Refused("Implementation and review need distinct Pi sessions.");
+      throw new Refused(s.nativeProfiles
+        ? "Implementation and review need distinct native sessions."
+        : "Implementation and review need distinct Pi sessions.");
     if (
       s.advisoryReviewer &&
       (s.advisoryReviewer.job === ready.actor.job ||
@@ -638,8 +752,26 @@ export async function advance(
     return;
   }
   if (s.phase === "build") {
+    const action = s.workflow && current(s.workflow).action;
+    const stage = action === "plan" || action === "fix" ? action : undefined;
+    const slot = stage && s.stageWorkers?.[stage];
+    const plan = slot ? { ...s, attempts: usedAttempts(s), readOnly: stage === "plan", panes: { ...s.panes, implementer: slot.pane },
+      nativeProfiles: { ...s.nativeProfiles!, implementer: slot.profile } } : { ...s, attempts: usedAttempts(s) };
+    const actor = slot && stage ? s.stageActors?.[stage] : s.implementer;
+    if (slot && stage && !actor) {
+      const key = s.id + ":ready:" + stage;
+      const ready = await requiredReadiness(s, worker, plan, "implementer", undefined, key, "Do not use tools. Reply only READY " + key);
+      if (!ready) return;
+      if (ready.retries) s.attempts = (s.attempts ?? 1) + ready.retries;
+      if (ready.reply.trim() !== "READY " + key ||
+          [...eligibleReviewers(s), s.implementer!, ...Object.values(s.stageActors ?? {})]
+            .some(worker => worker.job === ready.actor.job || worker.session === ready.actor.session))
+        throw new Refused("A stage worker needs its own verified session.");
+      (s.stageActors ??= {})[stage] = ready.actor;
+      return;
+    }
     if (s.workflow && current(s.workflow).action === "plan") {
-      const key = s.id + ":plan";
+      const key = s.id + ":plan" + (s.planningRetries ? ":" + s.planningRetries : "");
       const prompt = [
         "Plan the confirmed task without editing files.",
         s.brief,
@@ -651,9 +783,16 @@ export async function advance(
         current(s.workflow).prompt,
         "End with exactly STATUS: SUCCESS " + key,
       ].join("\n");
-      const planned = await worker(s, "implementer", s.implementer, key, boundedPrompt(s, prompt));
+      const planned = await worker(plan, "implementer", actor, key, boundedPrompt(s, prompt));
       if (!planned) return;
       assertFrozen(s, s.inputTree);
+      if (planned.interrupted) {
+        if (usedAttempts(s) >= (s.maxAttempts ?? 20))
+          return finishNativeExhaustion(s, "Native planning turn interrupted and the attempt budget is exhausted.");
+        s.attempts = (s.attempts ?? 1) + 1;
+        s.planningRetries = (s.planningRetries ?? 0) + 1;
+        return;
+      }
       if (
         planned.missingRead ||
         planned.reply.trimEnd().split(/\r?\n/).at(-1) !== "STATUS: SUCCESS " + key
@@ -680,7 +819,7 @@ export async function advance(
     const key = s.id + ":build:" + (s.workflow ? checkpoint(s) + ":" + (s.attempts ?? 1) : s.round);
     if (!s.correctionContext && (s.workflow ? current(s.workflow).action === "fix" : s.round > 1)) {
       const evidence = archivedContext(s);
-      if (evidence && !submitted(s.implementer!.job, key)) {
+      if (evidence && !submitted(actor!.job, key)) {
         // Persist before the first send, so reconciliation regenerates identical bytes.
         s.correctionContext = evidence;
         return;
@@ -697,10 +836,19 @@ export async function advance(
       s.correction ? "Correction: " + s.correction : "",
       "Summarize the edits. Only on success end with the exact line STATUS: SUCCESS " + key,
     ].join("\n");
-    const built = await worker(s, "implementer", s.implementer, key, boundedPrompt(s, prompt));
+    const built = await worker(plan, "implementer", actor, key, boundedPrompt(s, prompt));
     if (!built) return;
+    if (built.interrupted) {
+      assertFrozen(s, s.inputTree);
+      if (usedAttempts(s) >= (s.maxAttempts ?? 20))
+        return finishNativeExhaustion(s, "Native turn interrupted and the attempt budget is exhausted.");
+      s.attempts = (s.attempts ?? 1) + 1;
+      return;
+    }
     (s.buildUsage ??= []).push({ checkpoint: checkpoint(s), ...built.usage });
     if (built.verifiedModel) s.performanceModel = built.verifiedModel;
+    if (slot) s.attemptImplementer = built.actor;
+    else delete s.attemptImplementer;
     save(s, "implementation.json", built);
     if (
       built.missingRead ||
@@ -757,7 +905,7 @@ export async function advance(
     const selected = scopes(
       s.settings,
       s.advisoryReviewer ? reviewers.length : 1,
-      s.profile.backend,
+      review,
     );
     const assignments: ReviewPlan["assignments"] = [];
     const requiredSlots = Math.min(
@@ -785,7 +933,7 @@ export async function advance(
       round: s.round,
       baseline_commit: s.baseline,
       tree,
-      implementerRunId: s.implementer!.job,
+      implementerRunId: (s.attemptImplementer ?? s.implementer)!.job,
       skipped: selected.skipped,
       assignments,
     };
@@ -845,8 +993,11 @@ export async function advance(
       const index = reviewers.findIndex((r) => r.job === a.reviewerRunId);
       if (index < 0) throw new Refused("Missing assigned reviewer identity.");
       const workerPlan = { ...s, panes: { ...s.panes, reviewer: panes[index]! } };
-      let prompt = boundedPrompt(s, reviewPrompt(s, plan, a), true);
-      if (s.priorAttempt && a.mode === "advisory") {
+      const native = nativeHarness(workerPlan.nativeProfiles?.reviewer ?? workerPlan.profile);
+      const savedNative = native ? savedPrompt(a.reviewerRunId, a.attempt) : undefined;
+      const nativeFooter = native ? nativeReviewFooter(plan, a) : "";
+      let prompt = savedNative ?? boundedPrompt(s, reviewPrompt(s, plan, a, false, nativeFooter), true, nativeFooter);
+      if (!native && s.priorAttempt && a.mode === "advisory") {
         // Before per-attempt recovery an advisory could be sent either
         // side of the retry. Only accept an exact historical rendering.
         const saved = savedPrompt(a.reviewerRunId, a.attempt);
@@ -858,6 +1009,7 @@ export async function advance(
       }
       return {
         assignment: a,
+        native,
         reviewed: await worker(workerPlan, "reviewer", reviewers[index], a.attempt, prompt),
       };
     };
@@ -879,13 +1031,24 @@ export async function advance(
     }
     assertFrozen(s, tree);
     diffFile(s, tree, folder(s), true);
-    for (const { assignment, reviewed } of [...results, ...advisoryResults])
+    const retries: Parameters<typeof retryNativeReview>[2] = [];
+    for (const { assignment, native, reviewed } of [...results, ...advisoryResults])
       if (reviewed) {
+        const formatting = !!native && !reviewed.missingRead && footerMalformed(reviewed.reply);
+        if ((reviewed.interrupted || formatting) && assignment.mode === "required") {
+          retries.push({ assignment, formatting });
+          if (formatting) reports[assignment.attempt] = reviewed.reply;
+          continue;
+        }
         reports[assignment.attempt] = reviewed.reply;
         if (reviewed.missingRead) (s.missingReads ??= []).push(assignment.attempt);
       }
     s.reports = reports;
     save(s, "reports.json", reports);
+    if (retries.length) {
+      retryNativeReview(s, plan, retries);
+      return;
+    }
     if (skippedRequired && repeated && required.every((a) => Object.hasOwn(reports, a.attempt)))
       return returnToFix(s, repeated);
     if (plan.assignments.some((a) => a.mode === "required" && !Object.hasOwn(reports, a.attempt)))
@@ -940,6 +1103,8 @@ export async function advance(
       if (result.verdict === "PASS" && current(s.workflow).action === "build") {
         s.round = s.workflow.round;
         s.attempts = 1;
+        delete s.nativeReviewRetries;
+        delete s.nativeFooterRetried;
         s.inputTree = tree;
         s.phase = "build";
         s.receipts = [];
@@ -955,7 +1120,7 @@ export async function advance(
         delete s.recoveredAttempts;
         return;
       }
-      if (result.verdict === "PASS" && current(s.workflow).action === "deliver")
+      if (result.verdict === "PASS" && !s.prHandoff && current(s.workflow).action === "deliver")
         s.workflow = step(s.workflow, "pass", tree);
     }
     finish(s, result);

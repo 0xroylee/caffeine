@@ -1,9 +1,10 @@
+import { deliveryHosts } from "./delivery-hosts.ts";
 import type { PiRuntimeAdapter } from "./adapter.ts";
 import type { Plugin, PluginManifest } from "@caffeine/plugin-contract";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import * as Schema from "effect/Schema";
-import { command, DeferredBeforeDispatch, jobStatePath, json, orcaSlot, Refused, workerAssets } from "@caffeine/core/jobs/runtime";
+import { command, DeferredBeforeDispatch, jobStatePath, json, nativeHarness, Refused, workerAssets } from "@caffeine/core/jobs/runtime";
 import { piHarness, SocketOffline, type HarnessAdapter } from "./pi-harness.ts";
 import {
   inventoryPanes,
@@ -108,6 +109,7 @@ async function snapshot(job: SavedJob) {
         (other) =>
           other.checkout === job.checkout &&
           other.runtime.backend === "orca" &&
+          !nativeHarness(other.runtime) &&
           job.runtime.backend === "orca" &&
           other.runtime.userDataPath === job.runtime.userDataPath &&
           other.launch !== "refused",
@@ -135,7 +137,7 @@ const realIO: OrcaIO = {
   inventory,
   snapshot,
   create: (job, args, timeout) => {
-    json("orca", args, job.checkout, timeout);
+    command("orca", args, job.checkout, timeout);
   },
   submit: piHarness.request,
 };
@@ -208,24 +210,7 @@ async function current(job: SavedJob, io: OrcaIO) {
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 export function createOrcaRuntime(io: OrcaIO = realIO): PiRuntimeAdapter {
   return {
-    delivery: {
-      title: "Local Orca delivery",
-      panePattern: orcaSlot,
-      fixedTarget: false,
-      observationRefusal: "stop",
-      // Each start inventories the entire checkout. Only one launch may change it at a time.
-      review: {
-        mode: "exclusive",
-        reason: "Orca reserves the dedicated profile for required reviewers.",
-      },
-      defaultPanes: (id) => ({ implementer: "build-" + id, reviewer: "review-" + id }),
-      defaultChecksFile({ orcaChecksFile }) {
-        if (typeof orcaChecksFile !== "string" || !isAbsolute(orcaChecksFile))
-          throw new Refused("Set backends.orca.checksFile to an absolute path in workers.yaml or pass --checks FILE.");
-        return orcaChecksFile;
-      },
-      readReply: piHarness.deliveryReply,
-    },
+    delivery: { ...deliveryHosts.orca, readReply: piHarness.deliveryReply },
     async launch(job) {
       const { runtime, socket, session, token } = settings(job);
       piHarness.verifySavedSession(job, session);

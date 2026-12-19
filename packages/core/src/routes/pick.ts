@@ -181,7 +181,8 @@ export function pinView(routes: Record<RoleId, ResolvedRoute>, events: Event[]) 
     return [id, { ...item, current: current?.route ?? null, state, events: events.filter((e) => e.role === role) }];
   }));
 }
-function evaluateRoute(route: Route, downgrade: boolean, paseo: Paseo): { route?: Route; reason?: string } {
+export type RouteEvaluator = (route: Route, downgrade: boolean) => { route?: Route; reason?: string; warning?: string | undefined };
+function evaluateRoute(route: Route, downgrade: boolean, paseo: Paseo): ReturnType<RouteEvaluator> {
   const diagnostic = paseo(["provider", "diagnostic", route.provider, "--json"]) as Record<string, unknown>;
   if (diagnostic.available === false || diagnostic.status === "unavailable" || (typeof diagnostic.diagnostic === "string" && /(?:Status:\s*(?:Unavailable|Error|Loading)|Error:.*not configured)/i.test(diagnostic.diagnostic))) return { reason: "provider-unavailable" };
   const response = paseo(["provider", "models", route.provider, "--thinking", "--json"]) as any;
@@ -206,9 +207,10 @@ function decideCandidate(
   item: ResolvedRoute,
   boundary: { billing: Candidate["billing"]; provider?: string | undefined; approved?: boolean },
   paseo: Paseo,
+  evaluate?: RouteEvaluator,
 ) {
   let evaluated: ReturnType<typeof evaluateRoute>;
-  try { evaluated = evaluateRoute(candidate.route, item.effortDowngrade === true, paseo); }
+  try { evaluated = evaluate ? evaluate(candidate.route, item.effortDowngrade === true) : evaluateRoute(candidate.route, item.effortDowngrade === true, paseo); }
   catch (error) { throw new CatalogFailure((error as Error).message); }
   if (!evaluated.route)
     return { status: "blocked", reason: evaluated.reason ?? "no usable candidate" } as const;
@@ -221,18 +223,18 @@ function decideCandidate(
   return {
     status: approval ? "needs-approval" as const : "selected" as const,
     route,
-    warning: candidate.warning,
+    warning: evaluated.warning ?? candidate.warning,
     downgrade: route.effort === candidate.route.effort ? undefined : `${candidate.route.effort} -> ${route.effort}`,
   };
 }
 
-export function previewPick(item: ResolvedRoute, paseo: Paseo, protectApiPrimary: boolean) {
+export function previewPick(item: ResolvedRoute, paseo: Paseo, protectApiPrimary: boolean, evaluate?: RouteEvaluator) {
   const candidates = candidatesFor(item);
   const billing = item.billingBaseline ?? (protectApiPrimary ? "subscription" : candidates[0]!.billing);
   const reasons: string[] = [];
   for (const [candidate, requested] of candidates.entries()) {
     const adjusted = protectApiPrimary ? { ...requested, ...normalSpeed(requested.route) } : requested;
-    const decision = decideCandidate(adjusted, item, { billing }, paseo);
+    const decision = decideCandidate(adjusted, item, { billing }, paseo, evaluate);
     if (decision.status !== "blocked") return { ...decision, candidate };
     reasons.push(decision.reason);
   }
@@ -265,7 +267,7 @@ function replaySelection(row: JournalLine, routes: Record<RoleId, ResolvedRoute>
 }
 
 export class CatalogFailure extends Error {}
-export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: PickOptions, paseo: Paseo): PickResult {
+export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: PickOptions, paseo: Paseo, evaluate?: RouteEvaluator): PickResult {
   const ids = opts.all ? workerRoles : opts.role && workerRoles.includes(opts.role) ? [opts.role] : [];
   if (!ids.length || (opts.all && opts.role) || (opts.all && (opts.failed || opts.approve !== undefined || opts.decline)) || (opts.failed && (opts.approve !== undefined || opts.decline)) || (opts.approve !== undefined && opts.decline) || (opts.failed && (!opts.reason?.trim() || !["unavailable", "provider-error"].includes(opts.failedKind ?? ""))) || (!opts.failed && (opts.failedKind !== undefined || opts.reason !== undefined)) || (opts.approve !== undefined && (!Number.isInteger(opts.approve) || opts.approve < 0 || !opts.approval?.trim())) || (opts.approve === undefined && opts.approval !== undefined) || (opts.attempt !== undefined && !opts.attempt.trim())) throw new Error("Invalid pick options.");
   const request = normalizeRequest(opts);
@@ -326,7 +328,7 @@ export function pick(pin: string, routes: Record<RoleId, ResolvedRoute>, opts: P
       const candidate = candidates[index]!;
       const decision = decideCandidate(candidate, item, {
         billing, provider, approved: opts.approve === index,
-      }, paseo);
+      }, paseo, evaluate);
       if (decision.status === "blocked") {
         if (opts.approve !== undefined) {
           pending.push({ role, kind: "approval-lapsed", candidate: index, route: candidate.route, reason: decision.reason });

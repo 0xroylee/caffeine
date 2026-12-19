@@ -13,6 +13,10 @@ For a new run, choose once at intake, before detailed planning. Use the same rul
 
 Honor an explicit short or long choice. Apply the [confirmed model and effort overrides](repo-config.md) independently. Intake-only stops at the brief. For a long run, confirm the planning objective and current permissions, then conduct the design discussion with the selected coordinator. Include important decisions, their reasons and the unresolved question from intake in the packet. Give the requester the coordinator's session or relay the discussion to that same agent. Record the agreed plan there. If design-only later gains build authorization, deliver it to that owner and record the new scope before dispatch.
 
+## Hand off a host PR
+
+When the confirmed runtime is Herdr or Orca, use the [host PR handoff format](../../../docs/cli-reference.md#authorize-a-host-pr). Record the confirmed issue and explicit commit, push and publication permissions. Pass the file with `--pr-handoff` and keep both it and the run directory outside the checkout. On repeat requests resume the recorded delivery. For a fork or an existing Paseo run, use the managed coordinator route below.
+
 ## Claim a managed coordinator
 
 For a new managed GitHub handoff, [check runtime compatibility](../../deliver-task/references/runtime.md) and [record any selected alternatives](routes.md#select-an-alternative-before-pinning) in the task settings. Pin routes on the controller before the first dispatch, using the same repo, baseline and task settings as the repo settings pin. Keep the route pin in the persistent controller run directory beside `required-checks.json`.

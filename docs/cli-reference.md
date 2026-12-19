@@ -95,11 +95,31 @@ Coffee Bean Factory is now Caffeine. For a Git installation, run `bean update` o
 
 On a fresh interactive install, choose Paseo, Herdr, Orca or Set up later. Set `CAFFEINE_RUNTIME` to `paseo`, `herdr`, `orca` or `later` to answer in an unattended install. Without an answer or terminal, setup is deferred until you link a runtime. Updates preserve your choice.
 
-A new local delivery uses the task runtime, then the committed repository preference, then the linked machine default, then Paseo. Saved runs use their original pin. Managed PR delivery requires Paseo.
+A new delivery uses an explicit runtime, then the selected Blueprint, the committed repository preference, the linked machine default, and Paseo. Saved runs use their original pin. Paseo handles existing managed handoffs and forks. Herdr and Orca accept a [confirmed handoff](#authorize-a-host-pr) for a fresh same-repository branch.
 
 Use `CAFFEINE_HOME` and `CAFFEINE_REPO` to customize the installer. The old `COFFEE_BEAN_HOME` and `COFFEE_BEAN_REPO` still work. For runtime settings, replace the `COFFEE_` prefix with `CAFFEINE_`. The new names take precedence.
 
 Caffeine reads existing project settings under `.coffee-bean/` and recognizes `x-coffee-bean`. New projects use `.caffeine/` and `x-caffeine`. Keep one settings directory per project. If you rename it, move the entire directory together and commit the change. Existing host settings and saved runs stay in place.
+
+
+### Authorize a host PR
+
+Use a clean checkout and keep the handoff and run evidence outside it. Register trusted checks and dedicated slots on the host. After the requester confirms the issue, commit, push and PR scope, save the confirmed permissions:
+
+```json
+{
+  "repo": "owner/project",
+  "issueUrl": "https://github.com/owner/project/issues/42",
+  "base": "main",
+  "permissions": { "commit": true, "push": true, "publish": true }
+}
+```
+
+```sh
+caffeine delivery start --repo . --runtime herdr --task "$task" --brief "$brief" --run "$run" --pr-handoff "$handoff" --json
+```
+
+Pass the same flag to `caffeine blueprint run` for a delivery Blueprint. The flag selects PR delivery when the task or Blueprint leaves the target open. Explicit local targets and scheduled runs cannot publish. Only the final reviewed tree is committed and pushed. `caffeine delivery resume --run DIR` reconciles the original branch and publication. `caffeine delivery status --run DIR --verify-publication` rechecks an existing receipt without publishing.
 
 ## Commands
 
@@ -186,3 +206,9 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `model-not-in-catalog` or `effort-unsupported` | [Check the available models and effort levels](delivery-handbook.md#check-the-delivery-routes) before you confirm. |
 
 [Technical bug FAQ](bug-faq.md) · [Recover a handoff](../apps/cli/README.md#check-a-handoff)
+
+For local native delivery on Herdr or Orca, configure build and review routes and
+[register trusted checks and slots on the host](runtime-adapter-plan.md#native-claude-code-and-codex-delivery).
+Named advisory review and triage use the resolved runtime. A linked runtime or
+`--runtime` also selects a hosted turn for a built-in. Use `--direct` or `--model`
+for the direct Claude judge. An unselected built-in keeps that judge by default.

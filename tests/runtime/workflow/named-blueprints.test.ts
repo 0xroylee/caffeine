@@ -1,6 +1,8 @@
 import { test, expect } from "bun:test";
 import { triggeredRun } from "@caffeine/core/workflow/trigger";
 import { escalate } from "@caffeine/core/routes/pick";
+import { advise } from "@caffeine/core/workflow/advisory";
+import { chooseBlueprint } from "@caffeine/core/intake-task/repo-config";
 import { execFileSync, spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -141,13 +143,15 @@ test("named delivery omits the managed ticket trigger and refuses its preview", 
     for (const name of ["project:ship", "my-delivery"]) {
       const text = list(name);
       const entries = json(list(name, "--json"));
-      const preview = f.preview(name, "--trigger", "ticket.ready");
       expect(text.status).toBe(0);
       expect(text.stdout).not.toContain("ticket.ready");
       expect(entries[0].triggers).toEqual(["manual", "schedule"]);
-      expect(preview.status).toBe(1);
-      expect(preview.stdout).toBe("");
-      expect(preview.stderr).toContain("Managed tickets use built-in delivery.");
+      for (const runtime of [[], ["--runtime", "herdr"], ["--runtime", "orca"]]) {
+        const preview = f.preview(name, "--trigger", "ticket.ready", ...runtime);
+        expect(preview.status).toBe(1);
+        expect(preview.stdout).toBe("");
+        expect(preview.stderr).toContain("Managed tickets use built-in delivery.");
+      }
     }
     expect(list("delivery").stdout).toContain("ticket.ready (managed queue)");
     expect(json(list("delivery", "--json"))[0].triggers).toEqual(["manual", "ticket.ready", "schedule"]);
@@ -299,25 +303,53 @@ for (const [label, settings] of [
         ...(triage ? ["--trigger", "ticket.created", "--event-id", "fixture:17"] : [])];
       const dir = join(f.root, "run");
       if (triage) mkdirSync(dir);
-      const first = json(f.start("personal:audit", dir, ...args));
+      const first = json(f.start("personal:audit", dir, "--direct", ...args));
       const damaged = join(f.host, settings!);
       writeFileSync(damaged, "{damaged");
       const savedDamage = digest(damaged);
-      expect(json(f.start("personal:audit", dir, ...args))).toEqual(first);
+      expect(json(f.start("personal:audit", dir, "--direct", ...args))).toEqual(first);
       expect(digest(damaged)).toBe(savedDamage);
       expect(calls()).toBe(1);
-      expect(f.start("personal:audit", dir, ...args, "--model", "sonnet").status).toBe(3);
+      expect(f.start("personal:audit", dir, "--direct", ...args, "--model", "sonnet").status).toBe(3);
       writeFileSync(f.brief, "Different brief");
-      expect(f.start("personal:audit", dir, ...args).status).toBe(3);
+      expect(f.start("personal:audit", dir, "--direct", ...args).status).toBe(3);
       writeFileSync(f.brief, "Check the greeting");
       rmSync(join(first.run, "report.json"));
-      const interrupted = f.start("personal:audit", dir, ...args);
+      const interrupted = f.start("personal:audit", dir, "--direct", ...args);
       expect(interrupted.status).toBe(3);
       expect(interrupted.stderr).toContain("No verified report");
       expect(calls()).toBe(1);
     } finally { f.cleanup(); }
   });
 }
+
+test("recovery case: named review replays the PR1 assignment bytes and fresh PR2 receipts", () => {
+  const f = fixture();
+  try {
+    const base = f.commit({ audit: { extends: "review", runtime: "herdr" } });
+    writeFileSync(join(f.repo, "code.txt"), "changed\n");
+    const calls = judgeFixture(f);
+    const model = "claude-haiku-5-5";
+    const old = join(f.root, "pr1");
+    const rawTask = readFileSync(f.task, "utf8");
+    // PR1 hashes six request fields followed by six delivery options.
+    const requestHash = createHash("sha256").update(JSON.stringify(
+      [null, model, null, rawTask, null, null, null, null, null, null, null, null],
+    )).digest("hex");
+    const pinned = advise({ name: "review", trigger: "manual", repo: f.repo, base, run: old, brief: f.brief,
+      model, requestHash, blueprint: chooseBlueprint(f.repo, base, "project:audit").named!.pin },
+    { call: () => ({ text: "PR1 saved report", tokens: { input: 1, output: 1, cacheCreation: 0, cacheRead: 0, total: 2 } }) });
+    const bytes = readFileSync(join(old, "assignment.json"), "utf8");
+    for (let i = 0; i < 2; i++)
+      expect(json(f.start("project:audit", old, "--model", model)).report).toBe(pinned.report);
+    expect(readFileSync(join(old, "assignment.json"), "utf8")).toBe(bytes);
+    expect(existsSync(join(f.root, "judge-calls"))).toBe(false);
+    const fresh = join(f.root, "fresh");
+    for (let i = 0; i < 2; i++)
+      expect(json(f.start("project:audit", fresh, "--model", model)).report).toBe("Pinned judge report");
+    expect(calls()).toBe(1);
+  } finally { f.cleanup(); }
+});
 
 test("a fresh named direct judge ignores a damaged Paseo routes file", () => {
   const f = fixture();
@@ -349,17 +381,17 @@ test("recovery case: a same-minute named retry survives changes to its preset", 
     const root = join(f.root, "scheduled");
     mkdirSync(root);
     const schedule = ["--schedule", "* * * * *", "--model", "claude-haiku-5-5"];
-    const first = json(f.start("personal:audit", root, ...schedule));
+    const first = json(f.start("personal:audit", root, "--direct", ...schedule));
     f.persist({ audit: { extends: "review" }, separate: { extends: "triage" } });
-    expect(json(f.start("personal:audit", root, ...schedule))).toEqual(first);
+    expect(json(f.start("personal:audit", root, "--direct", ...schedule))).toEqual(first);
     f.persist({ audit: delivery, separate: { extends: "triage" } });
-    expect(json(f.start("personal:audit", root, ...schedule))).toEqual(first);
+    expect(json(f.start("personal:audit", root, "--direct", ...schedule))).toEqual(first);
     expect(calls()).toBe(1);
-    expect(json(f.start("personal:separate", root, ...schedule)).run).not.toBe(first.run);
-    const project = json(f.start("project:audit", root, ...schedule));
+    expect(json(f.start("personal:separate", root, "--direct", ...schedule)).run).not.toBe(first.run);
+    const project = json(f.start("project:audit", root, "--direct", ...schedule));
     expect(project.run).not.toBe(first.run);
     f.commit({ audit: delivery });
-    expect(json(f.start("project:audit", root, ...schedule))).toEqual(project);
+    expect(json(f.start("project:audit", root, "--direct", ...schedule))).toEqual(project);
     expect(calls()).toBe(3);
     expect(readdirSync(root)).toHaveLength(3);
   } finally { f.cleanup(); }
@@ -504,12 +536,12 @@ test("named advisory preview and execution agree on an inherited judge provider"
     }));
     writeFileSync(f.task, JSON.stringify({ requiredChecks: [], models: { review: { model: "sonnet" } } }));
     const calls = judgeFixture(f);
-    const preview = json(f.preview("audit", "--task", f.task));
-    const run = json(f.start("audit", join(f.root, "inherited")));
+    const preview = json(f.preview("audit", "--task", f.task, "--direct"));
+    const run = json(f.start("audit", join(f.root, "inherited"), "--direct"));
     expect(preview.roles.review.effective).toMatchObject({ provider: "claude", model: run.assignment.model });
     expect(run.assignment.model).toBe("sonnet");
     writeFileSync(f.task, JSON.stringify({ requiredChecks: [], models: { review: { model: "opus" } } }));
-    expect(f.start("audit", join(f.root, "inherited")).status).toBe(3);
+    expect(f.start("audit", join(f.root, "inherited"), "--direct").status).toBe(3);
     expect(calls()).toBe(1);
   } finally { f.cleanup(); }
 });
@@ -523,8 +555,8 @@ test("named advisory preview and execution skip damaged routes with a self-conta
       requiredChecks: [], routes: { review: { provider: "claude", model: "sonnet" } },
     }));
     const calls = judgeFixture(f);
-    const preview = json(f.preview("audit", "--task", f.task));
-    const run = json(f.start("audit", join(f.root, "paired")));
+    const preview = json(f.preview("audit", "--task", f.task, "--direct"));
+    const run = json(f.start("audit", join(f.root, "paired"), "--direct"));
     expect(preview.roles.review.effective).toMatchObject({ provider: "claude", model: run.assignment.model });
     const explicit = json(f.preview("audit", "--task", f.task, "--model", "opus"));
     expect(explicit.roles.review.effective.model).toBe(json(f.start("audit", join(f.root, "explicit"), "--model", "opus")).assignment.model);

@@ -63,7 +63,7 @@ function inspect(job: JobIdentity, binding: Binding) {
     info.Provider !== job.runtime.provider ||
     (model && info.Model !== model) ||
     (job.runtime.thinking && info.Thinking !== job.runtime.thinking) ||
-    (job.runtime.provider === "claude" && info.Mode !== "auto")
+    (job.runtime.provider === "claude" && info.Mode !== (job.runtime.advisory ? "plan" : "auto"))
   )
     throw new Refused("Paseo agent route differs from the job's pinned route.");
   return info;
@@ -88,7 +88,7 @@ export const paseoRuntime: RuntimeAdapter = {
       provider,
       ...(model ? ["--model", model] : []),
       ...(thinking ? ["--thinking", thinking] : []),
-      ...(provider === "claude" ? ["--mode", "auto"] : []),
+      ...(provider === "claude" ? ["--mode", job.runtime.advisory ? "plan" : "auto"] : []),
       "--no-wait",
       `Reply only ${ready(job)}. Use no tools and wait for the next message.`,
     ]);
@@ -153,6 +153,14 @@ export const paseoRuntime: RuntimeAdapter = {
     };
   },
 };
+
+export function paseoAdvisoryReply(job: JobIdentity, binding: Binding, messageId: string) {
+  if (job.runtime.backend !== "paseo" || !job.runtime.advisory) throw new Refused("Expected a pinned Paseo advisory.");
+  inspect(job, binding);
+  const replies = log(job, binding).filter(item => item.type === "assistant_message" && item.messageId === messageId);
+  if (replies.length !== 1 || !replies[0]?.text?.trim()) throw new Refused("Missing the verified Paseo advisory reply.");
+  return replies[0].text;
+}
 
 export const paseoManifest = {
   id: "paseo",

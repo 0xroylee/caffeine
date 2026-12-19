@@ -5,18 +5,22 @@ A runtime owns the worker session. Caffeine owns the delivery rules. Check the r
 | Runtime | Reviewed local change | Lark and PR delivery | Local job |
 | --- | --- | --- | --- |
 | Paseo | Coordinator dispatches workers | Supported, default | Supported |
-| Herdr | Dedicated Pi panes | Unsupported | Pi only, opt in on the host |
-| Orca | Dedicated Pi slots | Unsupported | Pi only, opt in on the host |
+| Herdr | Dedicated Claude Code, Codex or Pi panes | Confirmed same-repo PR handoff | Pi only, opt in on the host |
+| Orca | Dedicated Claude Code, Codex or Pi slots | Confirmed same-repo PR handoff | Pi only, opt in on the host |
 
 ## New delivery
 
-Use the explicit task runtime first, then the committed repository preference, then Paseo. Treat “deliver this with Herdr” as a runtime request. A language version, model or request to view a terminal does not select the runtime. Put a requested runtime in the [task settings](../../intake-task/references/repo-config.md#runtime-selection). For a confirmed local change follow [local delivery](#local-delivery). Otherwise check the same baseline and task file you will pin.
+Use the explicit task runtime first, then the selected Blueprint, committed repository preference, linked default, and Paseo. Treat “deliver this with Herdr” as a runtime request. A language version, model or request to view a terminal does not select the runtime. Put a requested runtime in the [task settings](../../intake-task/references/repo-config.md#runtime-selection). For a confirmed local change follow [local delivery](#local-delivery). Otherwise check the same baseline and task file you will pin.
 
 ```sh
 caffeine runtime check --repo "$product_repo" --base "$baseline_sha" --task "$task_settings"
 ```
 
 If incompatible, report the requested operation and supported options. Leave the request and existing work intact. Never change the runtime, turn a delivery into a local job or skip review to bypass a refusal. A different choice requires a changed brief. A successful check establishes adapter support only. Still verify the host, provider, route and worker identity before sending work.
+
+## Host PR delivery
+
+Use the [confirmed handoff](../../intake-task/references/handoff.md#hand-off-a-host-pr) on Herdr or Orca. Let the controller commit and push the frozen tree and publish it through the selected plugin after the final pass. On interruption, resume the original run and keep its publication receipts. Report a PR only after publication verifies.
 
 ## Local delivery
 
@@ -66,7 +70,7 @@ Follow `nextAction` from `current`. For `same-worker`, return the reproducer to 
 
 ## Local Herdr delivery
 
-Orca uses the same commands with `runtime: orca` and unique slot names instead of Herdr pane IDs. Require an enabled dedicated Orca profile with a matching Pi status extension. Keep PR delivery on Paseo.
+Orca uses the same commands with `runtime: orca` and unique slot names instead of Herdr pane IDs. Require an enabled dedicated Orca profile with a matching Pi status extension. Use [host PR delivery](#host-pr-delivery) for a same-repository PR. Forks use Paseo.
 
 Use this route for local changes with one or more independently testable checkpoints. Keep the confirmed brief, scope, check IDs, budget and run directory. The current coordinator owns progression. Use the approved provider and model in the host's `workers.yaml`. Verify Herdr 0.9.0 with Pi 1.7.0 or 1.10.0, its Pi integration, one implementer pane and one to three dedicated reviewer panes at the same clean checkout, and an allowlist containing `read` plus `edit` or `write`. Role route overrides are incompatible. Keep the normal planning, permissions, [review rules](review.md) and budget limits.
 
@@ -85,7 +89,7 @@ Use `caffeine delivery status --run "$run" --json` to inspect the recorded jobs 
 
 ## Resume
 
-Read the original run record first. Resume either [local delivery](#local-delivery) with the original run directory. For managed PR work on Paseo, follow the saved handoff and [managed workflow](#paseo-workflow). Use `caffeine runtime check --pin "$routes_pin"` or the saved required-checks file. Compare the runtime on both pins when present. Older managed pins without the field use Paseo. Reconcile any mismatch with the recorded owner before continuing. Never apply new defaults to existing work.
+Read the original run record first. Resume [local delivery](#local-delivery) or [host PR delivery](#host-pr-delivery) with the original run directory. For managed PR work on Paseo, follow the saved handoff and [managed workflow](#paseo-workflow). Use `caffeine runtime check --pin "$routes_pin"` or the saved required-checks file. Compare the runtime on both pins when present. Older managed pins without the field use Paseo. Reconcile any mismatch with the recorded owner before continuing. Never apply new defaults to existing work.
 
 ## Runtime operations
 

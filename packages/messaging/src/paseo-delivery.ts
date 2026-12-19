@@ -82,7 +82,7 @@ type Job = {
   expectedRunId?: string;
   verifyOnly?: true;
 };
-type Config = { repo: string; stateDir: string; base?: string | undefined };
+export type DeliveryConfig = { repo: string; stateDir: string; base?: string | undefined };
 const route = "paseo-review-ready-pr-v1";
 const env = () =>
   Object.fromEntries(
@@ -148,7 +148,7 @@ const claim = (file: string) =>
 function parse(file: string): any {
   return JSON.parse(readFileSync(file, "utf8"));
 }
-function issueNumber(repo: string, value: string) {
+export function issueNumber(repo: string, value: string) {
   let u;
   try {
     u = new URL(value);
@@ -236,7 +236,7 @@ export function runEndReason({ runId, attempt, name, since = 0, root = runsRoot(
   if (marker?.status === "finished") return "已結束，未開 PR：" + reason;
   return undefined;
 }
-export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase }: Config) {
+export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase }: DeliveryConfig) {
   if (
     !/^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i.test(repo) ||
     [".", ".."].includes(repo.split("/")[1]!) ||
@@ -986,7 +986,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
   };
 }
 
-export function createPaseoDelivery({ repo, stateDir, base }: Config) {
+export function createPaseoDelivery({ repo, stateDir, base }: DeliveryConfig) {
   if (
     !/^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i.test(repo) ||
     [".", ".."].includes(repo.split("/")[1]!) ||

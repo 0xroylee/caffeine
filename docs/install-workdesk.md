@@ -38,7 +38,7 @@ Follow the setup instructions in this block directly in the current session. The
    Remove the temporary script and keep the checkout. After fixing the cause of a partial install, retry `"$caffeine_checkout/install" "$caffeine_target"` if local changes are safe. Preserve conflicts. Updates and `--backup-existing` require a separate request. [Troubleshooting](cli-reference.md#troubleshooting)
 
    Verify `caffeine where`, `caffeine --version`, and `caffeine --help`. Check the active assistant's `intake-task`, `deliver-task`, and `feature-map-sync` links or equivalent copies. Report partial success.
-   After installation, follow the [runtime selection instructions](../skills/intake-task/SKILL.md#intake-a-task) to offer the detected tools and Set up later. Save the choice on the host. Never overwrite unreadable settings.
+   After installation, follow the [runtime selection instructions](../skills/intake-task/SKILL.md#intake-a-task) to offer the detected tools and Set up later. Save the choice on the host. Preserve unreadable settings for repair. The user can review detected tools with `caffeine runtime list` and change the default later with `caffeine runtime link`. Install third-party runtime tools separately.
 3. **Ask before writing project files.** Number the suggestions. Say what each change does and name its path. Recheck local changes and apply only approved items. Skip edits already in place.
 
    - Create or sync a map when real features have entry points and evidence. Keep the map's location and IDs. Default to `docs/feature-map.md`. [Feature map skill](../skills/create-product-feature-map/SKILL.md)

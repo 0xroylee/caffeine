@@ -54,6 +54,7 @@ git -C "$repo" archive "$revision" -- \
     ':(exclude)docs/planning-trial.md' ':(exclude)docs/bug-faq.md' \
     apps/cli/README.md package.json \
     issue-template \
+    ':(exclude)docs/feature-map.md' \
     scorers "$@" \
     tests/runtime/fixtures/dispatch-paseo.ts > "$scratch/source.tar"
 tar -xf "$scratch/source.tar" -C "$release"

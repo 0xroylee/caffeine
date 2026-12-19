@@ -39,7 +39,7 @@ test("runtime link gets detected versions without contacting a host", () => {
     const { output } = f.run("list");
     assert.equal(output.decided, true);
     assert.deepEqual(output.runtimes[1], {
-      runtime: "herdr", linked: true, operations: ["local", "job"], detected: true, version: "herdr 0.9.0",
+      runtime: "herdr", linked: true, operations: ["delivery", "local", "job"], detected: true, version: "herdr 0.9.0",
     });
     assert.match(output.runtimes[2].reason, /orca.*PATH/);
   } finally { f.cleanup(); }

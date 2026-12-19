@@ -38,6 +38,7 @@ import {
 } from "@caffeine/core/workflow/engine";
 import { parseWorkflowPolicy, type WorkflowPolicy } from "@caffeine/core/workflow/policy";
 import { recordDelivery } from "@caffeine/core/performance/collect";
+import type { ExecutionProgress } from "@caffeine/core/checkpoints";
 
 import { validateAdjudication, validateDispute } from "./adjudication.ts";
 import {
@@ -58,6 +59,8 @@ export type Settings = {
   review_scopes?: ScopeSetting[];
   blueprint?: Workflow["blueprint"];
   workflow_policy?: WorkflowPolicy;
+  blueprint_selection?: import("@caffeine/core/workflow/named-blueprints").BlueprintPin;
+  publication?: { plugin: string };
   adaptive?: {
     complexity: string;
     workload?: { budget?: string };
@@ -203,6 +206,25 @@ function pinMarker(settingsFile: string, run: string) {
 function save(run: string, state: State) {
   atomic(stateFile(run), state);
   saveWorkflow(run, state.flow);
+  const named = state.settings.blueprint_selection;
+  const plugin = state.settings.publication?.plugin;
+  if (named || plugin) {
+    const roles = new Map<string, ExecutionProgress["roles"][number]>();
+    for (const decision of state.decisions) {
+      const role = state.flow.blueprint.stages[decision.stage]?.worker;
+      if (!role || (!decision.verifiedRoute && !decision.workerRunId)) continue;
+      const route = decision.verifiedRoute;
+      roles.set(role, { role, ...(decision.workerRunId ? { session: decision.workerRunId } : {}),
+        ...(route ? { effective: { provider: route.provider, model: route.model, effort: route.effort,
+          ...(route.fast !== undefined ? { fast: route.fast } : {}) } } : {}) });
+    }
+    atomic(join(run, "execution.json"), {
+      ...(named ? { blueprint: `${named.origin}:${named.name}` } : {}),
+      publication: { plugin: plugin ?? "github-publication",
+        state: state.flow.target === "local" ? "local" : state.flow.stage === "end" ? "delivery recorded" : "pending" },
+      roles: [...roles.values()],
+    } satisfies ExecutionProgress);
+  }
 }
 function checkReceipts(settings: Settings, tree: string, receipts: unknown, previous: Decision[]) {
   if (!Array.isArray(receipts)) throw new Error("Supply check receipts for this candidate.");

@@ -22,7 +22,40 @@ type Job = {
   next_at: number;
   start_notice: string | null;
   final_notice: string | null;
+  [unreadable]?: true;
 };
+const unreadable = Symbol("unreadable queue bytes");
+const textColumns = [
+  "root", "issue_url", "request", "accepted", "state", "run_id", "pr_url", "reason",
+  "verify_kind", "start_notice", "final_notice",
+] as const;
+const controlColumns = ["publication_repair", "notified", "verify_start", "attempts", "next_at"] as const;
+// Read integer controls as decimal text so neither SQLite driver converts them before validation.
+const jobColumns = [
+  ...textColumns,
+  ...textColumns.map(key => `CAST(${key} AS BLOB) AS bytes_${key}`),
+  ...controlColumns.map(key => `CASE WHEN typeof(${key})='integer' THEN CAST(${key} AS TEXT) END AS ${key}`),
+].join(", ");
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+// SQLite drivers can return replacement characters for invalid TEXT bytes.
+function inspectRow(row: unknown): Job {
+  const job = row as Job;
+  const columns = row as Record<string, unknown>;
+  for (const key of controlColumns) {
+    const value = columns[key];
+    job[key] = typeof value === "string" ? Number(value) : Number.NaN;
+  }
+  for (const key of textColumns) {
+    const value = columns["bytes_" + key];
+    delete columns["bytes_" + key];
+    if (value === null) continue;
+    try {
+      if (typeof job[key] !== "string" || !(value instanceof Uint8Array) || decoder.decode(value) !== job[key])
+        throw new Error("Invalid text");
+    } catch { Object.defineProperty(job, unreadable, { value: true }); }
+  }
+  return job;
+}
 type Guide = { sent_at: number | null; state: string };
 type Issue = {
   repo: string;
@@ -58,6 +91,22 @@ type QueueStatus = {
   finalNotification?: string | null;
   guidanceNotification?: string;
 };
+function readableJob(job: Job) {
+  const flag = (value: number) => value === 0 || value === 1;
+  const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
+  const notice = (value: string | null) => value === null || value === "pending" || value === "sent";
+  // Receipt lookup can return an opaque receipt ID for an already-notified job.
+  const finalNotice = notice(job.final_notice) || (job.notified === 1 &&
+    typeof job.final_notice === "string" && !!job.final_notice.trim() && !job.final_notice.includes("\0"));
+  return !job[unreadable] &&
+    [job.root, job.issue_url, job.request, job.accepted].every(value => typeof value === "string" && !!value.trim() && !value.includes("\0")) &&
+    ["queued", "running", "blocked", "review-ready"].includes(job.state) &&
+    flag(job.verify_start) && flag(job.publication_repair) && flag(job.notified) &&
+    (job.verify_kind === null || ["plugin", "lark-combined", "lark-filed"].includes(job.verify_kind)) &&
+    notice(job.start_notice) && finalNotice && count(job.attempts) && count(job.next_at) &&
+    (job.state !== "blocked" || !!job.reason?.trim()) &&
+    (job.state !== "review-ready" || !!job.pr_url?.trim());
+}
 class QueueError extends Data.TaggedError("QueueError")<{ message: string; cause: unknown }> {}
 const failure = (cause: unknown) => new QueueError({ message: (cause as Error).message, cause });
 
@@ -141,21 +190,11 @@ export function createDeliveryQueue({
   if (!columns.some((c) => c.name === "verify_kind")) {
     db.exec("ALTER TABLE implementation_jobs ADD COLUMN verify_kind TEXT");
   }
-  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plugin_threads'").get()) {
-    db.exec(
-      "UPDATE implementation_jobs SET verify_start=1 WHERE verify_start=0 AND root IN " +
-        "(SELECT root FROM plugin_threads)",
-    );
-  }
   if (!columns.some((c) => c.name === "start_notice")) {
     db.exec("ALTER TABLE implementation_jobs ADD COLUMN start_notice TEXT");
   }
-  if (!columns.some((c) => c.name === "final_notice")) {
-    db.exec(
-      "ALTER TABLE implementation_jobs ADD COLUMN final_notice TEXT; " +
-        "UPDATE implementation_jobs SET final_notice='pending' WHERE notified=1",
-    );
-  }
+  const addedFinalNotice = !columns.some((c) => c.name === "final_notice");
+  if (addedFinalNotice) db.exec("ALTER TABLE implementation_jobs ADD COLUMN final_notice TEXT");
   if (
     !db
       .prepare("PRAGMA table_info(implementation_guidance)")
@@ -164,21 +203,26 @@ export function createDeliveryQueue({
   ) {
     db.exec("ALTER TABLE implementation_guidance ADD COLUMN state TEXT NOT NULL DEFAULT 'sent'");
   }
-  // Recover this workspace error whether its blocked notice was sent or not.
-  // The old notice has its own receipt; preserve the authorized run and start receipt.
-  db.prepare(
-    `UPDATE implementation_jobs
-    SET state='running', reason=NULL, notified=0, final_notice=NULL, next_at=0
-    WHERE state='blocked' AND reason=? AND run_id IS NOT NULL AND trim(run_id)<>''`,
-  ).run(WORKSPACE_AMBIGUITY);
-  const row = (root: string) =>
-    db.prepare("SELECT * FROM implementation_jobs WHERE root=?").get(root) as Job | undefined;
+  const selectJobs = "SELECT " + jobColumns + " FROM implementation_jobs";
+  const row = (root: string) => {
+    const saved = db.prepare(selectJobs + " WHERE root=?").get(root);
+    return saved ? inspectRow(saved) : undefined;
+  };
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plugin_threads'").get())
+    for (const job of db.prepare(selectJobs + " WHERE verify_start=0 AND root IN (SELECT root FROM plugin_threads)").all().map(inspectRow))
+      if (readableJob(job)) db.prepare("UPDATE implementation_jobs SET verify_start=1 WHERE root=?").run(job.root);
+  if (addedFinalNotice)
+    for (const job of db.prepare(selectJobs + " WHERE notified=1").all().map(inspectRow))
+      if (readableJob(job)) db.prepare("UPDATE implementation_jobs SET final_notice='pending' WHERE root=?").run(job.root);
+  // Recover this old workspace error while retaining its run and notice receipts.
+  for (const job of db.prepare(selectJobs + " WHERE state='blocked' AND reason=? AND trim(run_id)<>''")
+    .all(WORKSPACE_AMBIGUITY).map(inspectRow))
+    if (readableJob(job)) db.prepare(
+      "UPDATE implementation_jobs SET state='running',reason=NULL,notified=0,final_notice=NULL,next_at=0 WHERE root=?",
+    ).run(job.root);
   function forIssue(url: string) {
-    return db
-      .prepare(
-        "SELECT * FROM implementation_jobs WHERE issue_url=? COLLATE NOCASE ORDER BY rowid LIMIT 1",
-      )
-      .get(url) as Job | undefined;
+    const saved = db.prepare(selectJobs + " WHERE issue_url=? COLLATE NOCASE ORDER BY rowid LIMIT 1").get(url);
+    return saved ? inspectRow(saved) : undefined;
   }
   const active = new Map<string, Fiber.Fiber<void, never>>();
   let closed = false;
@@ -251,7 +295,7 @@ export function createDeliveryQueue({
     if (!job) {
       throw new Error("No previously authorized delivery for this root.");
     }
-    if (!job.notified || job.publication_repair) {
+    if (readableJob(job) && (!job.notified || job.publication_repair)) {
       db.prepare("UPDATE implementation_jobs SET next_at=0 WHERE root=?").run(root);
     }
     return row(root);
@@ -267,7 +311,8 @@ export function createDeliveryQueue({
   // transitions. A concurrent kickoff can also call reconcile on this root.
   function retryRejectedNotice(root: string, event: string) {
     const job = row(root);
-    if (!job || job.final_notice === "sent" || finalEvent(job) !== event) return false;
+    if (!job || !readableJob(job) ||
+        (job.final_notice !== null && job.final_notice !== "pending") || finalEvent(job) !== event) return false;
     if (job.notified) db.prepare(
       "UPDATE implementation_jobs SET notified=0,next_at=0 WHERE root=?",
     ).run(root);
@@ -320,6 +365,8 @@ export function createDeliveryQueue({
   function fromMessageProgram(root: string, msg: Incoming, verify?: () => Promise<boolean>) {
     return Effect.gen(function* () {
       if (msg.text.trim().normalize("NFKC") !== "開始實作") return false;
+      const saved = row(root);
+      if (saved && !readableJob(saved)) return true;
       // Record rejected and early events too, so a replay cannot acquire authority later.
       if (!claimKickoff(msg.id)) return true;
       const timestamp = Number(msg.raw.createTime);
@@ -358,7 +405,9 @@ export function createDeliveryQueue({
       : (db.prepare("SELECT state FROM implementation_guidance WHERE root=?").get(root) as
           | { state: string }
           | undefined);
-    return job
+    return job && !readableJob(job)
+      ? { state: "needs-attention", issueUrl: null, reason: "Unreadable delivery queue row. Saved data was retained." }
+      : job
       ? {
           state: job.state,
           issueUrl: job.issue_url,
@@ -424,13 +473,13 @@ export function createDeliveryQueue({
   function advanceProgram(root: string, freshResult = false, freshStart = false): Effect.Effect<void> {
     const core = Effect.gen(function* () {
       const job = row(root);
-      if (!job || closed) return;
+      if (!job || closed || !readableJob(job)) return;
       const publicationRecheck = job.state === "blocked" && !!job.publication_repair && !!job.run_id?.trim();
       const reviewRecheck = !freshResult && !publicationRecheck && job.state === "blocked" && !!job.run_id?.trim() &&
         (job.reason === REVIEW_UNVERIFIED || job.reason === WORKER_UNVERIFIED);
       const recheck = reviewRecheck || publicationRecheck;
       const verifyOnly = recheck || (job.state === "review-ready" && !!job.run_id);
-      if (job.state === "review-ready" && !freshResult) {
+      if (job.state === "review-ready") {
         // A previous send may have landed before our queue row was updated.
         const existing = receipt(root, "implementation-pr-v1");
         if (existing) {
@@ -440,14 +489,11 @@ export function createDeliveryQueue({
           );
           return;
         }
+        if (freshResult) {
+          yield* finalNotice(root, "implementation-pr-v1", "實作與驗證已完成，PR 已準備好供審查：" + job.pr_url);
+          return;
+        }
         // A definitely-unsent message needs fresh PR and reviewed-head evidence.
-      } else if (job.state === "review-ready") {
-        yield* finalNotice(
-          root,
-          "implementation-pr-v1",
-          "實作與驗證已完成，PR 已準備好供審查：" + job.pr_url,
-        );
-        return;
       }
       if (job.state === "blocked" && !recheck) {
         if (job.notified || job.publication_repair) return;
@@ -482,6 +528,12 @@ export function createDeliveryQueue({
         throw new Error("Invalid run ID.");
       if (job.run_id && result.runId != null && result.runId !== job.run_id) {
         throw new Error("Delivery backend returned a different run ID.");
+      }
+      if (result.state === "running" && result.retry && !verifyOnly) {
+        db.prepare("UPDATE implementation_jobs SET state='running',run_id=COALESCE(run_id,?),reason=? WHERE root=?")
+          .run(result.runId ?? null, result.reason ?? null, root);
+        defer(job);
+        return;
       }
       if ((verifyOnly && result.state === "running") ||
         (reviewRecheck && result.state === "blocked" && result.reason === job.reason && !result.publicationRepair)) {
@@ -534,7 +586,7 @@ export function createDeliveryQueue({
       Effect.catch((error) =>
         Effect.sync(() => {
           const job = row(root);
-          if (job) defer(job);
+          if (job && readableJob(job)) defer(job);
           console.error("Delivery reconciliation failed for", root, error.message);
         }),
       ),
@@ -546,9 +598,8 @@ export function createDeliveryQueue({
         if (closed) return;
         // A transport may finish a deferred edit between polls, even across a restart.
         const notices = db.prepare(
-          "SELECT root,state,reason,publication_repair,start_notice,final_notice FROM implementation_jobs " +
-            "WHERE start_notice='pending' OR (notified=1 AND final_notice='pending')",
-        ).all() as Pick<Job, "root" | "state" | "reason" | "publication_repair" | "start_notice" | "final_notice">[];
+          selectJobs + " WHERE start_notice='pending' OR (notified=1 AND final_notice='pending')",
+        ).all().map(inspectRow).filter(readableJob);
         for (const { root, state, reason, publication_repair, start_notice, final_notice } of notices) {
           if (start_notice === "pending" && receipt(root, "implementation-start-v1") === "sent")
             db.prepare("UPDATE implementation_jobs SET start_notice='sent' WHERE root=?").run(root);
@@ -559,11 +610,12 @@ export function createDeliveryQueue({
         }
         const jobs = db
           .prepare(
-            "SELECT root FROM implementation_jobs WHERE next_at<=? AND (notified=0 OR " +
+            selectJobs + " WHERE next_at<=? AND (notified=0 OR " +
               "(state='blocked' AND (publication_repair=1 OR reason IN (?,?)) AND length(trim(run_id, char(9,10,13,32)))>0)) " +
-              "ORDER BY next_at LIMIT 16",
+              "ORDER BY next_at",
           )
-          .all(Date.now(), REVIEW_UNVERIFIED, WORKER_UNVERIFIED) as Array<{ root: string; guide?: number }>;
+          .all(Date.now(), REVIEW_UNVERIFIED, WORKER_UNVERIFIED).map(inspectRow).filter(readableJob)
+          .slice(0, 16).map(({ root }): { root: string; guide?: number } => ({ root }));
         // The transport owns the retry deadline and count. Unknown sends stay pending.
         const invitations = db.prepare(
           "SELECT root FROM implementation_guidance WHERE state='retry' " +

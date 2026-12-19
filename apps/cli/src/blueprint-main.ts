@@ -1,15 +1,17 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { linkedRuntime } from "@caffeine/core/host/settings";
+import { linkedRuntime, readHost } from "@caffeine/core/host/settings";
 import { runtimeName } from "@caffeine/core/shared/runtime-selection";
 import { workerSettings } from "@caffeine/core/jobs/runtime";
 import { normalSpeed } from "@caffeine/core/routes/resolve";
 import { previewPick } from "@caffeine/core/routes/pick";
 import { localPaseo } from "@caffeine/core/routes/catalog";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { blueprintCatalog, chooseBlueprint, defaultAdvisoryModel, gitEnv, previewBlueprint, resolveAdvisoryBlueprint, resolveBaseline, resolveConfig, resolveLocalConfig, repositoryPublication } from "@caffeine/core/intake-task/repo-config";
+import { blueprintCatalog, chooseBlueprint, defaultAdvisoryModel, gitEnv, nativeDeliveryRoutes, previewBlueprint, resolveAdvisoryBlueprint, resolveHostedAdvisory, resolveBaseline, resolveConfig, resolveLocalConfig, repositoryPublication } from "@caffeine/core/intake-task/repo-config";
+import { hasNativeRunRequest, previewHostRoute } from "@caffeine/delivery/native-route";
 import { defaultBlueprint } from "@caffeine/core/workflow/blueprint";
 import { advise, replayNamedAdvisory } from "@caffeine/core/workflow/advisory";
 import { namedRunLookup, previewTrigger, triggeredRun } from "@caffeine/core/workflow/trigger";
@@ -82,7 +84,12 @@ function list(args: string[]) {
   }
 }
 
-function run(args: string[]) {
+function directLinkedRuntime() {
+  const state = readHost();
+  return state.status === "ok" ? state.value.runtime?.default ?? undefined : undefined;
+}
+
+async function run(args: string[]) {
   const { values: v, positionals: n } = parseArgs({
     args,
     allowPositionals: true,
@@ -95,6 +102,8 @@ function run(args: string[]) {
       schedule: { type: "string" },
       "event-id": { type: "string" },
       model: { type: "string" },
+      direct: { type: "boolean" },
+      hosted: { type: "boolean" },
       task: { type: "string" },
       runtime: { type: "string" },
       checks: { type: "string" },
@@ -103,6 +112,7 @@ function run(args: string[]) {
       checkpoints: { type: "string" },
       "max-attempts": { type: "string" },
       "wait-ms": { type: "string" },
+      "pr-handoff": { type: "string" },
       json: { type: "boolean" },
     },
   });
@@ -111,22 +121,84 @@ function run(args: string[]) {
       "Usage: caffeine blueprint run review|triage --repo DIR --brief FILE --run DIR [--base REV] [--schedule CRON | --trigger EVENT --event-id ID] [--json]",
     );
   const requested = n[0]!;
-  const builtin = presets.some(entry => entry.name === requested);
-  const baseline = builtin ? undefined : resolveBaseline(v.repo, v.base);
-  const triggerOptions = { repo: baseline?.repo ?? v.repo, run: v.run, trigger: v.trigger, schedule: v.schedule, eventId: v["event-id"] };
   const now = new Date();
+  if (v.hosted && (v.direct || v.model)) throw new Error("Choose hosted advisory or the direct Claude judge.");
+  const builtin = presets.some(entry => entry.name === requested);
+  const implicitHosted = requested !== "delivery" && !v.direct && !v.model && (() => {
+    if (!builtin) return true;
+    if (v.runtime || v.hosted) return false;
+    const entry = triggeredRun(requested, { repo: v.repo!, run: v.run!, trigger: v.trigger, schedule: v.schedule, eventId: v["event-id"] }, now);
+    if (entry && (existsSync(join(entry.run, "hosted-advisory.json")) || hasNativeRunRequest(entry.run))) return true;
+    if (entry && existsSync(join(entry.run, "assignment.json"))) return false;
+    const host = readHost();
+    if (host.status === "needs-repair") throw new Error(`Host settings need repair at ${host.path}: ${host.reason}`);
+    return host.status === "ok" && !!host.value.runtime?.default;
+  })();
+  const hosted = requested !== "delivery" && !v.direct && !v.model && (v.hosted || v.runtime !== undefined || implicitHosted);
+  const baseline = builtin && !hosted ? undefined : resolveBaseline(v.repo, v.base);
+  const triggerOptions = { repo: baseline?.repo ?? v.repo, run: v.run, trigger: v.trigger, schedule: v.schedule, eventId: v["event-id"] };
   const rawTask = baseline && v.task ? readFileSync(v.task, "utf8") : undefined;
-  const deliveryOptions = [v.checks, v["implementer-pane"], v["reviewer-pane"], v.checkpoints, v["max-attempts"], v["wait-ms"]];
+  const deliveryOptions = [v.checks, v["implementer-pane"], v["reviewer-pane"], v.checkpoints, v["max-attempts"], v["wait-ms"],
+    ...(v["pr-handoff"] === undefined ? [] : [v["pr-handoff"]])];
   const requestHash = baseline && createHash("sha256").update(
     JSON.stringify([v.base, v.model, v.runtime, rawTask, v.schedule, v["event-id"], ...deliveryOptions]),
   ).digest("hex");
   const present = (report: { report: string; run: string }) => console.log(v.json ? JSON.stringify(report) : report.report);
   const notDue = () => console.log(v.json ? '{"status":"not-due"}' : "Not due");
 
+  if (hosted && baseline && requestHash) {
+    const { hostedAdvisory, hostedClaim } = await import("@caffeine/delivery/hosted-advisory");
+    const approve = (preset: string) => {
+      if (preset !== "review" && preset !== "triage") throw new Error("Use --hosted only with review or triage.");
+      return preset;
+    };
+    const lookup = builtin
+      ? (() => {
+        const entry = triggeredRun(requested, triggerOptions, now);
+        return entry && { directories: [entry.run], trigger: entry.trigger };
+      })()
+      : namedRunLookup(requested, triggerOptions, now);
+    if (!lookup?.directories.length) return notDue();
+    const saved = lookup.directories.flatMap(path => {
+      const claim = hostedClaim(baseline.repo, path);
+      return claim ? [claim] : [];
+    });
+    if (saved.length > 1) throw new Error("Use the original qualified Blueprint name and run directory.");
+    const pending = lookup.directories.some(hasNativeRunRequest);
+    if (saved[0]) {
+      const { run, pin } = saved[0];
+      return present(await hostedAdvisory({ ...baseline, name: approve(pin.preset), trigger: lookup.trigger,
+        run, brief: v.brief, requestHash }, requested, { requiredChecks: [] }, undefined, pin));
+    }
+    if (!pending && implicitHosted && !v.runtime && !v.hosted) {
+      if (builtin) {
+        const claim = join(lookup.directories[0]!, "assignment.json");
+        if (existsSync(claim)) {
+          const entry = triggeredRun(requested, triggerOptions, now)!;
+          const report = advise({ ...entry, repo: v.repo, base: v.base ?? "HEAD", brief: v.brief, model: defaultAdvisoryModel });
+          return present({ ...report, run: entry.run });
+        }
+      } else {
+        const prior = replayNamedAdvisory({
+          repo: baseline.repo, ...lookup, requested, brief: v.brief, model: v.model, requestHash,
+        });
+        if (prior) return present(prior);
+      }
+    }
+    const { preset, named } = chooseBlueprint(baseline.repo, baseline.base, requested);
+    if (preset !== "delivery" || v.hosted) {
+      const name = approve(preset);
+      if (deliveryOptions.some(value => value !== undefined)) throw new Error("These options require a delivery Blueprint.");
+      const entry = triggeredRun(name, { ...triggerOptions, blueprintId: named && `${named.pin.origin}:${named.pin.name}` }, now);
+      if (!entry) return notDue();
+      return present(await hostedAdvisory({ ...baseline, ...entry, name, brief: v.brief, requestHash },
+        requested, taskSettings(v.task, v.runtime, rawTask), named));
+    }
+  }
   if (baseline && requestHash) {
     const lookup = namedRunLookup(requested, triggerOptions, now);
     if (!lookup) return notDue();
-    const saved = replayNamedAdvisory({
+    const saved = hosted && lookup.directories.some(hasNativeRunRequest) ? undefined : replayNamedAdvisory({
       repo: baseline.repo, ...lookup, requested, brief: v.brief, model: v.model, requestHash,
     });
     if (saved) {
@@ -145,7 +217,7 @@ function run(args: string[]) {
     process.exitCode = child.status ?? 3;
     return;
   }
-  if (deliveryOptions.some(value => value !== undefined) || (!named && (v.task || v.runtime)))
+  if (deliveryOptions.some(value => value !== undefined) || (!named && (v.task || (v.runtime && !v.direct && !v.model))))
     throw new Error("These options require a delivery or named Blueprint.");
   if (named?.target === "pr") throw new Error("This Blueprint requests PR delivery. A confirmed PR handoff is required.");
   const entry = triggeredRun(preset, {
@@ -155,7 +227,7 @@ function run(args: string[]) {
   let model = v.model;
   if (named && baseline) {
     const advisory = resolveAdvisoryBlueprint(
-      baseline.repo, baseline.base, taskSettings(v.task, v.runtime, rawTask), named, v.model, linkedRuntime,
+      baseline.repo, baseline.base, taskSettings(v.task, v.runtime, rawTask), named, v.model, directLinkedRuntime,
     );
     const { pin } = advisory;
     if (pin.workflow_policy?.delivery?.target === "pr")
@@ -178,7 +250,7 @@ function run(args: string[]) {
 try {
   const [command, ...args] = process.argv.slice(2);
   if (command === "list") list(args);
-  else if (command === "run") run(args);
+  else if (command === "run") await run(args);
   else {
     if (command !== "preview")
       throw new Error(
@@ -191,6 +263,8 @@ try {
         base: { type: "string" },
         task: { type: "string" },
         runtime: { type: "string" },
+        direct: { type: "boolean" },
+        hosted: { type: "boolean" },
         check: { type: "boolean" },
         model: { type: "string" },
         json: { type: "boolean" },
@@ -218,22 +292,30 @@ try {
       : undefined;
     if (preset === "delivery" && options.model !== undefined)
       throw new Error("The --model option selects the advisory judge. Use task routes for delivery.");
-    if (named || options.runtime !== undefined || options.check || options.model !== undefined) {
+    if (options.hosted && (options.direct || options.model)) throw new Error("Choose hosted advisory or the direct Claude judge.");
+    const host = preset !== "delivery" && !named && !options.direct && !options.model && !options.runtime && !options.hosted
+      ? readHost() : undefined;
+    if (host?.status === "needs-repair") throw new Error(`Host settings need repair at ${host.path}: ${host.reason}`);
+    const hosted = preset !== "delivery" && !options.direct && !options.model &&
+      (named || options.runtime || options.hosted || (host?.status === "ok" && host.value.runtime?.default));
+    if (hosted || named || options.runtime !== undefined || options.check || options.model !== undefined || options.direct) {
       const task = taskSettings(options.task, options.runtime);
-      const advisory = preset === "delivery" ? undefined
-        : resolveAdvisoryBlueprint(repo, base, task, named, options.model, named ? linkedRuntime : undefined);
-      const { pin, choice, routes } = advisory ?? previewBlueprint(repo, base,
+      const hostedPreview = hosted ? resolveHostedAdvisory(repo, base, task, named, linkedRuntime) : undefined;
+      const advisory = preset === "delivery" || hostedPreview ? undefined
+        : resolveAdvisoryBlueprint(repo, base, task, named, options.model, named ? directLinkedRuntime : undefined);
+      const { pin, choice, routes } = hostedPreview ?? advisory ?? previewBlueprint(repo, base,
         selection.trigger === "ticket.ready" ? ticketTask(task) : task,
         { named, managed: selection.trigger === "ticket.ready", linked: selection.trigger === "ticket.ready" ? undefined : linkedRuntime });
       const graph = preset === "delivery" ? pin.blueprint ?? defaultBlueprint
         : { start: "judge", stages: { judge: { action: preset, worker: "review" } } };
       const warnings: string[] = [];
+      const native = !advisory && !hostedPreview && choice.name !== "paseo" ? nativeDeliveryRoutes(routes, false, pin.blueprint ?? defaultBlueprint) : undefined;
       let piProfile: { provider: string; model: string; thinking?: string } | undefined;
       if (advisory) {
         warnings.push(advisory.model ? "Advisory runs use the direct Claude judge."
           : "Advisory runs use the direct Claude judge. Supply a Claude --model.");
       }
-      else if (choice.name !== "paseo") {
+      else if (!hostedPreview && choice.name !== "paseo" && !native) {
         warnings.push("Local delivery on this runtime uses its Pi host profile. Per-role overrides require Paseo.");
         try {
           const profile = workerSettings()[choice.name];
@@ -251,6 +333,20 @@ try {
           ...choices,
           effective: advisory.model ? { provider: "claude", model: advisory.model, effort: null, fast: false } : null,
         }];
+        if (hostedPreview || native) {
+          const pinned = hostedPreview?.route ?? (id === native?.buildRole ? native.implementer
+            : id === "review" ? native?.reviewer
+            : id === native?.planRole ? native.plan
+            : id === "build-mechanical" ? native?.fix : undefined);
+          if (!pinned) return [id, { ...choices, effective: null }];
+          const decision = previewHostRoute(pinned, choice.name);
+          if (decision.status === "blocked") return [id, { ...choices, ...decision, effective: null }];
+          if (decision.warning) warnings.push(`${id}: ${decision.warning}`);
+          if (decision.downgrade) warnings.push(`${id}: ${decision.downgrade}.`);
+          return [id, { ...choices, candidate: decision.candidate, status: decision.status,
+            harness: decision.route.provider, ...(decision.status === "selected" ? { effective: decision.route }
+              : { effective: null, pending: decision.route }) }];
+        }
         if (choice.name !== "paseo") return [id, {
           ...choices,
           effective: piProfile ? { provider: piProfile.provider, model: piProfile.model, effort: piProfile.thinking ?? null, fast: false } : null,

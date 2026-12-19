@@ -1,6 +1,6 @@
 # Local Orca and Pi workers
 
-Caffeine can use Orca as the terminal host for local Pi jobs and reviewed local delivery. The Pi harness supplies the native session, generation, model, tool and transcript evidence; the workflow controller uses the same checkpoint and review rules as Herdr. Orca cannot publish a PR. The live probe used Orca 1.4.310 on macOS arm64 and Pi 1.10.0 with a deterministic loopback model. It exercised actual Pi file tools, correction, independent review, stale report recovery, and a two-checkpoint run with parallel reviewers. It did not assess model quality or remote execution.
+Caffeine can use Orca as the terminal host for local Pi jobs and reviewed local delivery. The Pi harness supplies the native session, generation, model, tool and transcript evidence; the workflow controller uses the same checkpoint and review rules as Herdr. Orca PR delivery uses a [confirmed handoff](cli-reference.md#authorize-a-host-pr) and a fresh branch in the same repository. Current portable Blueprint evidence for Orca uses controlled doubles. The earlier Pi probe used Orca 1.4.310 on macOS arm64 and Pi 1.10.0 with a deterministic loopback model. It exercised actual Pi file tools, correction, independent review, stale report recovery, and a two-checkpoint run with parallel reviewers. It did not assess model quality or remote execution.
 
 ## Configure an isolated profile
 
@@ -62,3 +62,7 @@ python3 tests/runtime/workers/herdr-delivery.py --orca --multi
 ```
 
 The probe reuses the Herdr delivery fixture with a disposable Orca profile and loopback model. It checks a reviewed local diff without using a production model account. The controlled tests cover lost replies and process replacement separately.
+
+## Native turns
+
+For Claude Code or Codex delivery, use explicit build and review routes and the trusted `host.json` entries described in the [native delivery setup](runtime-adapter-plan.md#native-claude-code-and-codex-delivery). Native turns use the dedicated Orca profile and create a terminal for each headless turn. Their readiness and replies come from the native session and turn receipts. Standalone Orca jobs still use Pi.

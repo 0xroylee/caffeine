@@ -23,7 +23,7 @@ type AdvisoryInput = {
   requestHash?: string | undefined;
 };
 
-function advisoryPath(repo: string, path: string) {
+export function advisoryPath(repo: string, path: string) {
   const requested = resolve(path);
   const run = join(realpathSync(dirname(requested)), basename(requested));
   if (run === repo || run.startsWith(repo + sep))
@@ -31,7 +31,7 @@ function advisoryPath(repo: string, path: string) {
   return run;
 }
 
-function advisoryMaterial(name: string, repo: string, base: string, briefFile: string) {
+export function advisoryMaterial(name: string, repo: string, base: string, briefFile: string) {
   const brief = readFileSync(briefFile, "utf8").trim();
   if (!brief || brief.length > 32000) throw new Error("Supply a brief of 1–32000 characters.");
   const diff =
@@ -101,14 +101,23 @@ export function replayNamedAdvisory(input: {
   return { ...reportFor(run, bytes), run };
 }
 
+function assertDirectRunAvailable(run: string) {
+  const routes = join(run, "routes.json");
+  if (["native-request.json", "hosted-advisory.json", "required-checks.json"].some(file =>
+    lstatSync(join(run, file), { throwIfNoEntry: false })) ||
+    (lstatSync(routes, { throwIfNoEntry: false }) && JSON.parse(readFileSync(routes, "utf8"))?.nativePolicy !== undefined))
+    throw new Error("This run belongs to another assignment.");
+}
+
 export function advise(input: AdvisoryInput, judge: Judge = new Claude()) {
   const { name, trigger } = selectPreset(input.name, input.trigger);
   if (name === "delivery") throw new Error("Use the delivery controller for delivery.");
   if (!isAdvisoryModel(input.model))
     throw new Error("Use an approved Claude model for advisory work.");
   const { repo, base } = resolveBaseline(input.repo, input.base);
-  const material = advisoryMaterial(name, repo, base, input.brief);
   const run = advisoryPath(repo, input.run);
+  assertDirectRunAvailable(run);
+  const material = advisoryMaterial(name, repo, base, input.brief);
   const pin = {
     name,
     trigger,
@@ -126,18 +135,17 @@ export function advise(input: AdvisoryInput, judge: Judge = new Claude()) {
     mkdirSync(run, { mode: 0o700 });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EEXIST" || realpathSync(run) !== run) throw e;
-    // Named delivery also reserves this directory with mkdir. Never claim a
-    // directory another start already owns, even before its receipt appears.
-    if (input.blueprint) {
-      if (existsSync(claim) && readFileSync(claim, "utf8") === bytes) return reportFor(run, bytes);
-      throw new Error("This run already started. Check the previous attempt.");
-    }
-  }
-  if (!Effect.runSync(createTextOnce(claim, bytes))) {
-    if (readFileSync(claim, "utf8") !== bytes)
+    // mkdir is the shared reservation. Its loser can only replay a direct claim.
+    assertDirectRunAvailable(run);
+    if (existsSync(claim)) {
+      if (readFileSync(claim, "utf8") === bytes) return reportFor(run, bytes);
       throw new Error("This run belongs to another assignment.");
-    return reportFor(run, bytes);
+    }
+    throw new Error("This run already started. Check the previous attempt.");
   }
+  assertDirectRunAvailable(run);
+  if (!Effect.runSync(createTextOnce(claim, bytes)))
+    throw new Error("This run belongs to another assignment.");
   const objective =
     name === "review"
       ? "Evaluate the diff against the brief. Cite concrete defects with paths and impact, missed acceptance cases, and gaps in verification."

@@ -57,6 +57,10 @@ By default, ticket status or labels never start delivery. A team may preapprove 
 
 The requester sees the preapproval and its exact states and labels in the brief before confirming. That presented policy is saved with the summary; changing host settings before confirmation cannot change what was approved. Older unconfirmed summaries without a saved policy need a fresh summary before confirmation, and old confirmations without one cannot auto-start; an explicit start remains available. Polling only considers a confirmed ticket already bound to that chat thread, after its ticket link was delivered, and only while the configured ready rules match those at confirmation. It rechecks the ticket before queueing. It does not discover arbitrary ready tickets or create new chat threads.
 
+## Select the delivery host
+
+For a new confirmed start, the shared Slack and Lark queue can use a registered Herdr or Orca checkout. Put `Delivery runtime: herdr` or `Delivery blueprint: NAME` on its own line in the confirmed brief to choose a runtime or delivery Blueprint. Repository and linked defaults also apply. On Paseo, managed tickets use built-in delivery. A host backend needs a clean registered checkout, trusted checks and slots. The queue keeps the original ticket and ready-policy rechecks before starting. A saved run ID keeps its original backend and verification path.
+
 ## Select the publication plugin
 
 GitHub handles reviewed PR publication by default. A repository can pin a publisher in its committed `.caffeine/factory.yaml` using `x-caffeine.publication.plugin`. Run the publication command from the reviewed checkout so it can confirm the pinned publisher against that commit. Blueprints have no publisher setting. For a non-default publisher, the operator must add the same plugin ID for the repository in the host's `caffeine/host.json` under `publication.bindings`. Caffeine reads the host configuration directory using `XDG_CONFIG_HOME` or `~/.config`.

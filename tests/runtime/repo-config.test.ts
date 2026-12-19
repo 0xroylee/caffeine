@@ -122,8 +122,9 @@ for (const runtime of runtimes) {
       [join(dirname(cli), "routes.mjs"), "ls"],
       [join(dirname(cli), "routes.mjs"), "pin", "--out", pin],
     ].map((args) => spawnSync(runtime, [...args, "--repo", target.folder], { env, encoding: "utf8" }));
-    assert.deepEqual(attempts.map(r => r.status), [3, 1, 1]);
-    for (const result of attempts) assert.match(result.stderr, /PR delivery requires Paseo/);
+    assert.deepEqual(attempts.map(r => r.status), [0, 1, 1]);
+    assert.match(attempts[0]!.stdout, /herdr supports same-repository PR delivery/);
+    for (const result of attempts.slice(1)) assert.match(result.stderr, /PR delivery requires Paseo/);
     assert.equal(existsSync(pin), false);
   });
 
@@ -143,7 +144,9 @@ for (const runtime of runtimes) {
       [join(dirname(cli), "routes.mjs"), "pin", "--repo", f.repo, "--base", base, "--task", f.task, "--out", routes],
     ];
     const check = [join(dirname(cli), "../../../runtime/workers/runtime.mjs"), "check", "--repo", f.repo, "--task", f.task];
-    assert.equal(f.run(...check).status, 3);
+    const capability = f.run(...check, "--base", base);
+    assert.equal(capability.status, 0);
+    assert.match(capability.stdout, /herdr supports same-repository PR delivery/);
     for (const args of commands) {
       const refused = f.run(...args);
       assert.notEqual(refused.status, 0);

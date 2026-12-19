@@ -34,7 +34,7 @@ const states: Record<string, string> = {
   "review-ready": "PR 已就緒",
 };
 type Issue = { url: string; summary_sent: number; confirmed: number };
-type Job = { issue_url: string; state: string; pr_url: string | null; reason: string | null };
+type Job = { state: string; pr_url: string | null; reason: string | null };
 type Activity = { kind: string; issue_url: string; pr_url: string | null };
 
 export function createProgress(db: DatabaseSync, repo: string) {
@@ -75,7 +75,7 @@ export function createProgress(db: DatabaseSync, repo: string) {
   `);
   const jobByUrl = jobsExist
     ? db.prepare(
-        "SELECT * FROM implementation_jobs WHERE issue_url=? COLLATE NOCASE ORDER BY rowid LIMIT 1",
+        "SELECT state, pr_url, reason FROM implementation_jobs WHERE issue_url=? COLLATE NOCASE ORDER BY rowid LIMIT 1",
       )
     : undefined;
   const issueByUrl = db.prepare(

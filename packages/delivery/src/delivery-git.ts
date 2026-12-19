@@ -27,13 +27,14 @@ export function validateChecks(ids: string[], checks: Checks) {
     );
 }
 
-function git(repo: string, ...args: string[]) {
+export function deliveryGit(repo: string, args: string[], overrides?: NodeJS.ProcessEnv) {
   return execFileSync("git", ["-C", repo, ...args], {
-    env: gitEnv(),
+    env: { ...gitEnv(), ...overrides },
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });
 }
+const git = (repo: string, ...args: string[]) => deliveryGit(repo, args);
 export function baselineTree(repo: string, baseline: string) {
   return git(repo, "rev-parse", baseline + "^{tree}").trim();
 }

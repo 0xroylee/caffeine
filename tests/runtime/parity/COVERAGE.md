@@ -39,3 +39,5 @@ column order, except where the suffixes are listed explicitly.
   `stderrOverflow`, `missing`, `signal`, `timeout`, respectively. Both Node and Bun run them.
 
 Repo settings scenarios use `factory.yaml` and worker frontmatter. They cover the legacy `config.json` hard stop, validation, pin reuse, conflicts, and copied task schemas.
+
+Portable Blueprint settings are additive. Golden inputs without named routes, a linked runtime, a publication setting or a PR handoff keep their original bytes. The [host publication tests](../workers/host-publication.test.ts) exercise the new receipts with a bare fixture remote. The [queue tests](../lark/delivery-queue.test.ts) exercise host selection and saved-run rechecks.
