@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { nativeFixture } from "./native-harness-fixture.ts";
@@ -185,7 +185,11 @@ test("recovery case: unreadable pane inventory holds just that job after PASS", 
 
 
 const skipReason = "Native Claude Code and Codex delivery reserves its slots for required reviewers.";
-const writeFlag = (f: Fixture, name: string) => writeFileSync(join(f.home, name), "yes");
+function writeFlag(f: Fixture, name: string) {
+  const flag = join(f.home, name), temp = flag + ".tmp-" + process.pid;
+  writeFileSync(temp, "yes");
+  renameSync(temp, flag);
+}
 const jobsFile = (f: Fixture) => join(f.env.CAFFEINE_WORKER_STATE, "jobs.sqlite");
 
 function controller(f: Fixture, run: string) {
@@ -224,12 +228,25 @@ async function awaitFlag(f: Fixture, name: string, timeout = 6000) {
   return readFileSync(path, "utf8");
 }
 
+async function awaitDirectoryFlag(f: Fixture, name: string, timeout: number) {
+  const directory = await awaitFlag(f, name, timeout);
+  if (!isAbsolute(directory) || !statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error(`Expected an existing absolute directory in ${name}, got ${JSON.stringify(directory)}`);
+  }
+  return directory;
+}
+
 function hook(f: Fixture, body: string) {
   const file = join(f.root, "controller-fault.cjs");
   writeFileSync(file, `
 const fs = require("node:fs"), path = require("node:path"), cp = require("node:child_process"), sqlite = require("node:sqlite");
 const home = process.env.HOME, state = process.env.CAFFEINE_WORKER_STATE;
-const mark = (name, value = "yes") => fs.writeFileSync(path.join(home,name),value);
+const writeMarker = fs.writeFileSync, publishMarker = fs.renameSync;
+const mark = (name, value = "yes") => {
+  const flag = path.join(home,name), temp = flag + ".tmp-" + process.pid;
+  writeMarker(temp,value);
+  publishMarker(temp,flag);
+};
 const seen = name => fs.existsSync(path.join(home,name));
 function pause(flag, ms = 24000) {
   const ending = Date.now() + ms, waiter = new Int32Array(new SharedArrayBuffer(4));
@@ -883,7 +900,7 @@ fs.writeFileSync = function(file,data,...args) {
 `);
       client = runAsync(f, startArgs(f, host, "first", "5"));
       unhook(f);
-      dir = await awaitFlag(f, "permission-denied", 15000);
+      dir = await awaitDirectoryFlag(f, "permission-denied", 15000);
       const count = () => f.calls().filter(call => call.pane === pane && call.kind === phase).length;
       expect(count()).toBe(first ? 0 : 1);
       if (restart) expectStatus(await client.done, 3);
@@ -1069,7 +1086,7 @@ cp.execFileSync = function(cmd,args,...options) {
         writeFlag(f, "retry-after-repair");
         client = runAsync(f, ["delivery", "resume", "--run", join(f.root, "first"), "--wait-ms", "12000", "--json"]);
       } else client = runAsync(f, args);
-      const dir = await awaitFlag(f, "in-final-lookup", 16000);
+      const dir = await awaitDirectoryFlag(f, "in-final-lookup", 16000);
       expect(existsSync(join(f.home, "intent-denied"))).toBe(true);
       expect(existsSync(join(dir, "started"))).toBe(false);
       const count = () => callsAt(f, pane).filter(call => call === kind).length;
