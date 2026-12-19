@@ -65,6 +65,8 @@ For a new confirmed start, the shared Slack and Lark queue can use a registered 
 
 GitHub handles reviewed PR publication by default. A repository can pin a publisher in its committed `.caffeine/factory.yaml` using `x-caffeine.publication.plugin`. Run the publication command from the reviewed checkout so it can confirm the pinned publisher against that commit. Blueprints have no publisher setting. For a non-default publisher, the operator must add the same plugin ID for the repository in the host's `caffeine/host.json` under `publication.bindings`. Caffeine reads the host configuration directory using `XDG_CONFIG_HOME` or `~/.config`.
 
+Before creating a GitHub PR, push the reviewed commit and have the head repository owner protect and lock the head branch. Disable fork syncing and branch deletion. The publishing account must be able to [read branch protection](https://docs.github.com/en/rest/branches/branch-protection#get-branch-protection) on the head repository, including for a fork. Fine-grained tokens need read access to Administration. Caffeine checks the head commit and tree again after reading the lock. Keep the lock in force throughout creation, including for privileged writers. Caffeine never changes branch protection. It can still recover an existing PR without a lock.
+
 The file publisher is for tests. Configure `plugin: file-publication` in the repository and the following host binding for a test repository.
 
 ```json
