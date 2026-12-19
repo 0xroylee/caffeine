@@ -62,7 +62,7 @@ export function namedRunLookup(
   const identities = requested.includes(":") ? [requested] : [`project:${requested}`, `personal:${requested}`];
   const directories = identities.flatMap(identity => [
     runDirectory(run, "blueprint", [repo, identity, trigger, id]),
-    ...presets.filter(preset => (preset.triggers as readonly string[]).includes(trigger)).map(preset =>
+    ...presets.filter(preset => preset.triggers.includes(trigger)).map(preset =>
       runDirectory(run, preset.name, [repo, preset.name, trigger, id, identity])),
   ]);
   return { trigger, directories };

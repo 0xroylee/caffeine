@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { DatabaseSync } from "node:sqlite";
 import { createDeliveryQueue } from "@caffeine/messaging/delivery-queue";
 import { HeadMismatch, openReviewedPr, openReviewedPrEffect, PublicationPending } from "@caffeine/publication/open-reviewed-pr";
+import { readRunIndex } from "@caffeine/reporting/board-runs";
 
 const cli = join(import.meta.dirname, "../../skills/intake-task/scripts/open-reviewed-pr.mjs");
 const caffeine = join(import.meta.dirname, "../../scripts/caffeine");
@@ -70,6 +71,154 @@ function fixture() {
   return { root, checkout, bin, env, host, state, records, git, commit, run, inputs, publish, verify, bind, write,
     close: () => rmSync(root, { recursive: true, force: true }) };
 }
+
+function managedDelivery(f: ReturnType<typeof fixture>, local = false) {
+  const runs = join(f.root, "runs"), run = join(runs, "delivery");
+  mkdirSync(run, { recursive: true });
+  const baseline = f.git("rev-parse", "HEAD");
+  writeFileSync(join(f.checkout, "change.txt"), "Reviewed feature\n");
+  if (!local) {
+    f.git("add", "change.txt");
+    f.git("commit", "-qm", "Reviewed feature");
+  }
+  const commit = f.git("rev-parse", "HEAD");
+  const pin = join(run, "required-checks.json");
+  const routes = "{}\n";
+  if (local) writeFileSync(join(run, "routes.json"), routes);
+  writeFileSync(pin, JSON.stringify({
+    baseline_commit: baseline,
+    required_checks: ["unit"],
+    ...(local ? {
+      runtime: "paseo",
+      workflow_policy: { delivery: { target: "local" } },
+      local: {
+        repo: f.checkout, run, brief: "Accept the reviewed feature", goals: ["Feature"],
+        routesSha256: createHash("sha256").update(routes).digest("hex"),
+      },
+    } : { publication: fileSetting }),
+  }));
+  const command = (...args: string[]) => spawnSync(caffeine, args, {
+    cwd: f.checkout, env: { ...f.env, NO_COLOR: "1", NODE_OPTIONS: "--disable-warning=ExperimentalWarning" }, encoding: "utf8",
+  });
+  const workflow = (...args: string[]) =>
+    command("workflow", "paseo", ...args, "--run", run, "--settings", pin);
+  const checked = (result: ReturnType<typeof workflow>) => {
+    expect({ status: result.status, error: result.status === 0 ? "" : result.stderr }).toEqual({
+      status: 0, error: "",
+    });
+    return JSON.parse(result.stdout);
+  };
+  const current = () => checked(workflow("current")).flow;
+  const advance = (stage: string, data = {}) => workflow("advance", "--decision",
+    f.write("decision.json", JSON.stringify({ stage, checkpoint: "CP1", round: 1, outcome: "pass", ...data })),
+  );
+  checked(workflow("init", "--checkpoints", f.write("checkpoints.json", '["CP1"]')));
+  checked(advance("plan"));
+  const build = local ? {} : { tree: f.git("rev-parse", "HEAD^{tree}") };
+  const candidate = checked(advance("build", { ...build, workerRunId: "builder" })).tree;
+  const receipts = [{ baseline_commit: baseline, required_check: "unit", candidate_tree: candidate, status: "PASS" }];
+  const reviewPlan = {
+    checkpoint: "CP1", round: 1, baseline_commit: baseline, tree: candidate, implementerRunId: "builder",
+    assignments: [{ reviewerRunId: "reviewer", attempt: "review-1", mode: "required",
+      scopes: [{ id: "correctness", focus: "all" }] }],
+  };
+  const reports = JSON.stringify({ "review-1": [
+    "Review-assignment: CP1 1 reviewer required", "Review-attempt: review-1", "Review-scopes: correctness",
+    `Reviewed-tree: ${candidate}`, "VERDICT: PASS",
+  ].join("\n") });
+  checked(advance("checks", { tree: candidate, receipts }));
+  checked(advance("review", { tree: candidate, receipts, reviewPlan, review: reports }));
+  expect(current().stage).toBe("deliver");
+  const args = ["--tree", candidate, "--required-checks", pin,
+    "--review", f.write("managed-review.json", reports),
+    "--review-plan", f.write("managed-review-plan.json", JSON.stringify(reviewPlan)),
+    "--receipts", f.write("managed-receipts.json", JSON.stringify(receipts))];
+  return {
+    runs, run, current,
+    advance: () => advance("deliver", { tree: candidate }),
+    publish: () => f.publish(args, head, commit),
+    status: () => command("delivery", "status", "--run", run),
+    board: () => command("board", "--snapshot", "--runs", runs),
+  };
+}
+
+test("managed publication records one deliver pass, including on rerun", () => {
+  const f = fixture();
+  try {
+    f.bind();
+    const delivery = managedDelivery(f);
+    expect(readRunIndex(delivery.runs).stages.get("deliver")).toEqual(["□"]);
+    const first = delivery.publish();
+    expect(first.status).toBe(0);
+    expect(first.stdout).toMatch(/^https:\/\/publication\.test\.invalid\/org\/product\/pull\/[a-f0-9]{64}\n$/);
+    expect(delivery.current().stage).toBe("end");
+    const journal = join(delivery.run, "paseo-state.json");
+    const recorded = readFileSync(journal);
+    const second = delivery.publish();
+    expect([second.status, second.stdout]).toEqual([0, first.stdout]);
+    expect(readFileSync(journal)).toEqual(recorded);
+    expect(readdirSync(f.records)).toHaveLength(1);
+    const flow = delivery.current();
+    expect(flow.stage).toBe("end");
+    expect(flow.history.filter((event: { stage: string }) => event.stage === "deliver")).toEqual([
+      expect.objectContaining({ outcome: "pass" }),
+    ]);
+    expect(readRunIndex(delivery.runs).stages.get("deliver")).toEqual(["■"]);
+    const board = delivery.board();
+    expect(board.status).toBe(0);
+    expect(board.stdout).toContain("Deliver · 1 run ■");
+  } finally { f.close(); }
+});
+
+test("recovery case: reuses the verified PR after an interruption before recording delivery", () => {
+  const f = fixture();
+  try {
+    f.bind();
+    const delivery = managedDelivery(f);
+    const journal = ["paseo-state.json", "workflow.json", "execution.json"].map(name => {
+      const path = join(delivery.run, name);
+      return { path, before: readFileSync(path) };
+    });
+    const first = delivery.publish();
+    expect(first.status).toBe(0);
+    // Keep the publisher receipt and restore the journal from before recording.
+    for (const { path, before } of journal) writeFileSync(path, before);
+    expect(delivery.current().stage).toBe("deliver");
+    const resumed = delivery.publish();
+    expect([resumed.status, resumed.stdout]).toEqual([0, first.stdout]);
+    expect(readdirSync(f.records)).toHaveLength(1);
+    expect(delivery.current().stage).toBe("end");
+  } finally { f.close(); }
+});
+
+test("the explicit delivery decision succeeds once and rejects a second advance", () => {
+  const f = fixture();
+  try {
+    const delivery = managedDelivery(f);
+    expect(delivery.advance().status).toBe(0);
+    const repeated = delivery.advance();
+    expect(repeated.status).toBe(1);
+    expect(repeated.stderr).toContain("Workflow ended or active stage is unknown.");
+    const flow = delivery.current();
+    expect(flow.stage).toBe("end");
+    expect(flow.history.filter((event: { stage: string }) => event.stage === "deliver")).toHaveLength(1);
+  } finally { f.close(); }
+});
+
+test("local acceptance requires an explicit advance before delivery status reports PASS", () => {
+  const f = fixture();
+  try {
+    const delivery = managedDelivery(f, true);
+    const pending = delivery.status();
+    expect(pending.status).toBe(2);
+    expect(pending.stdout).toStartWith("deliver\n");
+    expect(pending.stdout).toContain("Coordinator action required.");
+    expect(delivery.advance().status).toBe(0);
+    const finished = delivery.status();
+    expect(finished.status).toBe(0);
+    expect(finished.stdout).toStartWith("PASS\n");
+  } finally { f.close(); }
+});
 
 test("committed publication settings control named and built-in preview without granting authority", () => {
   const f = fixture();

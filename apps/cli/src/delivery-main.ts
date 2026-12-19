@@ -41,7 +41,7 @@ import {
 } from "@caffeine/core/workflow/engine";
 import { recordDelivery } from "@caffeine/core/performance/collect";
 import { triggeredRun } from "@caffeine/core/workflow/trigger";
-import { deliveryPreset } from "@caffeine/core/workflow/presets";
+import { deliveryPresetName } from "@caffeine/core/workflow/presets";
 
 const usage = `Usage: caffeine delivery start --run NEW_DIR --repo DIR --brief FILE --task FILE
        caffeine blueprint run NAME --run DIR --repo DIR --brief FILE --task FILE [--trigger manual | --schedule CRON]
@@ -444,7 +444,7 @@ async function main() {
     wait < 0 ||
     args.some((k) =>
       cmd === "start" || (cmd === "correct" && k === "brief")
-        ? !options[k] && !(k === "task" && requested === "run" && positionals[1] !== deliveryPreset.name)
+        ? !options[k] && !(k === "task" && requested === "run" && positionals[1] !== deliveryPresetName)
         : options[k] !== undefined,
     )
   )
@@ -459,7 +459,7 @@ async function main() {
   let selectedRun = values.run;
   let context: { repo: string; base: string; named: NamedBlueprint } | undefined;
   if (cmd === "start") {
-    if (requested === "run" && positionals[1] !== deliveryPreset.name) {
+    if (requested === "run" && positionals[1] !== deliveryPresetName) {
       const baseline = resolveBaseline(options.repo!);
       const { preset, named } = chooseBlueprint(baseline.repo, baseline.base, positionals[1]!);
       if (preset !== "delivery" || !named) throw new Refused("Expected a delivery Blueprint.");
@@ -467,7 +467,7 @@ async function main() {
         throw new Refused("This Blueprint requests PR delivery. A confirmed PR handoff is required.");
       context = { ...baseline, named };
     }
-    const entry = triggeredRun(deliveryPreset.name, {
+    const entry = triggeredRun(deliveryPresetName, {
       repo: options.repo!,
       run: selectedRun,
       trigger: values.trigger,

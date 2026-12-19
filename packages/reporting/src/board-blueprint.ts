@@ -16,6 +16,7 @@ const Stage = Schema.Struct({
 });
 const Config = Schema.Struct({
   schemaVersion: Schema.Literal(1),
+  instructions: Schema.optionalKey(Label),
   roles: Schema.Record(Id, Label),
   stages: Schema.Record(Id, Stage),
 });
