@@ -24,7 +24,7 @@ import { assertFrozen, baselineTree, freeze } from "./delivery-git.ts";
 import { deliveryRuntime } from "@caffeine/core/shared/runtime-selection";
 import { type CorrectionContext, rejectedReason, rememberReview } from "@caffeine/core/workflow/correction";
 import { reviewFocus } from "@caffeine/core/workflow/review-focus";
-import { buildGuidance, defaultBlueprint, planningGuidance } from "@caffeine/core/workflow/blueprint";
+import { buildGuidance, defaultBlueprint, planningGuidance, type Action } from "@caffeine/core/workflow/blueprint";
 import {
   createWorkflow,
   current,
@@ -472,12 +472,14 @@ function apply(state: State, decision: Decision): State {
     } else if (outcome !== decision.outcome)
       throw new Error("Review and check evidence does not establish this outcome.");
   }
-  const next = step(flow, decision.outcome, decision.tree);
+  return appendDecision(state, decision, action);
+}
+
+function appendDecision(state: State, decision: Decision, action: Action): State {
   return {
     ...state,
-    flow: next,
+    flow: step(state.flow, decision.outcome, decision.tree),
     decisions: [...state.decisions, jsonCopy(decision)],
-    ...(state.startedAt !== undefined ? { startedAt: state.startedAt } : {}),
     ...(action === "build" || action === "fix" ? { tree: decision.tree! } : {}),
   };
 }
@@ -660,174 +662,187 @@ export function localPaseoStatus(run: string, settings: Settings) {
 }
 
 export function advancePaseo(run: string, settings: Settings, decision: Decision) {
-  return locked(run, () => {
-    const previous = load(run, settings);
-    const action = current(previous.flow).action;
-    const pending = pendingRejection(previous.flow);
-    const last = previous.decisions.at(-1);
-    const adjudicating = pendingDispute(previous);
-    // Historical duplicates may complete their existing assignments or
-    // finish an existing dispute, but cannot start a new review.
-    const duplicate = pending && !decision?.priorRejection && !recoverableDispute(previous);
+  return locked(run, () => advanceLocked(run, settings, load(run, settings), decision));
+}
+
+function advanceLocked(run: string, settings: Settings, previous: State, decision: Decision) {
+  const action = current(previous.flow).action;
+  const pending = pendingRejection(previous.flow);
+  const last = previous.decisions.at(-1);
+  const adjudicating = pendingDispute(previous);
+  // Historical duplicates may complete their existing assignments or
+  // finish an existing dispute, but cannot start a new review.
+  const duplicate = pending && !decision?.priorRejection && !recoverableDispute(previous);
+  if (
+    duplicate &&
+    (decision?.dispute !== undefined ||
+      last?.outcome !== "missing" ||
+      !last.reviewPlan ||
+      !isDeepStrictEqual(last.reviewPlan, decision?.reviewPlan) ||
+      !preservesDuplicate(previous.decisions, decision))
+  )
+    throw new Error(pending + " Submit returnToFix from current before continuing.");
+  if (settings.local && action !== "plan") {
+    const candidate = localCandidate(run, settings);
+    if (action === "build" || action === "fix") {
+      const tree = freeze(candidate);
+      if (decision.tree !== undefined && decision.tree !== tree)
+        throw new Error("The supplied tree differs from the local checkout.");
+      if (tree === baselineTree(candidate.repo, candidate.baseline))
+        throw new Error("The implementer produced no changes.");
+      decision = { ...decision, tree };
+    } else if (decision.tree) assertFrozen(candidate, decision.tree);
+  }
+  const updated = apply(previous, decision);
+  // Check continuity on new submissions without invalidating old journals.
+  if (
+    action === "review" &&
+    !duplicate &&
+    !decision.priorRejection &&
+    last?.outcome === "missing" &&
+    !preservesReports(previous.decisions, decision, adjudicating)
+  )
+    throw new Error("Preserve completed required assignments and reports during recovery.");
+  if (action === "review" && !decision.priorRejection) {
+    const { retained } = reviewEvidence(previous.decisions, decision, adjudicating);
+    const requested = disputeTarget(decision);
     if (
-      duplicate &&
-      (decision?.dispute !== undefined ||
-        last?.outcome !== "missing" ||
-        !last.reviewPlan ||
-        !isDeepStrictEqual(last.reviewPlan, decision?.reviewPlan) ||
-        !preservesDuplicate(previous.decisions, decision))
+      !isDeepStrictEqual(retained, decision.retainedReviews ?? []) ||
+      retained.some((ref) => requested?.scopes.some((s) => ref.scopes.includes(s.id)))
     )
-      throw new Error(pending + " Submit returnToFix from current before continuing.");
-    if (settings.local && action !== "plan") {
-      const candidate = localCandidate(run, settings);
-      if (action === "build" || action === "fix") {
-        const tree = freeze(candidate);
-        if (decision.tree !== undefined && decision.tree !== tree)
-          throw new Error("The supplied tree differs from the local checkout.");
-        if (tree === baselineTree(candidate.repo, candidate.baseline))
-          throw new Error("The implementer produced no changes.");
-        decision = { ...decision, tree };
-      } else if (decision.tree) assertFrozen(candidate, decision.tree);
-    }
-    const updated = apply(previous, decision);
-    // Check continuity on new submissions without invalidating old journals.
-    if (
-      action === "review" &&
-      !duplicate &&
-      !decision.priorRejection &&
-      last?.outcome === "missing" &&
-      !preservesReports(previous.decisions, decision, adjudicating)
-    )
-      throw new Error("Preserve completed required assignments and reports during recovery.");
-    if (action === "review" && !decision.priorRejection) {
-      const { retained } = reviewEvidence(previous.decisions, decision, adjudicating);
-      const requested = disputeTarget(decision);
+      throw new Error("Retain the completed grouped review for every unaffected scope.");
+  }
+  if (adjudicating && !decision.priorRejection) {
+    // An overwritten owner cannot adjudicate their own scope. Count
+    // earlier owners too, while permitting a pending retry to finish.
+    const target = disputeTarget(adjudicating)!;
+    const retry = (decision.reviewPlan as ReviewPlan).assignments.find((a) =>
+      isDeepStrictEqual(a.scopes, target.scopes),
+    )!;
+    for (const saved of previous.decisions) {
       if (
-        !isDeepStrictEqual(retained, decision.retainedReviews ?? []) ||
-        retained.some((ref) => requested?.scopes.some((s) => ref.scopes.includes(s.id)))
+        saved.stage !== decision.stage ||
+        saved.round !== decision.round ||
+        saved.checkpoint !== decision.checkpoint ||
+        !saved.reviewPlan
       )
-        throw new Error("Retain the completed grouped review for every unaffected scope.");
-    }
-    if (adjudicating && !decision.priorRejection) {
-      // An overwritten owner cannot adjudicate their own scope. Count
-      // earlier owners too, while permitting a pending retry to finish.
-      const target = disputeTarget(adjudicating)!;
-      const retry = (decision.reviewPlan as ReviewPlan).assignments.find((a) =>
-        isDeepStrictEqual(a.scopes, target.scopes),
-      )!;
-      for (const saved of previous.decisions) {
-        if (
-          saved.stage !== decision.stage ||
-          saved.round !== decision.round ||
-          saved.checkpoint !== decision.checkpoint ||
-          !saved.reviewPlan
+        continue;
+      if (
+        (saved.reviewPlan as ReviewPlan).assignments.some(
+          (a) => a.reviewerRunId === retry.reviewerRunId,
         )
-          continue;
-        if (
-          (saved.reviewPlan as ReviewPlan).assignments.some(
-            (a) => a.reviewerRunId === retry.reviewerRunId,
-          )
-        )
-          throw new Error("Adjudication requires a fresh independent replacement assignment.");
-        if (saved === adjudicating) break;
-      }
-    }
-    if (action === "fix") {
-      const reason = rejectedReason(previous.flow, decision.tree!);
-      if (reason) throw new Error(reason);
-    }
-    if (
-      ["verifiedRoute", "verifiedThrough", "recoveryToken"].some((k) => Object.hasOwn(decision, k))
-    )
-      throw new Error("Route evidence is controller-owned.");
-    const verified = verifyBuilder(previous, decision);
-    if (verified) Object.assign(updated.decisions.at(-1)!, verified);
-    save(run, updated);
-    const history = updated.flow.history.filter(
-      (event) => event.checkpoint === decision.checkpoint,
-    );
-    const builds = history.filter((event) =>
-      ["build", "fix"].includes(updated.flow.blueprint.stages[event.stage]!.action),
-    );
-    const failures = history.filter((event) => event.outcome === "fail").length;
-    const measurements = updated.decisions
-      .filter((d) => d.checkpoint === decision.checkpoint && d.measurement)
-      .map((d) => d.measurement!);
-    const measured =
-      measurements.length === builds.length &&
-      measurements.every(
-        (m) => m.model === measurements[0]?.model && m.provider === measurements[0]?.provider,
       )
-        ? measurements[0]
-        : undefined;
-    const totals = (items: typeof measurements, count: number) => {
-      if (!count || items.length !== count) return {};
-      const sum = (key: "freshTokens" | "cacheRead" | "durationMs") =>
-        items.every((m) => m[key] !== undefined)
-          ? items.reduce((n, m) => n + m[key]!, 0)
-          : undefined;
-      const freshTokens = sum("freshTokens"),
-        cacheRead = sum("cacheRead");
-      return {
-        ...(freshTokens === undefined ? {} : { freshTokens }),
-        ...(cacheRead === undefined ? {} : { cacheRead }),
-        ...(items === measurements && sum("durationMs") !== undefined
-          ? { durationMs: sum("durationMs")! }
-          : {}),
-      };
-    };
-    if (
-      (action === "review" && decision.outcome !== "missing") ||
-      (["checks", "qa"].includes(action) && decision.outcome === "fail")
-    )
-      recordDelivery({
-        identity: JSON.stringify([resolve(run), decision.checkpoint]),
-        revision: updated.flow.history.length,
-        complexity: settings.adaptive?.complexity ?? "unknown",
-        runtime: "paseo",
-        category: "checkpoint",
-        status: decision.outcome === "pass" ? "passed" : "failed",
-        retries: Math.max(0, builds.length - 1),
-        defects: failures,
-        ...totals(measurements, builds.length),
-        ...(measured ? { model: measured.model, provider: measured.provider } : {}),
-      });
-    if (decision.outcome === "fail" || updated.flow.stage === "end") {
-      const allBuilds = updated.flow.history.filter((event) =>
-        ["build", "fix"].includes(updated.flow.blueprint.stages[event.stage]!.action),
-      );
-      const allMeasurements = updated.decisions
-        .filter((d) => d.measurement)
-        .map((d) => d.measurement!);
-      const runModel =
-        allMeasurements.length === allBuilds.length &&
-        allMeasurements.every(
-          (m) =>
-            m.model === allMeasurements[0]?.model && m.provider === allMeasurements[0]?.provider,
-        )
-          ? allMeasurements[0]
-          : undefined;
-      recordDelivery({
-        identity: resolve(run),
-        revision: updated.flow.history.length,
-        complexity: settings.adaptive?.complexity ?? "unknown",
-        runtime: "paseo",
-        category: "run",
-        status: decision.outcome === "fail" ? "failed" : "passed",
-        retries: allBuilds.filter(
-          (event) => updated.flow.blueprint.stages[event.stage]!.action === "fix",
-        ).length,
-        defects: updated.flow.history.filter((event) => event.outcome === "fail").length,
-        ...(updated.startedAt !== undefined
-          ? { durationMs: Math.max(0, Date.now() - updated.startedAt) }
-          : {}),
-        ...totals(allMeasurements, allBuilds.length),
-        ...(runModel ? { model: runModel.model, provider: runModel.provider } : {}),
-      });
+        throw new Error("Adjudication requires a fresh independent replacement assignment.");
+      if (saved === adjudicating) break;
     }
-    return updated.flow;
+  }
+  if (action === "fix") {
+    const reason = rejectedReason(previous.flow, decision.tree!);
+    if (reason) throw new Error(reason);
+  }
+  if (
+    ["verifiedRoute", "verifiedThrough", "recoveryToken"].some((k) => Object.hasOwn(decision, k))
+  )
+    throw new Error("Route evidence is controller-owned.");
+  const verified = verifyBuilder(previous, decision);
+  if (verified) Object.assign(updated.decisions.at(-1)!, verified);
+  if (action === "deliver") return saveDelivery(run, updated);
+  save(run, updated);
+  const history = updated.flow.history.filter(
+    (event) => event.checkpoint === decision.checkpoint,
+  );
+  const builds = history.filter((event) =>
+    ["build", "fix"].includes(updated.flow.blueprint.stages[event.stage]!.action),
+  );
+  const failures = history.filter((event) => event.outcome === "fail").length;
+  const measurements = updated.decisions
+    .filter((d) => d.checkpoint === decision.checkpoint && d.measurement)
+    .map((d) => d.measurement!);
+  const measured =
+    measurements.length === builds.length &&
+    measurements.every(
+      (m) => m.model === measurements[0]?.model && m.provider === measurements[0]?.provider,
+    )
+      ? measurements[0]
+      : undefined;
+  if (
+    (action === "review" && decision.outcome !== "missing") ||
+    (["checks", "qa"].includes(action) && decision.outcome === "fail")
+  )
+    recordDelivery({
+      identity: JSON.stringify([resolve(run), decision.checkpoint]),
+      revision: updated.flow.history.length,
+      complexity: settings.adaptive?.complexity ?? "unknown",
+      runtime: "paseo",
+      category: "checkpoint",
+      status: decision.outcome === "pass" ? "passed" : "failed",
+      retries: Math.max(0, builds.length - 1),
+      defects: failures,
+      ...measurementTotals(measurements, builds.length, true),
+      ...(measured ? { model: measured.model, provider: measured.provider } : {}),
+    });
+  if (decision.outcome === "fail" || updated.flow.stage === "end")
+    recordRunSample(run, updated, decision.outcome === "fail" ? "failed" : "passed");
+  return updated.flow;
+}
+
+function measurementTotals(
+  measurements: NonNullable<Decision["measurement"]>[],
+  count: number,
+  includeDuration = false,
+) {
+  if (!count || measurements.length !== count) return {};
+  const sum = (key: "freshTokens" | "cacheRead" | "durationMs") =>
+    measurements.every((m) => m[key] !== undefined)
+      ? measurements.reduce((n, m) => n + m[key]!, 0)
+      : undefined;
+  const freshTokens = sum("freshTokens");
+  const cacheRead = sum("cacheRead");
+  const durationMs = includeDuration ? sum("durationMs") : undefined;
+  return {
+    ...(freshTokens === undefined ? {} : { freshTokens }),
+    ...(cacheRead === undefined ? {} : { cacheRead }),
+    ...(durationMs === undefined ? {} : { durationMs }),
+  };
+}
+
+function recordRunSample(
+  run: string,
+  { settings, flow, decisions, startedAt }: State,
+  status: "failed" | "passed",
+) {
+  const builds = flow.history.filter((event) =>
+    ["build", "fix"].includes(flow.blueprint.stages[event.stage]!.action),
+  );
+  const measurements = decisions.filter((d) => d.measurement).map((d) => d.measurement!);
+  const model =
+    measurements.length === builds.length &&
+    measurements.every(
+      (m) => m.model === measurements[0]?.model && m.provider === measurements[0]?.provider,
+    )
+      ? measurements[0]
+      : undefined;
+  recordDelivery({
+    identity: resolve(run),
+    revision: flow.history.length,
+    complexity: settings.adaptive?.complexity ?? "unknown",
+    runtime: "paseo",
+    category: "run",
+    status,
+    retries: builds.filter((event) => flow.blueprint.stages[event.stage]!.action === "fix").length,
+    defects: flow.history.filter((event) => event.outcome === "fail").length,
+    ...(startedAt !== undefined ? { durationMs: Math.max(0, Date.now() - startedAt) } : {}),
+    ...measurementTotals(measurements, builds.length),
+    ...(model ? { model: model.model, provider: model.provider } : {}),
   });
 }
+
+function saveDelivery(run: string, state: State) {
+  save(run, state);
+  recordRunSample(run, state, "passed");
+  return state.flow;
+}
+
 function correctionContext({ flow, decisions }: State) {
   const evidence: CorrectionContext = { reviews: [] };
   const checkpoint = flow.checkpoints[flow.index];
@@ -934,40 +949,79 @@ export function showPaseo(run: string, settings: Settings, repo = process.cwd())
 export function escalatePaseo(run: string, settings: Settings, tree: string, reason: string) {
   return locked(run, () => switchRoute(load(run, settings), tree, reason));
 }
+
+function managedRun(requiredFile: string): string | undefined {
+  const markerFile = join(dirname(resolve(requiredFile)), managedMarker);
+  if (!existsSync(markerFile)) return;
+  const marker = read(markerFile);
+  if (marker?.version !== 1 || typeof marker.run !== "string" || !marker.run)
+    throw new Error("Managed Paseo workflow is not initialized.");
+  return marker.run;
+}
+
+function readPublicationSettings(requiredFile: string) {
+  const settings = read(requiredFile) as Settings;
+  if (settings.local !== undefined || settings.workflow_policy?.delivery?.target === "local")
+    throw new Error("Local-only workflow policy cannot publish a PR.");
+  return settings;
+}
+
+function assertDeliveryTree(
+  { flow, tree: frozen }: State,
+  tree: string | undefined,
+): asserts tree is string {
+  if (
+    (flow.stage !== "end" && current(flow).action !== "deliver") ||
+    !isGitOid(tree) ||
+    tree !== frozen ||
+    flow.index !== flow.checkpoints.length - 1
+  )
+    throw new Error("Managed Paseo workflow has not reached delivery on the reviewed tree.");
+}
+
+export function recordPaseoDelivery(requiredFile: string | undefined, tree: string | undefined) {
+  if (!requiredFile) return;
+  const run = managedRun(requiredFile);
+  if (!run) return;
+  locked(run, () => {
+    const state = load(run, readPublicationSettings(requiredFile));
+    assertDeliveryTree(state, tree);
+    const { flow } = state;
+    if (flow.stage === "end") return;
+    const decision: Decision = {
+      stage: flow.stage,
+      checkpoint: flow.checkpoints[flow.index]!,
+      round: flow.round,
+      outcome: "pass",
+      tree,
+    };
+    saveDelivery(run, appendDecision(state, decision, "deliver"));
+  });
+}
+
 export function validatePaseoPublication(
   requiredFile: string | undefined,
   tree: string | undefined,
   evidence?: { reviewPlan?: unknown; review?: string | undefined; receipts?: unknown },
 ) {
   if (!requiredFile) return;
-  const settings = read(requiredFile) as Settings;
-  if (settings.local !== undefined || settings.workflow_policy?.delivery?.target === "local")
-    throw new Error("Local-only workflow policy cannot publish a PR.");
+  const settings = readPublicationSettings(requiredFile);
   validateSettings(settings);
-  const markerFile = join(dirname(resolve(requiredFile)), managedMarker);
-  if (!existsSync(markerFile)) {
+  const run = managedRun(requiredFile);
+  if (!run) {
     // Legacy unmanaged pins can include routing preferences without a managed workflow.
     if (settings.blueprint !== undefined || settings.workflow_policy !== undefined)
       throw new Error("Custom blueprint or policy requires a managed Paseo workflow marker.");
     return;
   }
-  const marker = read(markerFile);
-  if (marker?.version !== 1 || typeof marker.run !== "string" || !marker.run)
-    throw new Error("Managed Paseo workflow is not initialized.");
-  return locked(marker.run, () => {
-    const state = load(marker.run, settings);
+  return locked(run, () => {
+    const state = load(run, settings);
     if (
       state.recoveryPin &&
       !isDeepStrictEqual(pinRecovery(settings, requiredFile), state.recoveryPin)
     )
       throw new Error("Publication requires the original recovery route pin.");
-    if (
-      (state.flow.stage !== "end" && current(state.flow).action !== "deliver") ||
-      !isGitOid(tree) ||
-      tree !== state.tree ||
-      state.flow.index !== state.flow.checkpoints.length - 1
-    )
-      throw new Error("Managed Paseo workflow has not reached delivery on the reviewed tree.");
+    assertDeliveryTree(state, tree);
     const finalReview = state.decisions.findLast(
       (d) => state.flow.blueprint.stages[d.stage]?.action === "review",
     );

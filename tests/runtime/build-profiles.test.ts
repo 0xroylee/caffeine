@@ -70,33 +70,30 @@ test("switching profiles in place removes stale commands and preserves saved che
       inventory()
         .filter((path) => path.startsWith("runtime/chunks/"))
         .sort();
-    const yamlChunk = (paths: string[]) => {
-      const prefix = "runtime/chunks/";
-      const intake = "skills/intake-task/scripts/";
-      const shared = paths.filter(path => path.startsWith(prefix) && paths.includes(intake + path.slice(prefix.length)));
-      assert.equal(shared.length, 1);
-      return shared[0]!;
+    const runtimePrefix = "runtime/chunks/";
+    const intakePrefix = "skills/intake-task/scripts/";
+    const sharedChunks = files.filter(path => path.startsWith(runtimePrefix)).flatMap(runtime => {
+      const intake = intakePrefix + runtime.slice(runtimePrefix.length);
+      return files.includes(intake) ? [{ runtime, intake }] : [];
+    });
+    assert.equal(sharedChunks.length, 3);
+    const assertSharedChunks = (directory: string) => {
+      for (const { runtime, intake } of sharedChunks) {
+        const canonical = statSync(join(directory, runtime));
+        const alias = statSync(join(directory, intake));
+        assert.equal(canonical.dev, alias.dev);
+        assert.equal(canonical.ino, alias.ino);
+      }
     };
-    const yamlPaths = (paths: string[]) => {
-      const runtime = yamlChunk(paths);
-      return [runtime, runtime.replace("runtime/chunks/", "skills/intake-task/scripts/")] as const;
-    };
-    const assertSharedYaml = (directory: string, paths: string[]) => {
-      const [runtimeYaml, skillYaml] = yamlPaths(paths);
-      const runtime = statSync(join(directory, runtimeYaml));
-      const intake = statSync(join(directory, skillYaml));
-      assert.equal(runtime.dev, intake.dev);
-      assert.equal(runtime.ino, intake.ino);
-    };
-    assertSharedYaml(pkg, files);
+    assertSharedChunks(pkg);
 
-    // The release copy must preserve one physical YAML chunk for both layouts.
+    // The release copy must preserve the shared files in both layouts.
     const archive = join(dir, "bundles.tar");
     const extracted = join(dir, "extracted");
     mkdirSync(extracted);
     execFileSync("tar", ["-cf", archive, "-T", "-"], { cwd: pkg, input: files.join("\n") + "\n" });
     execFileSync("tar", ["-xf", archive, "-C", extracted]);
-    assertSharedYaml(extracted, files);
+    assertSharedChunks(extracted);
 
     // The intake skill may be copied on its own, without the runtime tree.
     const standalone = join(dir, "standalone");
@@ -120,13 +117,15 @@ test("switching profiles in place removes stale commands and preserves saved che
       assert.notEqual(result.status, 0);
       assert.ok(result.stderr.includes(reason), result.stderr);
     };
-    const skillAlias = join(pkg, yamlPaths(files)[1]);
-    const aliasBytes = readFileSync(skillAlias);
-    rmSync(skillAlias);
-    writeFileSync(skillAlias, aliasBytes);
-    rejected("YAML aliases must share one file");
+    for (const { intake } of sharedChunks) {
+      const alias = join(pkg, intake);
+      const contents = readFileSync(alias);
+      rmSync(alias);
+      writeFileSync(alias, contents);
+      rejected(intake + " (");
+    }
     build();
-    assertSharedYaml(pkg, files);
+    assertSharedChunks(pkg);
 
     rmSync(chunk);
     rejected(fullChunks[0]!);
@@ -179,7 +178,7 @@ test("switching profiles in place removes stale commands and preserves saved che
     build("--minimal");
     build("--minimal", "--check");
     const minimalChunks = chunks();
-    assertSharedYaml(pkg, inventory());
+    assertSharedChunks(pkg);
     assert.ok(fullChunks.some((path) => !minimalChunks.includes(path)));
     assert.deepEqual(
       readdirSync(join(pkg, "runtime/chunks")).sort(),

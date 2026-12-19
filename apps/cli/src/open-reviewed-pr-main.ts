@@ -8,7 +8,7 @@ import { repositoryPublication, resolveBaseline } from "@caffeine/core/intake-ta
 import { openReviewedPrEffect, verifyPublication } from "@caffeine/publication/open-reviewed-pr";
 import { selectPublisherId } from "@caffeine/publication/selection";
 import { checkTarget, deliveryRuntime } from "@caffeine/core/shared/runtime-selection";
-import { validatePaseoPublication } from "@caffeine/delivery/paseo";
+import { recordPaseoDelivery, validatePaseoPublication } from "@caffeine/delivery/paseo";
 
 export { checkAcceptance };
 export { openReviewedPr } from "@caffeine/publication/open-reviewed-pr";
@@ -147,6 +147,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
         headRepo: strings["head-repo"],
         body,
         draft: values["draft"] === true,
+      });
+      yield* Effect.try({
+        try: () => recordPaseoDelivery(strings["required-checks"], strings.tree),
+        catch: (error) => new CliError({
+          message: `PR verified at ${url}, but delivery could not be recorded. ${(error as Error).message}`,
+        }),
       });
       console.log(values.json ? JSON.stringify({ prUrl: url }) : url);
     }
