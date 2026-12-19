@@ -13,6 +13,7 @@ import {
   advancePaseo,
   initPaseo,
   managedMarker,
+  recordPaseoDelivery,
   showPaseo,
   validatePaseoPublication,
   type Decision,
@@ -115,6 +116,28 @@ function review(checkpoint: string, round: number, candidate: string, verdict = 
   ].join("\n");
   return { reviewPlan: plan, review: JSON.stringify({ [attempt]: report }) };
 }
+test("recording refuses an unfinished review or a different tree without writing the journal", () => {
+  const f = fixture();
+  initPaseo(f.run, settings, ["CP1"], f.pin);
+  const journal = ["paseo-state.json", "workflow.json"].map(name => join(f.run, name));
+  const assertRefused = (candidate: string) => {
+    const before = journal.map(file => readFileSync(file));
+    expect(() => recordPaseoDelivery(f.pin, candidate)).toThrow(
+      "Managed Paseo workflow has not reached delivery on the reviewed tree.",
+    );
+    expect(journal.map(file => readFileSync(file))).toEqual(before);
+  };
+  assertRefused(tree);
+  f.send("pass", { tree });
+  f.send("pass", { tree, receipts: receipts(tree) });
+  f.send("pass", { tree, receipts: receipts(tree) });
+  f.send("pass", { tree, receipts: receipts(tree), ...review("CP1", 1, tree) });
+  expect(showPaseo(f.run, settings).flow.stage).toBe("deliver");
+  assertRefused(nextTree);
+  f.send("pass", { tree });
+  assertRefused(nextTree);
+});
+
 test("custom stages consume actual evidence across checkpoints and enforce publication", () => {
   const f = fixture();
   f.marker();

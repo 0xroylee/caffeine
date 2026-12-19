@@ -40,7 +40,7 @@ routes_pin="$run/routes.json"
 
 On every runtime use `caffeine delivery status --run "$run" --json` to inspect the checkpoint, stage, goal, checks and remaining budget. Use `caffeine delivery resume --run "$run" --json` to continue the original run. Exit 2 means a pending assignment or incomplete evidence. Exit 1 calls for correction. Exit 3 means a refusal or operational error.
 
-Paseo start and resume return the coordinator assignment. They launch no workers. Use the saved routes and [Paseo workflow](#paseo-workflow) below, skipping `init` because start already ran it. On build and fix supply the actual `workerRunId`. Leave `tree` out to freeze the unstaged checkout automatically. Run the required checks and submit their receipts on that tree. For fixes follow `current.nextAction` and submit the fix decision with `advance`. At deliver, verify the final integrated result and advance with its reviewed tree. A local pass leaves a diff. Never publish from local evidence.
+Paseo start and resume return the coordinator assignment. They launch no workers. Use the saved routes and [Paseo workflow](#paseo-workflow) below, skipping `init` because start already ran it. On build and fix supply the actual `workerRunId`. Leave `tree` out to freeze the unstaged checkout automatically. Run the required checks and submit their receipts on that tree. For fixes follow `current.nextAction` and submit the fix decision with `advance`. At deliver, follow [Record the delivery](finish.md#record-the-delivery) for local acceptance. A local pass leaves a diff. Never publish from local evidence.
 
 ## Paseo workflow
 
