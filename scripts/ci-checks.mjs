@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
-const fullJobs = [{ shard: "1/3" }, { shard: "2/3" }, { shard: "3/3" }, { suite: "parity" }];
+const fullJobs = [{ suite: "runtime" }, { suite: "parity" }];
 
 function full(reason) {
   return { mode: "full", jobs: fullJobs, reason };
@@ -32,6 +32,8 @@ export function selectChecks(diff) {
       reasons.add("documentation or examples");
     } else if (status === "D") {
       return full("Deleted or renamed code or test");
+    } else if (path === "tests/readme.test.mjs") {
+      reasons.add("README tests");
     } else if (/^tests\/runtime\/(?!.*\bfixtures\/)[\w/-]+\.test\.ts$/.test(path)) {
       // Only simple, space-free paths are passed to Bun through the job output.
       reasons.add("changed runtime tests");
@@ -96,7 +98,7 @@ if (import.meta.main) {
     docs: "README checks",
     tests: "Lint, types, import boundaries, build and changed tests",
     source: "Static checks, build, bundles, focused tests and core isolation",
-    full: "All four Ubuntu test jobs and core isolation",
+    full: "Runtime tests, parity and core isolation",
   };
   const summary = [
     "## CI selection",
