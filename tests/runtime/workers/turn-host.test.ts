@@ -77,6 +77,25 @@ test("native delivery refuses a route mismatch before assigning implementation",
   } finally { f.close(); }
 });
 
+for (const [flag, status] of [["ready-extra", 3], ["ready-period", 0]] as const) {
+  test(`Herdr delivery checks native READY with ${flag}`, () => {
+    const f = nativeFixture();
+    try {
+      writeFileSync(f.task, task({build:codex,review:claude}));
+      writeFileSync(join(f.home, flag), "1");
+      const result = f.run("blueprint","run","delivery","--repo",f.repo,"--task",f.task,"--brief",f.brief,
+        "--runtime","herdr","--run",join(f.root,"delivery"),"--wait-ms","12000","--json");
+      expect(result.status, result.stdout + result.stderr).toBe(status);
+      if (status === 0) {
+        const summary = JSON.parse(result.stdout);
+        expect(summary.verdict.verdict ?? summary.verdict).toBe("PASS");
+      } else {
+        expect(result.stdout).toContain("Native readiness reply did not match the launch token.");
+      }
+    } finally { f.close(); }
+  }, 20000);
+}
+
 test("native efforts stay strict, downgrade produces evidence, and check commands must be registered", () => {
   const f = nativeFixture();
   try {

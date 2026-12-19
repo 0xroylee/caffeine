@@ -3,6 +3,7 @@ import { selectDelivery, ticketTask } from "@caffeine/core/workflow/presets";
 import { deliveryRuntime, IncompatibleRuntime } from "@caffeine/core/shared/runtime-selection";
 import { checkAcceptance, readReports, type ReviewPlan } from "@caffeine/core/intake-task/checkpoint-review";
 import { claudeEvidence } from "@caffeine/core/routes/verify/claude";
+import { isReadyReply } from "@caffeine/core/routes/verify/ready";
 import { matchesGitHubRepo } from "@caffeine/core/shared/github-repo";
 import { Data, Effect } from "effect";
 import { exec, runSpawn } from "@caffeine/core/shared/process";
@@ -657,7 +658,7 @@ export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase
             (logs.agentId && logs.agentId !== runId) ||
             !Array.isArray(logs.items) ||
             !logs.items.some(
-              (x: any) => x.type === "assistant_message" && x.text === "READY " + handoff.token,
+              (x: any) => x.type === "assistant_message" && isReadyReply(x.text, handoff.token),
             )
           ) {
             return { state: "running", runId };

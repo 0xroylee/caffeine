@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { existsSync, readdirSync } from "node:fs";
 import { filesUnder, logRows, rows } from "./files.ts";
 import { claim, observation } from "./types.ts";
+import { isReadyReply } from "./ready.ts";
 import type { Context, Observation } from "./types.ts";
 export function observe(ctx: Context, token: string): Observation {
   const result = observation();
@@ -21,7 +22,7 @@ export function observe(ctx: Context, token: string): Observation {
         (x) =>
           x.type === "event_msg" &&
           x.payload?.type === "task_complete" &&
-          x.payload.last_agent_message === `READY ${token}`,
+          isReadyReply(x.payload.last_agent_message, token),
       );
       reason = "READY evidence unavailable";
       if (completed.length === 1) {

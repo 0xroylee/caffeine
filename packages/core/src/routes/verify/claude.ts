@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { claim, observation } from "./types.ts";
+import { isReadyReply } from "./ready.ts";
 import type { Context, Observation } from "./types.ts";
 export function claudeEvidence(runId: string, token: string, model: string, effort: string) {
   const root = join(homedir(), ".paseo", "agents");
@@ -44,11 +45,13 @@ export function readClaude(session: string, token: string, home: string, require
       x.type === "assistant" &&
       !x.isSidechain &&
       Array.isArray(x.message?.content) &&
-      x.message.content
-        .filter((c: any) => c.type === "text")
-        .map((c: any) => c.text)
-        .join("") ===
-        "READY " + token,
+      isReadyReply(
+        x.message.content
+          .filter((c: any) => c.type === "text")
+          .map((c: any) => c.text)
+          .join(""),
+        token,
+      ),
   );
   if (found.length !== 1) return { kind: "ready" as const, file: files[0]! };
   if (requireKey && (typeof found[0].requestRef !== "string" || !found[0].requestRef.trim()))
@@ -84,10 +87,13 @@ export function observe(ctx: Context, token: string): Observation {
           x.type === "assistant" &&
           !x.isSidechain &&
           Array.isArray(x.message?.content) &&
-          x.message.content
-            .filter((c: any) => c.type === "text")
-            .map((c: any) => c.text)
-            .join("") === `READY ${token}`,
+          isReadyReply(
+            x.message.content
+              .filter((c: any) => c.type === "text")
+              .map((c: any) => c.text)
+              .join(""),
+            token,
+          ),
       );
       reason = "READY evidence unavailable";
       if (found.length === 1) {
