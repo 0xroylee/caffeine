@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Data, Effect } from "effect";
 import { run } from "@caffeine/core/shared/process";
+import { errorMessage } from "@caffeine/core/shared/error-message";
 import type { Ticket, TicketTracker } from "./contracts.ts";
 
 export type Tracker = {
@@ -46,7 +47,7 @@ export const isCombinedConfirmation = (text: string) =>
   /^(?:確認並開始|confirm and start)[.。!！]?$/iu.test(text);
 
 export class GithubError extends Data.TaggedError("GithubError")<{ message: string; cause: unknown }> {}
-export const githubFailure = (cause: unknown) => new GithubError({ message: (cause as Error).message, cause });
+export const githubFailure = (cause: unknown) => new GithubError({ message: errorMessage(cause), cause });
 
 export function githubTracker(
   repo: string,
