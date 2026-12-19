@@ -86,6 +86,7 @@
             </g>` : ''}
           </g>
         </g>`).join('')}
+      <g id="flow-coffee"><use href="#coffee-bean" fill="#984620"/></g>
       <text x="424" y="354" class="tour-hand" id="reuse" text-anchor="middle" font-size="49">Save once, reuse on the next job.</text>
       </g>
     </g>
@@ -183,6 +184,7 @@
                         <path d="m-9-9 18 18m-18 0 18-18" stroke="white" stroke-width="6" stroke-linecap="round"/>
                       </g>`}
                     </g>`).join('')}
+                  <g class="trial-coffee"><use href="#coffee-bean" fill="#984620"/></g>
                   <rect x="612" y="-19" width="244" height="38" rx="8" fill="var(--cb-cream)"/>
                   <rect class="time-bar" x="612" y="-19" width="${244*seconds/100}" height="38" rx="8" fill="${color}"/>
                   <text x="972" y="11" text-anchor="end" class="elapsed" font-size="33" font-weight="800">${seconds} s</text>
@@ -256,9 +258,63 @@
     return element;
   }
 
+  // Sample the entire line from one clock, including reverse seeks and the film's title.
+  function conveyor(scene) {
+    const pieces = Array.from(scene.querySelectorAll('.cargo'), group => ({
+      group, shadow: group.firstElementChild, bean: group.lastElementChild,
+    }));
+    const rollers = scene.querySelectorAll('.roller');
+    const gate = scene.querySelector('#meter');
+    const tread = scene.querySelector('#tread');
+    const taps = scene.querySelector('#cup-taps');
+    const interval = 0.56;
+    const cycle = interval * pieces.length;
+    const drop = 0.32;
+    const fall = 0.34;
+    const edge = cycle - fall;
+    const speed = (1062 - 133) / (edge - drop);
+
+    return seconds => {
+      const clock = seconds + cycle + 0.19;
+      const rotation = (clock * speed / 15) * 180 / Math.PI;
+      rollers.forEach(roller => roller.setAttribute('transform', `rotate(${rotation} ${roller.dataset.axis} 461)`));
+      gate.setAttribute('transform', `rotate(${clock / interval * 90} 80 352)`);
+      tread.setAttribute('stroke-dashoffset', -(clock * speed % 45));
+      const impact = (clock + 0.06) % interval;
+      taps.setAttribute('opacity', Math.max(0, 1 - impact / 0.18));
+      pieces.forEach(({ group, shadow, bean }, index) => {
+        const t = (clock + interval * index) % cycle;
+        let x = 133 + speed * (t - drop);
+        let height = 0;
+        let angle = -21 + index * 31 % 42;
+        if (t < drop) {
+          const u = t / drop;
+          x = 88 + 45 * u;
+          height = 94 * (1 - u * u);
+          angle -= 152 * (1 - u);
+        } else if (t >= edge) {
+          const u = (t - edge) / fall;
+          x -= 12 * u * u;
+          height = -102 * u * u;
+          angle += 168 * u;
+        } else {
+          // The first two impacts lose height and contact time.
+          const age = t - drop;
+          const bounce = age < .2 ? age / .2 : Math.min(1, (age - .2) / .11);
+          height = (age < .2 ? 15 : 4) * 4 * bounce * (1 - bounce);
+          angle += 6 * Math.sin(2 * Math.PI * age / interval);
+        }
+        group.setAttribute('transform', `translate(${x} 465)`);
+        shadow.setAttribute('opacity', t >= edge ? 0 : 0.36 * Math.max(0, 1 - height / 58));
+        bean.setAttribute('transform', `translate(0 ${-15 - height}) rotate(${angle})`);
+      });
+    };
+  }
+
   window.createMotion = (stage, reducedMotion) => {
     const factory = stage.querySelector('#factory');
     const scene = factory.querySelector('#factory-scene') || factory;
+    const moveBeans = conveyor(scene);
     const originalViewBox = factory.getAttribute('viewBox') || WIDE;
     const overlay = createSvg('svg', {
       class: 'tour-overlay',
@@ -276,7 +332,7 @@
     const motion = gsap.context(() => {
       timeline = gsap.timeline({ paused: true });
       const hide = overlay.querySelectorAll(`.tour-note, .tour-board, #drawing, #step-Check, .assigned, #tour-yaml, #new-check, #build-worker, #reuse,
-        #tour-modules, #benchmark, #upgrade, #trials, .trial-pass, .elapsed, #same-work, #fastest, #failure,
+        #flow-coffee, .trial-coffee, #tour-modules, #benchmark, #upgrade, #trials, .trial-pass, .elapsed, #same-work, #fastest, #failure,
         #reject-row, #rejected, #winning-row, #winner, #policy, .rule-pass, #accepted, #applied, #after-build, #new-model`);
       gsap.set(hide, { autoAlpha: 0 });
       gsap.set(overlay.querySelectorAll('.tour-trace'), {
@@ -310,7 +366,7 @@
       frame(24, 84, 1.3, 0.35, 1.25);
       frame(274, 126, 1.48, 4.68, 1.38);
       frame(199, 113, 1.33, 9.65, 1.08);
-      frame(25, 32, 1.08, 14.6, 1.05);
+      frame(0, 15, 1, 14.6, 1.05);
       frame(250, 171, 1.61, 20.55, 0.9);
       frame(185, 149, 1.43, 25.65, 0.95);
       frame(286, 126, 1.42, 46.8, 1.06);
@@ -438,7 +494,28 @@
       pose('#ticket', '251 438', { x: 0, scale: 1, y: 0, duration: 0 }, 44.32);
       pose('#ticket', '251 438', { autoAlpha: 1, duration: 0.45 }, 44.6);
 
-      timeline.to(scene.querySelectorAll('.roller, .gear'), {
+      // Carry the workpiece across the same stations that appear on the belt.
+      const flow = beat('#flow-coffee');
+      gsap.set(flow, { x: 152, y: 160, svgOrigin: '0 0' });
+      show(flow, 5.64, 9.44);
+      show(flow, 11.56, 14.56);
+      [425, 698, 152, 334, 516, 698].forEach((x, i) => {
+        const start = [6.13, 7.46, 10, 11.78, 12.66, 13.54][i];
+        const duration = i < 2 ? 1.12 : .72;
+        timeline.to(flow, { x, rotation: 180 * (i + 1), duration, ease: 'power1.inOut' }, start);
+        timeline.to(flow, { y: 149, repeat: 1, yoyo: true, duration: duration / 2, ease: 'sine.out' }, start);
+      });
+      overlay.querySelectorAll('.trial-coffee').forEach((bean, row) => {
+        const start = 26.17 + row * .09;
+        gsap.set(bean, { x: 140, svgOrigin: '0 0' });
+        show(bean, start, start + 2.62);
+        for (let n = 0; n < 6; n++) {
+          const x = 204 + 137 * Math.floor(n / 2) + 52 * (n % 2);
+          timeline.to(bean, { x, rotation: 180 * (n + 1), duration: .41, ease: 'none' }, start + .16 + n * .41);
+        }
+      });
+
+      timeline.to(scene.querySelectorAll('.gear'), {
         rotation: 360,
         transformOrigin: '50% 50%',
         duration: 4,
@@ -454,7 +531,8 @@
       });
     }, stage);
 
-    const seek = (seconds) => {
+    const seek = (seconds, beltTime = seconds) => {
+      moveBeans(reducedMotion ? 0 : beltTime);
       timeline.totalTime(Math.max(0, Math.min(seconds, timeline.totalDuration())), false);
       moduleCamera.setAttribute('transform', `translate(${panel.x} ${panel.y}) scale(${panel.zoom})`);
       const viewWidth = 1200 / camera.zoom;

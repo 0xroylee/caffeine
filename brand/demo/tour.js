@@ -19,12 +19,13 @@
   let frame;
   let position = 0;
   let startTime;
+  let beltOffset = 0;
 
   function mount() {
     motion?.destroy();
     stage.innerHTML = window.createFactory();
     motion = window.createMotion(stage, reduced.matches);
-    motion.seek(position);
+    motion.seek(position, position + beltOffset);
   }
 
   function icon(button, name, label) {
@@ -41,7 +42,7 @@
 
   function render(seconds) {
     position = Math.min(duration, Math.max(0, seconds));
-    motion.seek(position);
+    motion.seek(position, position + beltOffset);
     seek.value = position;
     seek.style.setProperty('--progress', position / duration * 100 + '%');
     const elapsed = '0:' + String(Math.floor(position)).padStart(2, '0');
@@ -128,6 +129,7 @@
   }
 
   function start(event) {
+    cancelAnimationFrame(frame);
     expand(true, event.detail > 0);
     toggle.focus({ preventScroll: true });
     play();
@@ -174,5 +176,15 @@
     mount();
   });
   mount();
+  // Run the conveyor briefly on the poster, then rest until Run.
+  if (!reduced.matches) {
+    const opened = performance.now();
+    const feed = now => {
+      beltOffset = Math.min(4.48, Math.max(0, now - opened) / 1000);
+      motion.seek(0, beltOffset);
+      if (beltOffset < 4.48 && !reduced.matches) frame = requestAnimationFrame(feed);
+    };
+    frame = requestAnimationFrame(feed);
+  }
   run.disabled = false;
 })();

@@ -48,7 +48,7 @@
   const rollerRow = Array.from({ length: 22 }, (_, i) => {
     const x = 118 + i * 46;
     const angle = i * 31 % 180;
-    return `<g class="roller">
+    return `<g class="roller" data-axis="${x}">
       <circle cx="${x}" cy="461" r="15" fill="#a86747" stroke-width="2.2"/>
       <circle cx="${x}" cy="461" r="10" fill="#e8b76f" stroke-width="1.7"/>
       <path d="M${x - 6} 461h12" transform="rotate(${angle} ${x} 461)" fill="none" stroke-width="2"/>
@@ -65,6 +65,51 @@
       <path d="M17 43h22m20 21h23m-64 4h13m70-45 12-8" stroke="#a36647" fill="none" stroke-width="1.4"/>
     </g>`;
   }
+
+  // The chute and cup overlap the beans so each piece enters and leaves under a lip.
+  const beanMachine = `
+    <defs>
+      <g id="coffee-bean" stroke="${ink}" stroke-width="2.6">
+        <path d="M-18-2C-15-19 14-20 18-3S3 17-9 12Q-20 8-18-2Z"/>
+        <path d="M-16 1C-4-9 4 9 16-1" fill="none" stroke="#ffe3ae" stroke-width="3.1"/>
+        <path d="M-10-8q5-4 12-3" fill="none" stroke="#ffdc9d" stroke-width="2" opacity=".73"/>
+      </g>
+    </defs>
+    <path d="M92 466h974l-11-34H104Z" fill="#ebbc79" stroke-width="3"/>
+    <path d="M96 463h964" stroke="#ba6e42" stroke-width="3" stroke-dasharray="17 28" id="tread"/>
+    <g fill="#824126">
+      ${Array.from({length:11}, (_, i) => `
+        <g class="cargo">
+          <ellipse rx="18" ry="3.8" fill="#925a38" stroke="none" opacity=".34"/>
+          <use href="#coffee-bean" fill="${['#a45228', '#813d25', '#b96735'][i%3]}"/>
+        </g>`).join('')}
+    </g>
+
+    <!-- Metering hopper -->
+    <g transform="translate(8 0)">
+    <path d="M30 274H126L107 342H51Z" fill="#fff2d7" stroke-width="3"/>
+    ${[[53,295,-27],[81,293,9],[105,295,-37],[64,312,28],[92,311,-17],[79,327,13]]
+      .map(([x,y,angle])=>`<use href="#coffee-bean" transform="translate(${x} ${y}) rotate(${angle}) scale(.7)" fill="#a45126"/>`).join('')}
+    <path d="M36 287l11 37m0-32 5 18" stroke="${paper}" stroke-width="3" opacity=".8"/>
+    <path d="M29 267h100v12H29zm17 68h66l-14 34 12 16-32 13-18-29Z" fill="${teal}" stroke-width="3.6"/>
+    <path d="m70 395 41-18 6 12-41 18Z" fill="#f8d669" stroke-width="3.2"/>
+    <g id="meter">
+      <circle cx="80" cy="352" r="15" fill="#ffefc9" stroke-width="2.6"/>
+      <path d="M70 352h20m-10-10v20" stroke-width="3"/>
+    </g>
+
+    </g>
+    <!-- The front wall catches each falling bean. -->
+    <g id="cup" transform="translate(-18 0)">
+      <path d="M1129 539q44-17 36 20-6 24-42 23" stroke-width="17" fill="none"/>
+      <path d="M1129 539q44-17 36 20-6 24-42 23" stroke-width="9" stroke="#fff3dc" fill="none"/>
+      <path d="M1050 520q-3 59 31 77h34q32-22 28-77Z" fill="#fff6df" stroke-width="4"/>
+      <path d="M1051 526q40 6 90 0" stroke-width="4" fill="none"/>
+      <use href="#coffee-bean" transform="translate(1097 559) rotate(-38) scale(.95)" fill="${ink}"/>
+      <path d="M1034 594q60 5 126 0l-17 14h-93Z" fill="${teal}" stroke-width="3.5"/>
+    </g>
+    <path id="cup-taps" d="M1126 488l5-10m4 17 11-7m-6 16h10" fill="none" stroke-width="4"/>
+  `;
 
   const crew = `
 <g id="bean">
@@ -194,7 +239,7 @@
 
   window.createFactory = () => `<svg id="factory" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" role="img" aria-labelledby="factory-title factory-description">
     <title id="factory-title">The Caffeine factory</title>
-    <desc id="factory-description">The foreman waves in the Caffeine factory where Sketch draws a blueprint, Bolt works the conveyor, Scout checks the work, and Pop carries a parcel.</desc>
+    <desc id="factory-description">A hopper feeds coffee beans onto a moving conveyor. The beans roll past the crew and drop into a cup.</desc>
     <defs>
       <pattern id="factory-grille" width="9" height="9" patternUnits="userSpaceOnUse">
         <path d="M3 2v5" fill="none" stroke="#9c7055" stroke-width="1.8" stroke-linecap="round"/>
@@ -268,11 +313,6 @@
         <path d="M1133 273q-9-17 3-28 13-12 2-26m14 43q-5-13 7-19 10-6 4-14" class="steam" fill="none" stroke="#c29776" stroke-width="2.4"/>
 
         <!-- Stock bins and tools tucked along the back wall. -->
-        <path d="M20 344h81v10H20zm20 10h10v28H40zm45 0h9v26h-9z" fill="#cc855a" stroke-width="2.8"/>
-        <path d="M34 299h28v43H34z" fill="#c5d8b4" stroke-width="2.7"/>
-        <path d="M35 300q10-8 27 0m-21 8v23m13-23v14" fill="none" stroke-width="1.8"/>
-        <path d="M72 322h19l-3 21H73z" fill="#e8ab64" stroke-width="2.5"/>
-        <path d="m77 322-7-31 4-3 10 34m0 0 4-35h5l-3 35" fill="#a6b49c" stroke-width="2.2"/>
         <path d="M909 284h54v65h-54z" fill="#e4b881" stroke-width="2.5"/>
         <path d="M915 290h42v53h-42z" fill="url(#factory-grille)" stroke="none"/>
         <path d="m922 300 6 13-1 18m15-33 5 11-4 14" fill="none" stroke-width="3"/>
@@ -312,6 +352,7 @@
           </g>
         </g>
 
+        <g transform="translate(0 36)">
         <!-- The front edge of the main conveyor. -->
         <path d="M115 431h971c40 0 41 60 2 60l-973 1c-42 0-42-61 0-61z" fill="#bb8159" stroke-width="4.2"/>
         <path d="M118 440h967c27 0 27 41 0 41H118c-27 0-27-41 0-41z" fill="#85543f" stroke-width="2.8"/>
@@ -320,6 +361,7 @@
         <path d="M110 492h978l-16 9H126z" fill="#9d6548" stroke-width="2.4"/>
         <path d="M199 475h757" fill="none" stroke="#d49c70" stroke-width="1.4" stroke-dasharray="5 14"/>
 
+        </g>
         <!-- Operator controls in front of the bed. -->
         <path d="M643 414h42q9 0 9 9v22h-60v-22q0-9 9-9z" fill="#87b69c" stroke-width="3.2"/>
         <path d="M643 432h42" fill="none" stroke="#56836f" stroke-width="2.1"/>
@@ -333,15 +375,13 @@
         </g>
         <path d="M912 422h57v27h-57z" fill="#e6b877" stroke-width="3"/>
         <path d="M919 429h43v13h-43z" fill="url(#factory-hatch)" stroke-width="1.8"/>
-        <path d="M115 441l-17 1q-4 7-2 17l19 3z" fill="#f4ce88" stroke-width="2.8"/>
-        <path d="M1088 435l24-5v17l-23 4z" fill="#f4ce88" stroke-width="2.8"/>
+
+
 
         <!-- Foreground stock, spare rollers and paint marks on the floor. -->
         ${crate(34, 563, 1.12, "#e8ad73")}
         ${crate(71, 527, .78, "#eeb87d")}
-        ${crate(1044, 559, 1.04, "#dfaa72")}
-        <path d="M1076 541q2-12 15-15l41 4q12 3 10 15l-5 14h-65z" fill="#a0bf9f" stroke-width="2.8"/>
-        <path d="M1087 541q7-7 20-6l23 5" fill="none" stroke="#638b74" stroke-width="2"/>
+        ${beanMachine}
         <circle cx="177" cy="624" r="14" fill="#e2a76b" stroke-width="2.7"/>
         <circle cx="177" cy="624" r="6" fill="#f3d5a4" stroke-width="2.2"/>
         <path d="m171 615 7-3m19 17 13 5m-177-9 10-2m113 24 23-2m881-8 33 4m37-3 12 1m-794-15 28-2m466 0 28 2" fill="none" stroke="#b98a62" stroke-width="1.8"/>
