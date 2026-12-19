@@ -13,7 +13,7 @@ When helping a requester install Caffeine from chat, run `caffeine runtime list 
 
 The brief explains the affected user's goal, why it matters, the scope, and how to tell it worked. Include the repo, delivery route, allowed actions and relevant evidence. For retry, lifecycle or concurrency work, define the failures the checks cover. For money or saved data, settle what happens to unreadable values. Use the [interview guide](references/interview.md) for decisions that change the outcome, scope or permission. Use the [skill policy](references/skill-policy.json) for optional grilling and automation design.
 
-Use the supplied issue or match its source link or stable intake ID. Create one when asked. Reconcile an uncertain create before retrying. A chat-only draft can retain a pending filing step. Reuse existing decisions from the issue, map and code. Carry testable uncertainties into planning.
+Use the supplied issue or match its source link or stable intake ID. Create one when asked. Reconcile an uncertain create before retrying. A chat-only draft can retain a pending filing step. Reuse existing decisions from the issue, map and code. Carry testable uncertainties into planning. Include the [labelled limits](references/handoff.md#set-the-limits) in the brief.
 
 ## Who owns delivery
 

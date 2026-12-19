@@ -6,6 +6,8 @@ Use this for authorized builds and corrections, including work the coordinator o
 
 The owner needs the unit's goal, why it matters, the workspace and baseline, file ownership, permissions and observable acceptance checks. Include the applicable module design and constraints, or point to their readable location in the accepted plan. Include the [chosen approach and its deciding evidence](plan.md#compare-approaches) when the plan compared alternatives. Before implementation, [reuse or generate acceptance tests](acceptance.md) and pass the baseline observations to the owner. When the [accepted plan has a worked example](plan.md#test-a-decision-before-building), exercise it through the product entry point and link the result to the candidate. The implementer chooses the steps and reports a design question if a required interface falls outside the plan.
 
+Include the [acceptance boundary and baseline evidence](plan.md#define-the-acceptance-boundary) in the first build assignment if build comes first.
+
 A delegated implementer follows [the implementer boundaries](safety-boundaries.md#3-the-implementer). Give it the report token and any exclusions specific to the unit. A sandboxed worker returns its evidence between `=====BEGIN IMPL REPORT <token>=====` and `=====END IMPL REPORT <token>=====` with `STATUS: SUCCESS <token>` or `STATUS: FAILURE <token>`. Extract the report from the rollout if the closing marker is truncated. The coordinator handles authorized checks and Git operations outside the worker's permissions. For direct work the diff and check results go straight in the unit record.
 
 For [bounded output](../SKILL.md#bounded-output), include each check's result and evidence location in the unit record or marked worker report.
