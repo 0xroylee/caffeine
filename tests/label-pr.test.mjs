@@ -1,3 +1,4 @@
+import "./state.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {labelPr} from '../skills/label-pr-by-area/scripts/label-pr.mjs';
