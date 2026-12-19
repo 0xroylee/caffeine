@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { filesUnder, rows } from "./files.ts";
 import { claim, observation } from "./types.ts";
+import { isReadyReply } from "./ready.ts";
 import type { Context, Observation } from "./types.ts";
 export function observe(ctx: Context, token: string): Observation {
   const result = observation();
@@ -19,10 +20,13 @@ export function observe(ctx: Context, token: string): Observation {
         x.type === "message" &&
         x.message?.role === "assistant" &&
         Array.isArray(x.message.content) &&
-        x.message.content
-          .filter((c: any) => c.type === "text")
-          .map((c: any) => c.text)
-          .join("") === `READY ${token}`
+        isReadyReply(
+          x.message.content
+            .filter((c: any) => c.type === "text")
+            .map((c: any) => c.text)
+            .join(""),
+          token,
+        )
           ? [i]
           : [],
       );

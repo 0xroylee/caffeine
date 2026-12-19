@@ -49,6 +49,80 @@ const route = (provider: string, model: string, effort: Route["effort"] = "high"
   model,
   effort,
 });
+for (const provider of ["claude", "codex", "pi", "opencode"]) {
+  test(`${provider} verifies the READY reply against the exact launch token`, () => {
+    const f = fixture(provider);
+    const db = provider === "opencode"
+      ? new DatabaseSync(f.write(".local/share/opencode/opencode.db", ""))
+      : undefined;
+    try {
+      db?.exec(
+        "CREATE TABLE message (id TEXT, session_id TEXT, data TEXT); CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, data TEXT)",
+      );
+      const piMessage = (text: string) => ({
+        type: "message",
+        message: {
+          role: "assistant", provider: "vendor", model: "model", thinkingLevel: "high",
+          content: [{ type: "text", text }],
+        },
+      });
+      const write = (text: string, ...additional: string[]) => {
+        switch (provider) {
+          case "claude":
+            f.jsonl(".claude/projects/test/session-1.jsonl", [
+              { type: "assistant", requestRef: "r", message: {
+                model: "model", content: [{ type: "text", text }],
+              } },
+              { type: "api-request", id: "r", params: { output_config: { effort: "high" } } },
+            ]);
+            break;
+          case "codex":
+            f.jsonl(".codex/sessions/2026/rollout-test-session-1.jsonl", [
+              { type: "turn_context", payload: { turn_id: "r", model: "model", effort: "high" } },
+              { type: "event_msg", payload: { type: "task_complete", turn_id: "r", last_agent_message: text } },
+            ]);
+            break;
+          case "pi":
+            f.jsonl(".pi/agent/sessions/cwd/file_session-1.jsonl", [
+              { type: "model_change", provider: "vendor", modelId: "model" },
+              { type: "thinking_level_change", thinkingLevel: "high" },
+              ...[text, ...additional].map(piMessage),
+            ]);
+            break;
+          case "opencode":
+            db!.exec("DELETE FROM message; DELETE FROM part");
+            db!.prepare("INSERT INTO message VALUES (?, ?, ?)").run(
+              "m", "session-1", JSON.stringify({ role: "assistant", providerID: "vendor", modelID: "model", variant: "high" }),
+            );
+            db!.prepare("INSERT INTO part VALUES (?, ?, ?, ?)").run(
+              "p", "m", "session-1", JSON.stringify({ type: "text", text }),
+            );
+            break;
+        }
+      };
+      const expected = route(provider, provider === "pi" || provider === "opencode" ? "vendor/model" : "model");
+      const flags = ["--provider", "claude", "--model", "model", "--effort", "high"];
+      write("READY abc ok");
+      const rejected = f.check(expected);
+      assert.equal(rejected.status, "unavailable");
+      assert.match(rejected.reason ?? "", /READY evidence unavailable/);
+      if (provider === "claude") assert.equal(f.run(...flags).status, 2);
+
+      write("READY abc.");
+      assert.equal(f.check(expected).status, "match");
+      if (provider === "claude") assert.equal(f.run(...flags).status, 0);
+      if (provider === "pi") {
+        write("READY REVIEW1-efb47b80.");
+        assert.equal(f.check(expected, "REVIEW1-efb47b80").status, "match");
+        write("READY abc", "READY abc.");
+        assert.equal(f.check(expected).status, "unavailable");
+      }
+    } finally {
+      db?.close();
+      f.close();
+    }
+  });
+}
 test("Claude route and CLI exit codes", () => {
   const f = fixture("claude");
   try {

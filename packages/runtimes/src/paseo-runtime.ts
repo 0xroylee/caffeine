@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Schema from "effect/Schema";
 import { json, Refused } from "@caffeine/core/jobs/runtime";
+import { isReadyReply } from "@caffeine/core/routes/verify/ready";
 import type { Binding, JobIdentity, RuntimeAdapter } from "@caffeine/core/jobs/runtime";
 
 const reply = Schema.decodeUnknownSync(
@@ -102,7 +103,7 @@ export const paseoRuntime: RuntimeAdapter = {
     inspect(job, binding);
     if (
       !log(job, binding, true).some(
-        (entry) => entry.type === "assistant_message" && entry.text?.trim() === ready(job),
+        (entry) => entry.type === "assistant_message" && isReadyReply(entry.text, job.id),
       )
     )
       return null;

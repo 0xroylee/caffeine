@@ -65,7 +65,7 @@ Each row names the actor, the moment, the record and the stop condition. The act
 
 | Case | Actor and moment | Record to select | Stop and report if |
 | --- | --- | --- | --- |
-| Launch (coordinator or Claude worker) | The invoker, after `PASEO wait` returns the READY turn. | The assistant record whose text is exactly `READY <token>`. | No record has the exact token, or the model or effort differ from the selected route. |
+| Launch (coordinator or Claude worker) | The invoker, after `PASEO wait` returns the READY turn. | The assistant record whose text is `READY <token>`. A single trailing period and surrounding whitespace are tolerated. | No record has the exact token, or the model or effort differ from the selected route. |
 | Reused invoker checks itself at kickoff (managed or unmanaged) | The invoker, in its current kickoff turn, before substantive work. | The record that issued the command: the last printed record. | The model or effort differs from the selected coordinator route. |
 | Self model or effort update | The coordinator, as the next action after the `update_agent` result, with no tool call between. | The record that issued the command: the last printed record. Its `requestRef` is the first request after the update. | The last `requestRef` equals the request that called `update_agent`, or the observed model or effort differs from the target. |
 | Controller model or effort update | A separate controller, after `update_agent` on the idle coordinator. The tokened acknowledgement is the next and only turn. | The first distinct `requestRef` after that prompt. | The first request is missing, or its model or effort differs from the target. |
