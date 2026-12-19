@@ -375,9 +375,9 @@
       show(beat('#tour-runtimes'), 0.5, 4.7);
       show(beat('#tour-workflow'), 5.05, 14.7);
       draw(beat('#tour-workflow .tour-trace'), 5.4);
-      timeline.set(beat('#old-flow'), { autoAlpha: 0 }, 7.75);
-      show(beat('#drawing'), 7.75);
-      show(beat('#reuse'), 7.9, 10.08);
+      timeline.set(beat('#old-flow'), { autoAlpha: 0 }, 7.4);
+      show(beat('#drawing'), 7.4);
+      show(beat('#reuse'), 7.56, 10.08);
       timeline.to(beat('#workflow-sheet'), {
         svgOrigin: '40 48', scale: 0.82, duration: reducedMotion ? 0 : 0.5, ease: 'power2.inOut',
       }, 9.58);
@@ -414,12 +414,12 @@
         timeline.from(bar, { attr: {width: 0}, duration, ease: 'none' }, 28.45);
         show(bar.nextElementSibling, 28.45 + duration);
       });
-      show(beat('#fastest'), 30.42, 32.13);
-      show(beat('#failure'), 32.4);
-      show(beat('#rejected'), 32.42, 34.8);
-      show(beat('#reject-row'), 32.42, 34.8);
-      show(beat('#winning-row'), 35.12);
-      show(beat('#winner'), 35.12);
+      show(beat('#fastest'), 30.15, 31.78);
+      show(beat('#failure'), 32.03);
+      show(beat('#rejected'), 32.06, 34.34);
+      show(beat('#reject-row'), 32.06, 34.34);
+      show(beat('#winning-row'), 34.66);
+      show(beat('#winner'), 34.66);
 
       focus(632, 38.56, 0.96);
       timeline.set(beat('#upgrade .module-cover'), { autoAlpha: 0 }, 38.58);
@@ -455,7 +455,7 @@
       rise('#new-model', 44.78, 38);
       timeline.from(overlay.querySelectorAll('.runtime'), {
         autoAlpha: 0, y: 20, stagger: 0.65, duration: 0.4, ease: 'power2.out',
-      }, 1.24);
+      }, 2.24);
       timeline.from(overlay.querySelectorAll('.future'), {
         autoAlpha: 0, y: 14, stagger: 0.7, duration: 0.4, ease: 'power2.out',
       }, 48);

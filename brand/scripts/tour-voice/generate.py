@@ -23,45 +23,32 @@ from kokoro import KPipeline
 DEMO = Path(__file__).resolve().parents[2] / "demo"
 RATE = 24_000
 DURATION = 57
-SPEECH_TEMPO = 1.10
+VOICE = "af_heart,af_bella"
+VOICE_SPEED = 1.03
 
-# Each scene gives its time window and the phrases displayed as captions.
+# Start times cue the animation. Keep one voice speed and adjust the copy or cue instead.
 SCENES = (
-    (0, 5, ("Caffeine works with", "Paseo, Herdr, or Orca.")),
-    (5, 10, ("Turn the way your team already works", "into a reusable Blueprint.")),
-    (10, 15, ("Set the runtime. Add a check.", "Choose models for build and review.")),
-    (15, 21, ("Now you have a software factory,", "with Blueprints for different jobs.")),
-    (21, 25, ("Add Benchmark to try", "new models for the build step.")),
-    (25, 30, ("Replay three past tasks", "twice on each model,", "with the same checks.")),
-    (30, 35, ("Model C finishes first.", "But it breaks an existing test.")),
-    (35, 39, ("Model D passes every check", "in twenty percent less time.")),
-    (39, 43, ("Upgrade checks the results", "against your team's rules.")),
-    (43, 47, ("With automatic upgrades on,", "the next build uses Model D.")),
-    (47, 52, ("Our goal?", "A factory that discovers new tools", "and models on its own.")),
-    (52, 57, ("It tests them on your work", "and upgrades itself under your rules.")),
+    (0.25, ("If you're already using Paseo, Herdr, or Orca,",)),
+    (4.35, ("Caffeine can turn the way you build software", "into a reusable Blueprint.")),
+    (9.43, ("Pick a runtime, add a unit test,", "and choose a model for each step.")),
+    (14.83, ("Now you've got a software factory,", "with Blueprints for triage,", "delivery, and review.")),
+    (20.74, ("Let's say a new coding model comes out.", "Would you switch?")),
+    (24.93, ("Here, Benchmark runs three of your tasks", "twice on each model.")),
+    (29.87, ("Model C looks like the winner, right?", "Except it broke a test.")),
+    (34.42, ("Model D passed all six runs", "in twenty percent less time.")),
+    (38.91, ("Upgrade checks your team's rules.", "This one's a match.")),
+    (42.88, ("With auto-upgrades on,", "your next build runs on Model D.")),
+    (47.36, ("The goal? A factory that finds new models,", "tests them on your code,", "and only switches if they pass.")),
+    (54.25, ("Get your Caffeine today.",)),
 )
 
 
-def synthesize(pipeline, phrases, time_available):
+def synthesize(pipeline, phrases):
     script = " ".join(phrases)
     # Misaki phoneme overrides keep real product spellings in the caption tokens.
     script = script.replace("Paseo", "[Paseo](/pɑsˈAO/)").replace("Herdr", "[Herdr](/hˈɜɹdəɹ/)")
-    speed = 0.92
-    for _ in range(4):
-        speech, = pipeline(script, voice="af_heart", speed=speed)
-        audio = speech.audio.numpy()
-        duration = len(audio) / RATE
-        if duration <= time_available:
-            # Keep scene boundaries fixed so the YAML and charts stay readable.
-            faster = subprocess.run(
-                ["ffmpeg", "-loglevel", "error", "-f", "f32le", "-ar", str(RATE),
-                 "-ac", "1", "-i", "pipe:0", "-af", f"atempo={SPEECH_TEMPO}",
-                 "-f", "f32le", "pipe:1"],
-                input=audio.astype("<f4").tobytes(), capture_output=True, check=True,
-            )
-            return np.frombuffer(faster.stdout, dtype="<f4"), speech.tokens
-        speed *= duration / time_available * 1.04
-    raise ValueError(f"Narration exceeds its scene: {script}")
+    speech, = pipeline(script, voice=VOICE, speed=VOICE_SPEED)
+    return speech.audio.numpy(), speech.tokens
 
 
 def time_captions(phrases, tokens, offset, stop):
@@ -69,7 +56,7 @@ def time_captions(phrases, tokens, offset, stop):
     starts = []
     for phrase in phrases:
         first = next(remaining)
-        starts.append(offset + first.start_ts / SPEECH_TEMPO)
+        starts.append(offset + first.start_ts)
         spoken = first.text
         last = first
         while spoken != phrase:
@@ -88,17 +75,21 @@ def time_captions(phrases, tokens, offset, stop):
 
 def main():
     torch.set_num_threads(4)
+    torch.manual_seed(0)
     pipeline = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M", device="cpu")
     track = np.zeros(DURATION * RATE, dtype=np.float32)
     cues = []
-    for start, end, phrases in SCENES:
-        offset = start + 0.28
-        audio, tokens = synthesize(pipeline, phrases, end - offset - 0.28)
+    for index, (offset, phrases) in enumerate(SCENES):
+        audio, tokens = synthesize(pipeline, phrases)
+        next_start = SCENES[index + 1][0] if index + 1 < len(SCENES) else DURATION
         first_sample = round(offset * RATE)
-        track[first_sample : first_sample + len(audio)] = audio
-        speech_end = offset + len(audio) / RATE
-        cues.extend(time_captions(phrases, tokens, offset, min(end, speech_end + 0.22)))
-        print(f"{start:2}–{end:2}s  Speech {offset:5.2f}–{speech_end:5.2f}s  {' '.join(phrases)}")
+        last_sample = first_sample + len(audio)
+        if last_sample > round(next_start * RATE):
+            raise ValueError(f"Shorten the line at {offset}s or move the next cue.")
+        track[first_sample:last_sample] = audio
+        speech_end = last_sample / RATE
+        cues.extend(time_captions(phrases, tokens, offset, min(next_start, speech_end + 0.22)))
+        print(f"Speech {offset:5.2f}–{speech_end:5.2f}s  {' '.join(phrases)}")
 
     story = {"duration": DURATION, "cues": cues}
     story_js = (
