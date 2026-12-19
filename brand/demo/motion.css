@@ -67,11 +67,11 @@
   .runtime-note { transform: translateX(340px) }
 }
 
-.yaml-position { transform: translate(704px, 64px) }
+.yaml-position { transform: translate(704px, 50px) }
 .yaml-code text { font: 600 29px var(--cb-font-mono); fill: var(--cb-paper); white-space: pre }
 .yaml-code > text:first-child { fill: var(--cb-blue) }
-#new-check text { fill: var(--cb-espresso) }
+#new-check text:last-child { fill: var(--cb-espresso) }
 @media (max-width: 660px) and (orientation: portrait) {
   #workflow-sheet { transform: none !important }
-  .yaml-position { transform: translate(322px, 650px) scale(1.77) }
+  .yaml-position { transform: translate(497px, 643px) scale(1.32) }
 }

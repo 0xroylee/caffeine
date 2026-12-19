@@ -23,12 +23,13 @@ from kokoro import KPipeline
 DEMO = Path(__file__).resolve().parents[2] / "demo"
 RATE = 24_000
 DURATION = 57
+SPEECH_TEMPO = 1.10
 
 # Each scene gives its time window and the phrases displayed as captions.
 SCENES = (
     (0, 5, ("Caffeine works with", "Paseo, Herdr, or Orca.")),
     (5, 10, ("Turn the way your team already works", "into a reusable Blueprint.")),
-    (10, 15, ("Add a check.", "Choose different models", "to build and review.")),
+    (10, 15, ("Set the runtime. Add a check.", "Choose models for build and review.")),
     (15, 21, ("Now you have a software factory,", "with Blueprints for different jobs.")),
     (21, 25, ("Add Benchmark to try", "new models for the build step.")),
     (25, 30, ("Replay three past tasks", "twice on each model,", "with the same checks.")),
@@ -51,7 +52,14 @@ def synthesize(pipeline, phrases, time_available):
         audio = speech.audio.numpy()
         duration = len(audio) / RATE
         if duration <= time_available:
-            return audio, speech.tokens
+            # Keep scene boundaries fixed so the YAML and charts stay readable.
+            faster = subprocess.run(
+                ["ffmpeg", "-loglevel", "error", "-f", "f32le", "-ar", str(RATE),
+                 "-ac", "1", "-i", "pipe:0", "-af", f"atempo={SPEECH_TEMPO}",
+                 "-f", "f32le", "pipe:1"],
+                input=audio.astype("<f4").tobytes(), capture_output=True, check=True,
+            )
+            return np.frombuffer(faster.stdout, dtype="<f4"), speech.tokens
         speed *= duration / time_available * 1.04
     raise ValueError(f"Narration exceeds its scene: {script}")
 
@@ -61,7 +69,7 @@ def time_captions(phrases, tokens, offset, stop):
     starts = []
     for phrase in phrases:
         first = next(remaining)
-        starts.append(offset + first.start_ts)
+        starts.append(offset + first.start_ts / SPEECH_TEMPO)
         spoken = first.text
         last = first
         while spoken != phrase:

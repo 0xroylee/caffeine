@@ -91,17 +91,28 @@
     </g>
     <g class="yaml-position">
       <g id="tour-yaml">
-        <rect x="5" y="7" width="464" height="282" rx="13" fill="var(--cb-espresso)" opacity=".22"/>
-        <rect width="464" height="282" rx="13" fill="var(--cb-night)" stroke="var(--cb-espresso)" stroke-width="5"/>
-        <path d="M0 61V13Q0 0 13 0H451Q464 0 464 13V61Z" fill="var(--cb-cream)" stroke="var(--cb-espresso)" stroke-width="5"/>
-        <text x="23" y="41" class="tour-mono">.caffeine/factory.yaml</text>
-        <circle cx="428" cy="31" r="9" fill="var(--cb-teal)" stroke="var(--cb-espresso)" stroke-width="3"/>
+        <rect x="5" y="7" width="464" height="242" rx="13" fill="var(--cb-espresso)" opacity=".22"/>
+        <rect width="464" height="242" rx="13" fill="var(--cb-night)" stroke="var(--cb-espresso)" stroke-width="5"/>
+        <path d="M0 55V13Q0 0 13 0H451Q464 0 464 13V55Z" fill="var(--cb-cream)" stroke="var(--cb-espresso)" stroke-width="5"/>
+        <text x="23" y="37" class="tour-mono">.caffeine/factory.yaml</text>
+        <circle cx="428" cy="27" r="9" fill="var(--cb-teal)" stroke="var(--cb-espresso)" stroke-width="3"/>
         <g class="yaml-code" xml:space="preserve">
-          <text x="24" y="119">x-caffeine:</text>
-          <text x="24" y="178">  requiredChecks:</text>
+          <text x="24" y="97">x-caffeine:</text>
+          <text x="24" y="137">  runtime: <tspan fill="var(--cb-yellow)">paseo</tspan></text>
           <g id="new-check">
-            <rect x="13" y="203" width="438" height="56" rx="6" fill="var(--cb-peach)"/>
-            <text x="24" y="241">    - unit-tests</text>
+            <text x="24" y="177">  requiredChecks:</text>
+            <rect x="13" y="189" width="438" height="42" rx="6" fill="var(--cb-peach)"/>
+            <text x="24" y="220">    - unit-tests</text>
+          </g>
+        </g>
+        <g id="build-worker">
+          <rect y="261" width="464" height="202" rx="13" fill="var(--cb-night)" stroke="var(--cb-espresso)" stroke-width="5"/>
+          <path d="M0 316v-42q0-13 13-13h438q13 0 13 13v42Z" fill="var(--cb-teal)" stroke="var(--cb-espresso)" stroke-width="5"/>
+          <text x="23" y="297" class="tour-mono" style="font-size:20px">.caffeine/workers/build/worker.md</text>
+          <g class="yaml-code" xml:space="preserve">
+            <text x="24" y="358">harness:</text>
+            <text x="24" y="399">  type: codex</text>
+            <text x="24" y="440">  model: <tspan fill="var(--cb-yellow)">gpt-6.2-sol</tspan></text>
           </g>
         </g>
       </g>
@@ -264,7 +275,7 @@
     let timeline;
     const motion = gsap.context(() => {
       timeline = gsap.timeline({ paused: true });
-      const hide = overlay.querySelectorAll(`.tour-note, .tour-board, #drawing, #step-Check, .assigned, #tour-yaml, #new-check, #reuse,
+      const hide = overlay.querySelectorAll(`.tour-note, .tour-board, #drawing, #step-Check, .assigned, #tour-yaml, #new-check, #build-worker, #reuse,
         #tour-modules, #benchmark, #upgrade, #trials, .trial-pass, .elapsed, #same-work, #fastest, #failure,
         #reject-row, #rejected, #winning-row, #winner, #policy, .rule-pass, #accepted, #applied, #after-build, #new-model`);
       gsap.set(hide, { autoAlpha: 0 });
@@ -315,12 +326,13 @@
         svgOrigin: '40 48', scale: 0.82, duration: reducedMotion ? 0 : 0.5, ease: 'power2.inOut',
       }, 9.58);
       show(beat('#tour-yaml'), 9.95, 14.7);
-      show(beat('#new-check'), 10.61);
-      show(beat('#step-Check'), 10.61);
+      show(beat('#new-check'), 11.36);
+      show(beat('#build-worker'), 12.13);
+      show(beat('#step-Check'), 11.36);
       timeline.fromTo(beat('#step-Build'), { x: 91 }, {
         x: 0, ease: 'power2.inOut', duration: reducedMotion ? 0 : 0.45,
-      }, 10.16);
-      overlay.querySelectorAll('.assigned').forEach((badge, i) => show(badge, 11.86 + i * 0.72));
+      }, 10.91);
+      overlay.querySelectorAll('.assigned').forEach((badge, i) => show(badge, 12.23 + i * 0.58));
       show(beat('#tour-plans'), 15.26, 20.63);
       // Zoom into the same two machines mounted below the build stage.
       const focus = (x, start, duration) => {
@@ -377,8 +389,9 @@
         }, start);
       };
       rise('.plan', 15.26, 170, 0.19);
-      rise('.assigned', 11.86, 28, 0.72);
-      rise('#step-Check', 10.61, -50);
+      rise('.assigned', 12.23, 28, 0.58);
+      rise('#build-worker', 12.13, 40);
+      rise('#step-Check', 11.36, -50);
       timeline.from(beat('#tour-yaml'), { x: 100, duration: 0.43, ease: 'power2.out' }, 9.95);
       rise('#benchmark', 21.59, 165);
       rise('#upgrade', 22.58, 165);
