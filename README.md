@@ -13,6 +13,8 @@
   <a href="#blueprint">Blueprint</a> ·
   <a href="#benchmark">Benchmark</a> ·
   <a href="#commands">Commands</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#references">References</a> ·
   <a href="https://github.com/0xroylee/caffeine/releases">Releases</a>
 </p>
 
@@ -335,7 +337,6 @@ Older scripts may use the deprecated `benchmark` alias for `bench`.
 | `caffeine performance import` | Import a matched trial for reporting. |
 | `caffeine performance report` | Compare saved performance samples by model. |
 
-<a id="faq"></a>
 <a id="installation-and-cost"></a>
 <a id="usage-and-permissions"></a>
 <a id="recovery"></a>
@@ -345,27 +346,27 @@ Older scripts may use the deprecated `benchmark` alias for `bench`.
 
 ## Documentation
 
-- [Chat installation and first task](docs/install-workdesk.md)
+| Topic | Caffeine guides |
+| --- | --- |
+| Getting started | [Install in chat and try a task](docs/install-workdesk.md) · [Open your first pull request](docs/delivery-handbook.md) |
+| Workflows | [Delivery, review, and triage](docs/executable-blueprints.md) · [Preview and share review Blueprints](docs/executable-blueprints.md#open-factory-review-blueprints) |
+| Performance | [Benchmark, adoption, and rollback](docs/benchmark-upgrade.md) · [Model performance and routing](docs/model-performance.md) · [Planning trial results](docs/planning-trial.md) |
+| Runtimes | [Paseo and Herdr](docs/runtime-adapter-plan.md#run-local-jobs) · [Orca setup](docs/orca.md) |
+| Integrations | [Slack and Lark](docs/plugins.md) · [Plugin contract](docs/plugin-contract.md) |
+| Troubleshooting | [CLI commands, costs, and recovery](docs/cli-reference.md) · [Bug FAQ](docs/bug-faq.md) |
+| Project | [Architecture](docs/architecture.md) · [Feature map](docs/feature-map.md) · [Release notes](docs/updates.md) |
+
+## References
+
 - <a id="set-up-a-product-project"></a>[Scripted project setup](scripts/setup-project.mjs)
-- [CLI reference, costs, and troubleshooting](docs/cli-reference.md)
-- [First pull request walkthrough](docs/delivery-handbook.md)
+- [Project settings](skills/intake-task/references/repo-config.md)
 - [Delivery permissions](skills/deliver-task/references/safety-boundaries.md#1-authorization)
-- [Blueprints for delivery, review, and triage](docs/executable-blueprints.md)
-- [Warp Open Factory Spec 0.2.0](https://github.com/warpdotdev/open-factory-spec/blob/131a6e04ef01c287967a0470a55a9cf48b05b907/SPEC.md)
-- [Preview and share review Blueprints](docs/executable-blueprints.md#open-factory-review-blueprints)
-- [Benchmark trials, adoption, and rollback](docs/benchmark-upgrade.md)
-- [Model performance and routing](docs/model-performance.md)
-- [Local jobs and runtime requirements](docs/runtime-adapter-plan.md#run-local-jobs)
-- [Slack and Lark integrations](docs/plugins.md)
-- [Lark progress and reports](runtime/lark/README.md#check-progress-and-reports)
+- [Run budgets](skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
 - [Review decisions](skills/deliver-task/references/review.md#decide-and-act)
 - [Screenshots and recordings](skills/deliver-task/references/review.md#visible-ui-captures)
-- [Run budgets](skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
-- [Project settings](skills/intake-task/references/repo-config.md)
-- [Architecture and components](docs/architecture.md)
-- [Feature map](docs/feature-map.md)
+- [Lark progress and reports](runtime/lark/README.md#check-progress-and-reports)
 - [Brand kit](brand/README.md)
-- [Release notes](docs/updates.md)
+- [Warp Open Factory Spec 0.2.0](https://github.com/warpdotdev/open-factory-spec/blob/131a6e04ef01c287967a0470a55a9cf48b05b907/SPEC.md)
 
 ## Contributing
 
