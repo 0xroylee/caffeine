@@ -55,6 +55,12 @@ Each accepted limit must name the finding, who accepted it, when, and the reason
 
 Report usage by role and by unit from the provider session files; subscription routes have no invoice, so give tokens, not money (Pi's `cost` field is an estimate at API list prices).
 
+### Read the tally
+
+For Paseo builds and fixes, use the `measurement` on submitted decisions in `paseo-state.json`. For reviews, use the reviewer's session file below. Review decisions have no `measurement`. Use session files for direct work and to fill gaps in recorded measurements. Count each turn once.
+
+`caffeine delivery status` and `caffeine workflow paseo current` show rounds and attempts left. Record fresh tokens used against the limit in the run record's budget line. No command prints used tokens against the limit for Codex and Pi sessions.
+
 - **Codex**: rollouts under `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, moved to `~/.codex/archived_sessions/` when the agent is archived. First line `session_meta.payload.cwd` identifies the worktree; the last `event_msg` with `payload.type == "token_count"` holds `info.total_token_usage` (`input_tokens`, `cached_input_tokens`, `output_tokens`, `reasoning_output_tokens`, `total_tokens`), cumulative for the session. `turn_context.payload.model` distinguishes the main model from `codex-auto-review` subagents.
 - **Pi**: `~/.pi/agent/sessions/--<cwd slug>--/*.jsonl`; sum `message.usage` (`input`, `output`, `cacheRead`, `cacheWrite`, `totalTokens`, `cost.total`) over assistant messages; `model_change` gives the model.
 - **Claude coordinator**: `~/.claude/projects/<cwd slug>/<session>.jsonl`; for `type == "assistant"` records take the largest `message.usage` snapshot per `message.id` (`input_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `output_tokens`) and sum; split by timestamp to isolate one run inside a longer session.

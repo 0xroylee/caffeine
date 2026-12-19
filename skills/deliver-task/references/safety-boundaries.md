@@ -89,7 +89,7 @@ This file is the single source for every boundary statement in this workflow. Gi
 
 1. Every unit has a budget line in the run record before its first implementer starts.
 2. Count uncached input and output against the token budget. Exclude cache reads. Use the [checkpoint review rules](review.md#continue-the-checkpoint). Count usage across all reviewers and checkpoints against the original unit.
-3. CAUTION: At resource exhaustion, check the [one-extension rule](kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts) before dispatch. Apply the required token increase once per eligible unit. Do not ask the user for more tokens. If the unit cannot continue, apply the recorded exhaustion action or the applicable sub-issue handoff.
+3. CAUTION: At resource exhaustion, check the [one-extension rule](kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts) before dispatch. Apply the required token increase once per eligible unit to intake's estimate. Only the requester can raise the requester's hard cap. Do not ask the requester for more tokens. If the unit cannot continue, apply the recorded exhaustion action or the applicable sub-issue handoff.
 4. A recurring failure triggers [diagnosis and automatic in-scope replanning](review.md#continue-the-checkpoint). Preserve all limits. Never waive a blocker or start dependent work without a pass.
 
 ## 7. Publication
