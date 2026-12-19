@@ -32,7 +32,7 @@ Launch only if no owner is recorded and the invoker cannot be reused. Supply the
 Use the [managed coordinator command](paseo.md#coordinator) for the selected runtime.
 
 1. The invoker saves the raw launch receipt and the known IDs: agent ID, attempt token, selected effort and requested route. Record the native session ID with the launch receipt.
-2. The invoker verifies the exact `READY <token>` reply by the "Launch" row in `launch-gate.md`.
+2. The invoker verifies the `READY <token>` reply by the "Launch" row in `launch-gate.md`.
 3. The invoker appends the observed route and the matched `requestRef` to the run record.
 4. The invoker sends the handoff packet after step 3. The packet holds the absolute host path to `SKILL.md`, the run record path, role, token, objective, workspace, constraints and quoted authorization.
 5. The packet tells the child to read `SKILL.md` now and each reference at its stage. The child does not rely on automatic skill discovery.

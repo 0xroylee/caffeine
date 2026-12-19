@@ -233,6 +233,8 @@ if(name==="codex" && reviewer && !args.includes('sandbox_mode="read-only"')) pro
 if(reviewer && fs.existsSync(path.join(home,"fail-orca-release")))
   fs.writeFileSync(path.join(home,"fail-orca-inventory"),"yes");
 let response = ready || (reviewer ? reviewLines.join("\n")+"\nVERDICT: PASS" : success ? "Fixture rationale.\n"+success : "Hosted fixture report.");
+if(ready && fs.existsSync(path.join(home,"ready-period"))) response += ".";
+if(ready && fs.existsSync(path.join(home,"ready-extra"))) response += " ok";
 const rejectNative=path.join(home,"reject-native-review");
 if(reviewer && fs.existsSync(rejectNative)) {
   fs.unlinkSync(rejectNative);
