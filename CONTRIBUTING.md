@@ -71,7 +71,7 @@ For a first-party integration, check its interfaces against [Plugin Contract v1]
 
 Focused tests run together in one Ubuntu job. **CI / required** checks that every selected job passed and only unselected jobs were skipped. To exercise the selector and gate locally after installing dependencies, run `node --test tests/ci-checks.test.mjs`.
 
-Every push to `main` runs full CI. Three Ubuntu jobs split the runtime tests. A fourth runs lint, type checks, bundle checks, runtime parity, repository tests and archive size checks. The PR summary compares [bundle bytes and direct dependencies](scripts/bundle-report.mjs) against the base using the same Bun version. All four jobs and core isolation must pass. Only [release preview](#preview-a-release) runs the installer tests and macOS checks in Actions.
+Every push to `main` runs full CI. One Ubuntu job runs the entire runtime suite with `bun run test:runtime`. The parity job runs lint, type checks, bundle checks, runtime parity, repository tests and archive size checks. The PR summary compares [bundle bytes and direct dependencies](scripts/bundle-report.mjs) against the base using the same Bun version. Both jobs and core isolation must pass. Only [release preview](#preview-a-release) runs the installer tests and macOS checks in Actions.
 
 Run the commands in each workspace’s `AGENTS.md` from the repository root. Edit the TypeScript sources and run `bun run build` before testing generated Node commands. The Lark, GitHub and Paseo fixtures use temporary files and need no credentials.
 
@@ -81,8 +81,6 @@ Run the commands in each workspace’s `AGENTS.md` from the repository root. Edi
 - After a full build, run `bun run parity` to check Node bundles against saved outputs and compare selected commands with their Bun source. The Node child runs without Bun on its `PATH`. Run `bun run bench` for the [initial delivery benchmark](packages/core/src/bench/initial-delivery.ts).
 
 `bun run test` builds the full runtime, runs the runtime’s Bun tests, then runs the repository’s Node tests. The [root command test](tests/root-commands.test.mjs) checks build flags, ordering and early exit with stubbed tools. `bun run check` runs lint, type checking, a full build, both test suites and bundle validation in that order. It stops at the first failure and reuses the build throughout.
-
-To replay one shard, run `bun test ./tests/runtime --shard=1/3 --parallel=2 --timings=.github/bun-test-timings.json` with the shard number from CI. The [timing hints](.github/bun-test-timings.json) estimate slower files in milliseconds. Bun still discovers new tests automatically.
 
 ## Check the Node archive
 

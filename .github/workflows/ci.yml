@@ -48,7 +48,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.jobs) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.suite == 'runtime' && 60 || 30 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,8 +75,9 @@ jobs:
           if [ ! -f "$base/bun.lock" ]; then base="$base/automation/caffeine"; fi
           (cd "$base" && bun install --frozen-lockfile --ignore-scripts && bun scripts/build.ts)
           node scripts/bundle-report.mjs "$base" >> "$GITHUB_STEP_SUMMARY"
-      - if: matrix.shard
-        run: bun test ./tests/runtime --shard=${{ matrix.shard }} --parallel=2 --timings=.github/bun-test-timings.json
+      - name: Run all runtime tests
+        if: matrix.suite == 'runtime'
+        run: bun run test:runtime
       - if: matrix.suite == 'parity' || needs.changes.outputs.mode == 'source'
         run: bun run check:bundles
       - name: Run selected runtime tests
