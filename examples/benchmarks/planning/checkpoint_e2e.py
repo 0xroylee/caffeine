@@ -60,7 +60,7 @@ def main():
     menu = repo / "menu.json"
     save(menu, {"macOS": "mac.md"})
     (repo / ".caffeine").mkdir()
-    (repo / ".caffeine/factory.yaml").write_text("""schemaVersion: "0.1"
+    (repo / ".caffeine/factory.yaml").write_text("""schemaVersion: "0.2.0"
 name: fixture
 repositories: []
 workerDefaults: {model: auto}

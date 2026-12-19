@@ -69,6 +69,61 @@ caffeine blueprint run review --repo . --base main --brief /tmp/brief.txt --run 
 
 The output is a report, saved in `report.json` outside the checkout. Repeating the same request returns the saved report using its pinned Blueprint and model. If a request was interrupted before the report arrived, inspect that attempt before using a new run directory. Advisory results cannot authorize a delivery or replace independent verification.
 
+### Open Factory review Blueprints
+
+New factories use [Open Factory Spec 0.2.0](https://github.com/warpdotdev/open-factory-spec/tree/131a6e04ef01c287967a0470a55a9cf48b05b907). Existing `"0.1"` projects can keep their version. See [project settings](../skills/intake-task/references/repo-config.md) for migration and the supported fields.
+
+The [TLA review](../blueprints/tla-review.yaml) and [overbuilding audit](../blueprints/agent-overbuilding-audit.yaml) each contain the value of a Factory's `blueprint` key. The version belongs in the enclosing factory or export manifest. Each stage has a worker, prompt and outgoing `to`. Labels and summaries use `displayName` and `description`. Only role labels and card tones use `x-caffeine`.
+
+Use `caffeine board --blueprint FILE --view blueprint --snapshot` with either graph, a factory containing an inline graph, or an older board file with integer `schemaVersion: 1`. Open Factory preview supports flat stages, a single start target, local worker IDs and inline prompts. It reads the graph only. A saved run still shows its pinned graph.
+
+For a local review, pass the graph file to `caffeine job start --brief FILE`. One worker follows the entire brief. These review graphs lack the typed actions and mandatory checks for [delivery](#what-the-project-controls). They cannot replace the delivery graph.
+
+#### Sharing with Warp
+
+The [export manifest](../warp-factory-component-exports.yaml) groups both graphs with a [foreman](../workers/coordinator-long/worker.md) and [review worker](../workers/review/worker.md). In a Warp environment with shared-source support, select the bundle in `imports/caffeine.yaml`. Replace `REVISION` with the 40-character commit ID containing these files.
+
+```yaml import
+source: 0xroylee/caffeine@REVISION
+bundles: [reviews]
+```
+
+Use this example in the consuming Warp factory with the imported foreman as its only foreman.
+
+```yaml consumer
+schemaVersion: "0.2.0"
+name: review
+repositories: [{owner: acme, name: storefront}]
+workerDefaults: {model: auto}
+blueprint:
+  extends: caffeine/tla-review
+```
+
+The published schemas cover the import, manifest, worker frontmatter and graph inside a factory. Native Warp lookup and execution remain unverified. Caffeine reads committed local settings and rejects remote imports, inherited components and hook declarations before delivery. Resolve those in a runtime that supports them.
+
+### Review TLA-ts models
+
+The shipped [TLA review Blueprint](../blueprints/tla-review.yaml) is an opt-in brief for a [local worker job](runtime-adapter-plan.md#run-local-jobs). Use a worker with shell and file tools. It runs only the TypeScript project's existing TLA-ts models, rechecks failures on the base when comparable, and saves a read-only review and logs outside the checkout. It works independently of delivery.
+
+Set the paths to your TypeScript checkout and to the Blueprint in your Caffeine source checkout or extracted release. Copy the brief outside the checkout and append the comparison commit and candidate commit as YAML comments. Both may be Git refs or commit IDs.
+
+```sh
+checkout=/path/to/typescript-project
+blueprint=/path/to/caffeine/blueprints/tla-review.yaml
+base=origin/main
+candidate=HEAD
+
+review_dir=$(mktemp -d)
+brief="$review_dir/tla-review.yaml"
+cp "$blueprint" "$brief"
+printf '\n# Review base: %s\n# Review candidate: %s\n' "$base" "$candidate" >> "$brief"
+
+caffeine board --blueprint "$brief" --view blueprint --snapshot
+caffeine job start --checkout "$checkout" --key tla-review-001 --brief "$brief" --json
+```
+
+Board preview is available in full and core-only builds. Omit the candidate comment to review the working tree, including local changes. Omit the base comment to compare with the merge base against the locally known default branch. With both omitted, pass the shipped YAML directly as `--brief`. For a new review, use a fresh job key. To retry a start, reuse the same key and brief contents. Use `caffeine job status JOB_ID --json` to check progress and find the bound worker. The worker's final reply gives the report and log paths.
+
 ### Events and schedules
 
 Preview the same trigger flags you plan to run. For a scheduled preset, the preview shows the expression and whether the current UTC minute matches. JSON output includes `schedule.expression`, `schedule.timezone` and `schedule.due`. A preview with only `--trigger` checks whether the preset supports that trigger.
@@ -130,7 +185,7 @@ This changes where inspection starts. Every required reviewer still verifies the
 
 ## What the project controls
 
-The supported Open Factory 0.1 subset uses a root `worker`, `start.to` and flat `stages`. A stage declares its worker, prompt, optional display name, typed action in `x-caffeine.action` and outgoing `to`. Use a single destination for unconditional success, or a list of `{when, stage}` entries. Conditions are the exact outcomes `pass`, `fail` and `missing`. Free text in a prompt is guidance. It cannot grant permissions or add commands.
+The supported Open Factory 0.2.0 subset (also accepted for 0.1 projects) uses a root `worker`, `start.to` and flat `stages`. A stage declares its worker, prompt, optional display name, typed action in `x-caffeine.action` and outgoing `to`. Use a single destination for unconditional success, or a list of `{when, stage}` entries. Conditions are the exact outcomes `pass`, `fail` and `missing`. Free text in a prompt is guidance. It cannot grant permissions or add commands.
 
 | Action | Worker role | Required transitions |
 | --- | --- | --- |
