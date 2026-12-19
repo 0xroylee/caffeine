@@ -4,6 +4,12 @@
 
 ![Caffeine. Requests in. Reviewed pull requests out.](social/readme-hero.svg)
 
+## Caffeine Factory Tour
+
+Open [the demo](demo/index.html) in a browser and select **Run tour**. See how to turn your workflow into reusable [Blueprints](../docs/executable-blueprints.md), add a required check in YAML, choose models by role, and add [Benchmark and Upgrade](../docs/benchmark-upgrade.md). The tour follows two optional modules. Benchmark replays three tasks twice per model. Upgrade rules out the fastest model after a test failure and selects a qualifying model for the next build. The chart uses illustrative results for a worker substitution on Paseo with automatic adoption enabled. Herdr and Orca also support prompt trials. The closing scene shows the goal of automatically discovering new technology. “Built for 100× development” describes the ambition behind the factory.
+
+The [demo folder](demo/) is a standalone static site. Serve it with `npx serve brand/demo` from the repository root or upload its contents together to a static host. The player bundles GSAP, the fonts, and the [Kokoro narration](scripts/tour-voice/README.md). The arrow keys seek five seconds and Escape returns to the opening illustration.
+
 ## Choose an asset
 
 | Use | Files |

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fffbf3">
+  <meta name="description" content="Caffeine turns your existing Paseo, Herdr, or Orca workflow into a reusable software factory where you can mix models, benchmark changes, and automate upgrades.">
+  <title>Caffeine Factory Tour</title>
+  <link rel="icon" href="assets/favicon.svg">
+  <link rel="stylesheet" href="assets/tokens.css">
+  <link rel="stylesheet" href="tour.css">
+  <link rel="stylesheet" href="motion.css">
+  <script defer src="assets/gsap.min.js"></script>
+  <script defer src="story.js"></script>
+  <script defer src="factory.js"></script>
+  <script defer src="motion.js"></script>
+  <script defer src="tour.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="play-icon" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 4.3Q5 .9 8 2.7l13 7.6q2.7 1.7 0 3.4L8 21.3Q5 23 5 19.7Z"/></symbol>
+    <symbol id="pause-icon" viewBox="0 0 24 24"><path stroke-width="5" d="M7 5v14M17 5v14"/></symbol>
+    <symbol id="replay-icon" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1.1 7M3 4v6h6"/></symbol>
+    <symbol id="volume-icon" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2zM16 9q3 3 0 6m3-10q6 7 0 14"/></symbol>
+    <symbol id="mute-icon" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2zM16 9l6 6m0-6-6 6"/></symbol>
+    <symbol id="external-icon" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+  </svg>
+  <header>
+    <a class="brand" href="https://github.com/0xroylee/caffeine"><img src="assets/lockup.svg" width="192" height="40" alt="Caffeine"></a>
+    <a class="github intro" href="https://github.com/0xroylee/caffeine">GitHub <svg class="icon" aria-hidden="true"><use href="#external-icon"/></svg></a>
+    <button id="exit" class="watch" title="Exit tour (Esc)" aria-label="Exit tour">
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
+    </button>
+  </header>
+  <main>
+    <div class="intro heading">
+      <h1>Build your software <span>factory<svg aria-hidden="true" viewBox="0 0 248 19" preserveAspectRatio="none">
+        <path d="M4 15Q110-1 242 9Q127 5 71 16" stroke="#36b49a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </svg></span></h1>
+      <p>Caffeine turns your existing Paseo, Herdr, or Orca workflow into a reusable software factory where you can mix models, benchmark changes, and automate upgrades.</p>
+    </div>
+    <div id="scene">
+      <div id="stage" role="img" aria-label="Caffeine turns your workflow into a reusable Blueprint. Add a unit test check in YAML, choose models by role, and compare build times with Benchmark before enabling Upgrade. The final scene shows the vision for automatic discovery."></div>
+      <div id="finish" hidden>
+        <img src="assets/lockup.svg" width="336" height="70" alt="Caffeine">
+        <strong>Get your Caffeine today</strong>
+        <div class="install-command">
+          <small>Planned npm command</small>
+          <code>npx getcaffeine@latest</code>
+        </div>
+        <a class="primary" href="https://github.com/0xroylee/caffeine#quick-start">Quick start <svg class="icon" aria-hidden="true"><use href="#external-icon"/></svg></a>
+        <button id="again"><svg class="icon" aria-hidden="true"><use href="#replay-icon"/></svg> Replay tour</button>
+      </div>
+    </div>
+    <div class="intro launch">
+      <button class="primary" id="run" disabled>
+        <svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg> Run tour
+        <span class="duration">0:57</span>
+      </button>
+      <span class="note" aria-hidden="true">
+        <svg viewBox="0 0 80 40"><path d="M74 30Q28 39 8 7M9 22 7 6l17 1" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Sound on!
+      </span>
+    </div>
+    <noscript>Turn on JavaScript to play the illustrated tour.</noscript>
+    <div class="watch" id="captions"></div>
+    <div class="watch" id="controls" role="group" aria-label="Tour playback">
+      <button id="toggle" aria-label="Play" title="Play"><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button>
+      <span id="time">0:00</span>
+      <input id="seek" type="range" min="0" max="57" step=".01" value="0" aria-label="Tour position" aria-valuetext="0:00 of 0:57">
+      <span>0:57</span>
+      <button id="volume" aria-label="Mute" title="Mute"><svg class="icon" aria-hidden="true"><use href="#volume-icon"/></svg></button>
+      <button id="cc" aria-pressed="true" aria-label="Captions" title="Captions"><span>CC</span></button>
+    </div>
+    <div id="notice" class="watch" role="status"></div>
+  </main>
+  <audio id="narration" preload="auto" src="voice.mp3"></audio>
+</body>
+</html>
