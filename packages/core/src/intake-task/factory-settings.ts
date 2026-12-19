@@ -11,7 +11,7 @@ import { resolveRoutes, validateOverride } from "../routes/resolve.ts";
 import type { RoleId, RouteLayer, RouteOverride, RouteLayers } from "../routes/resolve.ts";
 
 const roles = ["coordinator-short", "coordinator-long", "plan", "plan-specialist", "build", "build-mechanical", "review"] as const;
-const specPaths = ["workers", "skills", "stages", "automations", "runners", "webhooks"];
+const specPaths = ["workers", "skills", "stages", "automations", "runners", "webhooks", "imports", "routers"];
 type Entry = { mode: string; type: string; id: string };
 type Obj = Record<string, unknown>;
 const fail = (path: string, message: string): never => { throw new Error(`${path}: ${message}`); };
@@ -189,8 +189,14 @@ export function yaml(text: string, path: string): Obj {
 function factory(text: string, p: string): {requiredChecks: string[]; reviewScopes?: ReviewScope[]; runtime?: RuntimeName; blueprint?: unknown; blueprints?: BlueprintDefinitions; publication?: { plugin: "github-publication" | "file-publication" }; routing?: Routing; workflowPolicy?: WorkflowPolicy} {
   const f = yaml(canonicalYamlFile(text, p), p);
   for (const [k, value] of Object.entries(f)) if (k !== "x-caffeine" && k !== "blueprint") noNestedNamespace(value, p);
-  fields(f, ["schemaVersion", "name", "description", "repositories", "codeForges", "workerDefaults", "x-caffeine", "blueprint"], ["secrets", "mcpServers", "networkPolicy", "cloudProviders", "integrations", "scorerDefaults"], p);
-  if (f.schemaVersion !== "0.1") fail(p, 'schemaVersion must be the string "0.1".');
+  if (f.schemaVersion !== "0.1" && f.schemaVersion !== "0.2.0")
+    fail(p, 'schemaVersion must be the string "0.1" or "0.2.0".');
+  if (f.schemaVersion === "0.2.0" && Object.hasOwn(f, "agentDefaults")) {
+    if (Object.hasOwn(f, "workerDefaults")) fail(p, "workerDefaults and agentDefaults are mutually exclusive.");
+    f.workerDefaults = f.agentDefaults;
+    delete f.agentDefaults;
+  }
+  fields(f, ["schemaVersion", "name", "description", "repositories", "codeForges", "workerDefaults", "x-caffeine", "blueprint"], ["secrets", "mcpServers", "networkPolicy", "cloudProviders", "integrations", "scorerDefaults", "hooks", "extends"], p);
   string(f.name, p);
   if (f.description != null && typeof f.description !== "string") fail(p, "invalid description.");
   if (!Array.isArray(f.repositories)) fail(p, "repositories must be a list.");
@@ -207,6 +213,7 @@ function factory(text: string, p: string): {requiredChecks: string[]; reviewScop
     if ((f.codeForges as unknown[]).length > 1 && repos.some(item => !Object.hasOwn(item as Obj, "codeForge"))) fail(p, "repositories require codeForge when codeForges has multiple entries.");
   }
   const d = object(f.workerDefaults, p);
+  if (Object.hasOwn(d, "hooks")) fail(p, "Caffeine does not act on workerDefaults.hooks.");
   if (d.model !== "auto" || Object.keys(d).some(k => k === "x-caffeine" || (k !== "model" && !k.startsWith("x-")))) fail(p, "workerDefaults must be {model: auto}; a literal default would move every unlisted role onto one model.");
   const ext = f["x-caffeine"] === undefined ? {} : object(f["x-caffeine"], p);
   if (Object.keys(ext).some(k => k !== "requiredChecks" && k !== "reviewScopes" && k !== "runtime" && k !== "workflowPolicy" && k !== "routing" && k !== "blueprints" && k !== "publication")) fail(p, "unknown field x-caffeine.");
@@ -269,7 +276,7 @@ function worker(text: string, p: string, role: RoleId): RouteOverride | undefine
   if (/[^ \t\n]/.test(body)) fail(p, "Caffeine does not act on the worker body; remove it.");
   const w = yaml(settings, p);
   for (const [k, value] of Object.entries(w)) if (k !== "x-caffeine") noNestedNamespace(value, p);
-  fields(w, ["description", "workerRole", "model", "harness", "x-caffeine"], ["spawnableBy", "runner", "secrets", "mcpServers", "requiredRepos", "networkPolicy"], p);
+  fields(w, ["description", "workerRole", "model", "harness", "x-caffeine"], ["spawnableBy", "runner", "secrets", "mcpServers", "requiredRepos", "networkPolicy", "hooks", "extends", "params"], p);
   if (w.description != null && typeof w.description !== "string") fail(p, "invalid description.");
   if (role === "coordinator-long" && w.workerRole !== "foreman") fail(p, "missing lead worker (workerRole: foreman).");
   if (role !== "coordinator-long" && w.workerRole === "foreman") fail(p, "second lead worker.");

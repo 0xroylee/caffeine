@@ -112,7 +112,7 @@ const defaults: Record<string, Stage> = {
 };
 export const defaultBlueprint: Blueprint = complete("plan", defaults);
 
-/** Resolve only the executable flat-leaf subset of Open Factory Spec 0.1. */
+/** Resolve only the executable flat-leaf subset shared by Open Factory Spec 0.1 and 0.2.0. */
 export function resolveBlueprint(
   raw: unknown,
   requiredChecks: readonly string[],
