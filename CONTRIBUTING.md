@@ -40,7 +40,7 @@ For core only, omit `--omit=optional` and replace both `--minimal` flags with `-
 
 The [build script](scripts/build.ts) minifies Node entry points and shares code across commands. Package every path in `.node-runtime`, including the generated chunks. The `intake-task` scripts share their own chunks so the skill directory can still be copied separately.
 
-From the root, run `bun run check:bundles` with the build’s profile flag to verify the manifest, file contents and uncompressed size. The limits are 880 KiB for minimal, 928 KiB for core only and 1,280 KiB for full. Each limit includes the Pi extension and counts each chunk once. The performance CLI's 24 KiB limit includes its shared imports.
+From the root, run `bun run check:bundles` with the build’s profile flag to verify the manifest, file contents and uncompressed size. The limits are 880 KiB for minimal, 960 KiB for core only and 1,280 KiB for full. Each limit includes the Pi extension and counts each chunk once. The performance CLI's 24 KiB limit includes its shared imports.
 
 The [Core isolation workflow](.github/workflows/core-isolation.yml) builds with required dependencies alone, then tests both reduced builds with their omitted source directories removed. The [isolation tests](tests/runtime/core-only.test.ts) check the two required dependencies, reporting imports and the [24 KiB performance CLI limit](docs/bug-faq.md#why-did-the-performance-cli-bundle-grow-to-197-kb). The [live Lark regression check](runtime/lark/README.md#verify-saved-deliveries-against-lark) runs separately on a configured host.
 
@@ -85,7 +85,7 @@ To replay one shard, run `bun test ./tests/runtime --shard=1/3 --parallel=2 --ti
 
 ## Check the Node archive
 
-The [packager](scripts/package-runtime.sh) takes installation files, skills, profiles, guides, [Blueprints](blueprints/README.md) and runtime resources from the release commit. Each profile builds in a temporary directory so packaging preserves the local build. The archive includes every file in its runtime manifest. The delivery benchmark still reads its dispatch fixture at runtime. The archive keeps that fixture and the README artwork. [Documentation links](scripts/release/archive-docs.mjs) to omitted files point to the same commit on GitHub.
+The [packager](scripts/package-runtime.sh) takes installation files, skills, profiles, guides, the [built-in preset config](blueprints/presets.json), the [audit Blueprint](blueprints/agent-overbuilding-audit.yaml) and runtime resources from the release commit. Each profile builds in a temporary directory so packaging preserves the local build. The archive includes every file in its runtime manifest. The delivery benchmark still reads its dispatch fixture at runtime. The archive keeps that fixture and the README artwork. [Documentation links](scripts/release/archive-docs.mjs) to omitted files point to the same commit on GitHub.
 
 From a clean checkout, run the archive checks used in release preview. Full CI passes `--size-only` before each archive path to stop after checking compressed and expanded sizes.
 
@@ -121,7 +121,14 @@ Every bundled skill follows the [authoring guide](skills/author-skill/SKILL.md).
 
 ## Audit tests and agent instructions
 
-Use the [agent overbuilding audit Blueprint](blueprints/agent-overbuilding-audit.yaml) and its [run instructions](docs/agent-overbuilding-audit.md) to check what tests and `AGENTS.md` instructions protect before proposing removals.
+From the Caffeine checkout, preview the [agent overbuilding audit Blueprint](blueprints/agent-overbuilding-audit.yaml) and send it as a self-contained brief to your configured worker.
+
+```sh
+caffeine board --blueprint blueprints/agent-overbuilding-audit.yaml --view blueprint --snapshot
+caffeine job start --checkout . --key overbuilding-audit-001 --brief blueprints/agent-overbuilding-audit.yaml
+```
+
+Use a fresh key for each audit and when starting with a revised brief. On retries, reuse the key with the same checkout and brief.
 
 ## Benchmark two versions of a skill
 

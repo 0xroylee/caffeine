@@ -50,7 +50,7 @@ done
 test -f "tests/runtime/fixtures/dispatch-paseo.ts"
 test -f "$pkg/workers/herdr-submit.ts"
 test -f docs/delivery-handbook.md
-test -f blueprints/README.md
+test -f blueprints/presets.json
 test -f blueprints/agent-overbuilding-audit.yaml
 test -f examples/benchmarks/build-runner/runner.mjs
 test -f settings/claude.json
@@ -71,7 +71,13 @@ if [ "$#" -eq 3 ]; then
 fi
 "$caffeine" --help
 "$caffeine" job --help
-"$caffeine" blueprint list --json | grep -q "ticket.ready"
+XDG_CONFIG_HOME="$scratch/config" "$caffeine" blueprint list --json > "$scratch/presets.json"
+node --input-type=module -e '
+    import assert from "node:assert/strict";
+    import { readFileSync } from "node:fs";
+    import catalog from "./blueprints/presets.json" with { type: "json" };
+    assert.deepEqual(JSON.parse(readFileSync(process.argv[1], "utf8")), catalog);
+' "$scratch/presets.json"
 if [ "$profile" = minimal ]; then
     test ! -e "$pkg/lark"
     test ! -e "$pkg/workflow/board.mjs"

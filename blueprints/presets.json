@@ -1,0 +1,17 @@
+[
+  {
+    "name": "delivery",
+    "description": "Deliver a confirmed change through the existing review gates",
+    "triggers": ["manual", "ticket.ready", "schedule"]
+  },
+  {
+    "name": "review",
+    "description": "Review a diff against a brief without changing files",
+    "triggers": ["manual", "pull_request.opened", "schedule"]
+  },
+  {
+    "name": "triage",
+    "description": "Investigate a ticket and recommend a next step",
+    "triggers": ["manual", "ticket.created", "schedule"]
+  }
+]
