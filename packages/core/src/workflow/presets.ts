@@ -1,40 +1,28 @@
+import catalog from "../../../../blueprints/presets.json" with { type: "json" };
 import type { Task } from "../intake-task/repo-config.ts";
 import { runtimeName } from "../shared/runtime-selection.ts";
 
-export const deliveryPreset = {
-  name: "delivery",
-  description: "Deliver a confirmed change through the existing review gates",
-  triggers: ["manual", "ticket.ready", "schedule"],
-} as const;
-
-export const presets = [
-  deliveryPreset,
-  {
-    name: "review",
-    description: "Review a diff against a brief without changing files",
-    triggers: ["manual", "pull_request.opened", "schedule"],
-  },
-  {
-    name: "triage",
-    description: "Investigate a ticket and recommend a next step",
-    triggers: ["manual", "ticket.created", "schedule"],
-  },
-] as const;
-export type Preset = (typeof presets)[number]["name"];
+export const deliveryPresetName = "delivery";
+export type Preset = typeof deliveryPresetName | "review" | "triage";
+export const presets = catalog as readonly {
+  name: Preset;
+  description: string;
+  triggers: readonly string[];
+}[];
 
 export function selectPreset(name: string, trigger: string) {
   const preset = presets.find((entry) => entry.name === name);
   if (!preset) throw new Error(`Unknown blueprint: ${name}`);
-  if (!(preset.triggers as readonly string[]).includes(trigger))
+  if (!preset.triggers.includes(trigger))
     throw new Error(`Unsupported trigger for ${name}: ${trigger}`);
   return { name: preset.name, trigger };
 }
 
 // A delivery adapter must never accept an advisory preset as a writer.
 export function selectDelivery(name: string, trigger: string) {
-  const selection = selectPreset(name, trigger);
-  if (selection.name !== "delivery") throw new Error("Expected delivery preset.");
-  return deliveryPreset.name;
+  const { name: preset } = selectPreset(name, trigger);
+  if (preset !== deliveryPresetName) throw new Error("Expected delivery preset.");
+  return preset;
 }
 // The ticket worker supplies only these task fields; project settings remain effective.
 export function ticketTask(input: unknown, host = false): Task {
@@ -43,12 +31,11 @@ export function ticketTask(input: unknown, host = false): Task {
   const task = input as Record<string, unknown>;
   if (Object.keys(task).some((key) => !["runtime", "reviewScopes", "requiredChecks"].includes(key)))
     throw new Error("ticket.ready task contains an unsupported override.");
+  const { requiredChecks } = task;
   if (
-    !Array.isArray(task.requiredChecks) ||
-    !(
-      task.requiredChecks.length === 0 ||
-      (task.requiredChecks.length === 1 && task.requiredChecks[0] === "confirmed-acceptance")
-    )
+    !Array.isArray(requiredChecks) ||
+    requiredChecks.length > 1 ||
+    (requiredChecks.length === 1 && requiredChecks[0] !== "confirmed-acceptance")
   )
     throw new Error(
       "ticket.ready requiredChecks must be empty or contain only confirmed-acceptance.",
@@ -65,7 +52,7 @@ export function ticketDeliveryChoice(accepted: string) {
   const runtime = field("Delivery runtime");
   return {
     runtime: runtime === undefined ? undefined : runtimeName(runtime.toLowerCase()),
-    blueprint: field("Delivery blueprint") ?? deliveryPreset.name,
+    blueprint: field("Delivery blueprint") ?? deliveryPresetName,
     reviewScopes: field("Review scopes"),
   };
 }
