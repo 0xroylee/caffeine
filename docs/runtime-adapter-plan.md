@@ -33,6 +33,14 @@ Pi is the first fixture provider because both backends can run it and its native
 
 The Caffeine package requires Node.js 24 or later and Bun 1.4.4 or later. The design environment uses Node.js 24.7.0 and Bun 1.4.4. V1 acceptance covers the pinned backend versions above. Other versions, platforms, remote hosts and Herdr agent types need their own compatibility runs. [Package requirements](../package.json)
 
+## Blueprint verification
+
+| Preset | Outcome | Paseo verification | Herdr verification | Orca verification |
+| --- | --- | --- | --- | --- |
+| `delivery` | Reviewed local change or separately authorized PR | Live GitHub PR. Local delivery tested with a simulated host. | Live local delivery and PR workflow with a local Git remote and file publisher. GitHub tested with a controlled double. | Tested with a controlled double |
+| `review` | Read-only review report | Tested with simulated hosts | Tested live through a linked default | Tested with a controlled double |
+| `triage` | Read-only ticket recommendation | Tested with simulated hosts | Tested live through a linked default | Tested with a controlled double |
+
 ## Check runtime compatibility
 
 Use `caffeine runtime check` before starting work. It reads settings locally, without launching an agent, connecting to a daemon or creating a job. It reports whether Caffeine supports the operation. Live host and model availability still need their own checks.

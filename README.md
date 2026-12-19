@@ -7,8 +7,9 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="docs/delivery-handbook.md">First pull request</a> ·
-  <a href="docs/cli-reference.md">CLI reference</a> ·
+  <a href="#blueprint">Blueprint</a> ·
+  <a href="#benchmark">Benchmark</a> ·
+  <a href="#commands">Commands</a> ·
   <a href="https://github.com/0xroylee/caffeine/releases">Releases</a>
 </p>
 
@@ -18,7 +19,9 @@
 <a id="why-coffee-bean-factory"></a>
 <a id="why-caffeine"></a>
 
-Describe a change in Codex or Claude Code. Caffeine drafts a brief for your approval, then runs the project checks and independent review before delivering a local change or opening an authorized pull request.
+Caffeine turns a request or GitHub issue into a reviewed code change. Once you approve the brief, Caffeine coordinates coding agents, runs your project’s checks, and gets an independent review. Keep the change local or authorize a pull request.
+
+Define the workflow with **Blueprint**, compare versions on the same tasks with **Benchmark**, and adopt a proven improvement with **Upgrade**.
 
 <a id="workflows"></a>
 <a id="components"></a>
@@ -27,7 +30,7 @@ Describe a change in Codex or Claude Code. Caffeine drafts a brief for your appr
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="brand/social/core-workflow-dark.svg">
-    <img src="brand/social/core-workflow.svg" alt="Blueprint defines how to work. Benchmark compares results. Upgrade applies improvements to the next Blueprint." width="520">
+    <img src="brand/social/core-workflow.svg" alt="Blueprint defines how to work. Benchmark compares results. Upgrade applies improvements to the next Blueprint." width="360">
   </picture>
 </p>
 
@@ -37,7 +40,9 @@ Describe a change in Codex or Claude Code. Caffeine drafts a brief for your appr
 
 ## Quick start
 
-Open **Codex** or **Claude Code** in your project or an empty folder. Paste this into chat.
+### 1. Install Caffeine
+
+Open **Codex** or **Claude Code** in your project or an empty folder. Paste this prompt into chat.
 
 ```text
 Set up Caffeine for this assistant using this guide.
@@ -45,7 +50,28 @@ https://github.com/0xroylee/caffeine/raw/main/docs/install-workdesk.md
 Ask before changing my project. Then suggest a first task in chat.
 ```
 
-Caffeine installs for that assistant and suggests project setup changes. Reply `Apply all`, `Only 1 and 3`, or `Skip all`. Every option ends with a suggested first task and a check you can discuss in chat. [Chat setup guide](docs/install-workdesk.md)
+Caffeine installs for the assistant you’re using. Review its numbered suggestions for your project. Reply `Apply all`, `Only 1 and 3`, or `Skip all`. You’ll get a suggested first task even if you skip all edits. [Setup guide](docs/install-workdesk.md)
+
+<a id="3-try-a-brief-in-chat"></a>
+<a id="try-a-request"></a>
+
+### 2. Run intake
+
+Paste this into the same chat. You can replace “the task you suggested” with a request or an issue URL.
+
+```text
+Use intake-task in intake-only mode for the task you suggested.
+Ask me about anything that changes the scope. Draft a brief with the goal,
+what will change, and how we’ll verify it. Keep it in chat and stop for my approval.
+```
+
+You should see a brief you can revise without changing files or creating an issue. In a new chat, start with `$intake-task` in Codex or `/intake-task` in Claude Code.
+
+<a id="your-first-pull-request-in-three-steps"></a>
+<a id="optional-lark-plugin"></a>
+<a id="choose-your-setup"></a>
+
+When you’re ready to build, configure a [runtime](#supported-runtimes-and-models) and confirm the brief for [local delivery](docs/executable-blueprints.md#try-it) or a [pull request](docs/delivery-handbook.md). Specify whether the agent may create an issue, commit, push, or open a PR.
 
 <a id="install-from-a-terminal"></a>
 <a id="1-check-your-tools"></a>
@@ -67,38 +93,13 @@ Run `caffeine where` to check the installation path, then open a new chat in you
 
 </details>
 
-<a id="3-try-a-brief-in-chat"></a>
-
-## Try a request
-
-Paste this follow-up into the same chat. To start a new request later, use `$intake-task` in Codex or `/intake-task` in Claude Code.
-
-```text
-Use intake-task in intake-only mode. Turn the first task into a plan.
-Tell me who it helps and how to test it. Keep it in chat.
-```
-
-<a id="your-first-pull-request-in-three-steps"></a>
-<a id="optional-lark-plugin"></a>
-
-## Choose your setup
-
-| What you want | What you need | Start here |
-| --- | --- | --- |
-| Plan a change in chat | One signed-in assistant | [Chat setup](#set-up-from-chat) |
-| Keep a reviewed change in your project | A configured runtime, worker roles, and project checks | [Local delivery walkthrough](docs/executable-blueprints.md#try-it) |
-| Open a reviewed pull request (PR) | A configured runtime and authorization to commit, push, and publish | [Paseo](docs/delivery-handbook.md) · [Herdr and Orca](docs/cli-reference.md#authorize-a-host-pr) |
-| Start in a group conversation | A Slack or Lark connection and a delivery host | [Chat plugins](docs/plugins.md) |
-
-Before work starts, Caffeine summarizes the change and tests in a brief. Confirm the brief and specify whether Caffeine may create an issue, commit, push, or open a PR. [Delivery permissions](skills/deliver-task/references/safety-boundaries.md#1-authorization)
-
-## How it works
-
+<a id="how-it-works"></a>
 <a id="default-delivery-path"></a>
+<a id="delivery-loop"></a>
 
-### Delivery loop
+## Blueprint
 
-A [Blueprint](docs/executable-blueprints.md) defines how Caffeine delivers your change. Each checkpoint goes through the project's checks and independent review. If either finds a blocker, the agent fixes it and runs the checks again.
+A **Blueprint** is a workflow that assigns each stage to an agent and specifies what happens when it succeeds or fails. The built-in `delivery` Blueprint runs checks and independent review at every checkpoint. A failed check sends the change back for a fix. Missing review evidence sends the same change back for another look.
 
 <p align="center">
   <picture>
@@ -108,6 +109,27 @@ A [Blueprint](docs/executable-blueprints.md) defines how Caffeine delivers your 
 </p>
 
 After the final review passes, Caffeine returns the local change or opens a pull request with your permission.
+
+### Example of a QA stage
+
+Suppose a greeting must use the customer’s name. In the [example factory](tests/runtime/workers/qa-factory.yaml), the `quality` stage runs the project’s `greeting` check. A pass moves the change to independent review. A failure sends it to repair, then back through the checks.
+
+```yaml
+quality:
+  worker: coordinator-long
+  displayName: Greeting QA
+  prompt: Verify the greeting.
+  to: [{when: pass, stage: inspect}, {when: fail, stage: repair}]
+  x-caffeine: {action: qa, check: greeting}
+```
+
+This is one entry under `blueprint.stages`. Follow the [project setup example](docs/executable-blueprints.md#preview-a-custom-delivery) to register the check. To see your own committed workflow with Herdr selected for one run, preview it from the project root.
+
+```sh
+caffeine blueprint preview delivery --repo . --runtime herdr
+```
+
+Look for `checks` in the preview. A pass leads to `review` in the default workflow or `quality` in the example. Preview starts no workers.
 
 <details>
 <summary>See a real delivery and how to read a run</summary>
@@ -122,9 +144,32 @@ In [issue #182](https://github.com/0xroylee/caffeine/issues/182), we wanted to s
 
 </details>
 
-### Benchmark and Upgrade loop
+### Built-in Blueprint presets
 
-This optional loop improves the Blueprint itself. For example, you can try a new review prompt. [Benchmark](docs/benchmark-upgrade.md#propose-and-run) runs both versions on the same tasks to compare quality, token use and elapsed time.
+| Name | Description | Purpose |
+| --- | --- | --- |
+| `delivery` | Plans, implements, checks, and reviews a confirmed change. | Get a reviewed local change or an authorized PR. |
+| `review` | Compares a diff with a brief without editing files. | Find defects and missing evidence before merging. |
+| `triage` | Investigates a ticket and reports what it finds. | Decide the next step before starting implementation. |
+
+Save a preset, runtime, and role choices as a [named Blueprint](docs/executable-blueprints.md#named-blueprints). [Review and triage](docs/executable-blueprints.md#review-and-triage) use the selected or linked runtime. If neither is set, they run Claude directly.
+
+<a id="benchmark-and-upgrade-loop"></a>
+<a id="try-a-workflow-comparison"></a>
+<a id="harvest-a-benchmark-task"></a>
+
+## Benchmark
+
+Would asking reviewers to trace retries help them catch duplicate writes? Benchmark runs the current Blueprint and a candidate on the same tasks, then compares scores, defects, regressions, token use, and elapsed time.
+
+Put the extra review instructions in `guidance.txt`. With a [suite, trusted runner, and team policy](docs/benchmark-upgrade.md#host-policy) in place, preview the comparison before starting a trial.
+
+```sh
+caffeine upgrade propose --stage review --prompt-file guidance.txt --output candidate.json
+caffeine bench preview --policy /path/to/team-policy.json --candidate candidate.json
+```
+
+Three tasks with two samples per version take **12 runs**. Preview shows this count and whether automatic promotion is enabled. Set `autoPromote` to `false` in the policy if you want to decide after seeing the results.
 
 <p align="center">
   <picture>
@@ -138,90 +183,138 @@ This optional loop improves the Blueprint itself. For example, you can try a new
 <a id="works-with"></a>
 <a id="where-the-agents-run"></a>
 
-## Supported runtimes and models
-
-The tables describe the Git install from `main`. For a prebuilt archive, use the README at your installed tag. [Releases](https://github.com/0xroylee/caffeine/releases)
-
-Choose a runtime during installation or select **Set up later**. Run `caffeine runtime list` to see detected tools and `caffeine runtime link` to set the machine default. Install the runtime and sign in to your model tools separately.
-
-### Choose a runtime
-
-| Runtime | Harnesses | Default or example models | PR branch scope |
-| --- | --- | --- | --- |
-| [Paseo](docs/delivery-handbook.md#set-up-a-paseo-host) | Claude Code coordinates, Codex builds, Pi reviews by default | Sonnet 5.5 or Opus 5.5, GPT-6.1 Terra or GPT-6 Luna, GPT-6.2 Sol | Same repository or fork |
-| [Herdr](docs/runtime-adapter-plan.md#native-claude-code-and-codex-delivery) | Claude Code, Codex or Pi by role | For example, Claude Sonnet, GPT Sol, or the host's configured Pi model | Fresh branch in the issue's repository |
-| [Orca](docs/orca.md#switch-a-local-delivery) | Claude Code, Codex or Pi by role | For example, Claude Sonnet, GPT Sol, or the host's configured Pi model | Fresh branch in the issue's repository |
-
-Use Sonnet for native Claude Code review. Unsupported fast mode warns and uses standard speed. Unsupported effort blocks unless the route allows a downgrade. [Model defaults and alternatives](skills/intake-task/references/routes.default.json) · [Configure roles](skills/intake-task/references/routes.md) · [Host capability limits](docs/runtime-adapter-plan.md#native-claude-code-and-codex-delivery)
-
+<a id="choose-a-runtime"></a>
 <a id="what-has-been-tested"></a>
 
-### Built-in Blueprint presets
+## Supported runtimes and models
 
-| Preset | Outcome | Paseo verification | Herdr verification | Orca verification |
-| --- | --- | --- | --- | --- |
-| `delivery` | Reviewed local change or separately authorized PR | Live GitHub PR. Local delivery tested with a simulated host. | Live local delivery and PR workflow with a local Git remote and file publisher. GitHub tested with a controlled double. | Tested with a controlled double |
-| `review` | Read-only review report | Tested with simulated hosts | Tested live through a linked default | Tested with a controlled double |
-| `triage` | Read-only ticket recommendation | Tested with simulated hosts | Tested live through a linked default | Tested with a controlled double |
+A **runtime** hosts the workers. Run `caffeine runtime list` to see what’s installed and `caffeine runtime link` to choose a default. You can also choose **Set up later** during installation.
 
-Review and triage use a selected or linked runtime. Without a runtime choice, they use Claude directly. Pass `--direct` to select that path explicitly. [Advisory presets](docs/executable-blueprints.md#review-and-triage)
+| Runtime | Where workers run | PR branches |
+| --- | --- | --- |
+| <img src="https://paseo.sh/favicon.svg" width="24" height="24" alt=""> [Paseo](docs/delivery-handbook.md#set-up-a-paseo-host) | Sessions managed by the Paseo daemon | Same repository or fork |
+| <img src="https://raw.githubusercontent.com/herdrdev/herdr/fc0f99a5c54e40e60270c4f91c20ebaef03bb924/assets/logo.svg" width="24" height="24" alt=""> [Herdr](docs/runtime-adapter-plan.md#native-claude-code-and-codex-delivery) | Dedicated terminal panes | Fresh branch in the issue's repository |
+| <img src="https://orca.dev/icon.png" width="24" height="24" alt=""> [Orca](docs/orca.md#switch-a-local-delivery) | Reserved terminal slots in a dedicated profile | Fresh branch in the issue's repository |
 
-Save a preset, runtime, and role choices together in a project or personal [named Blueprint](docs/executable-blueprints.md#named-blueprints). From the project root, preview a one-run override to see the runtime, requested roles, and required checks before starting a worker. The preview shows effective role settings when it can resolve them.
+An **AI harness** runs the model and gives it tools. Install and sign in to each harness you use. These examples come from Caffeine’s [default routes](skills/intake-task/references/routes.default.json).
 
-```sh
-caffeine blueprint preview delivery --repo . --runtime herdr
-```
+| AI harness | Example models | Typical role |
+| --- | --- | --- |
+| <img src="https://raw.githubusercontent.com/lobehub/lobe-icons/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons/claudecode-color.svg" width="24" height="24" alt=""> [Claude Code](https://code.claude.com/docs/en/quickstart) | <img src="https://claude.com/icon.svg" width="18" height="18" alt=""> Claude Sonnet 5.5, Opus 5.5 | Coordinate and plan |
+| <img src="https://raw.githubusercontent.com/lobehub/lobe-icons/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons/codex-color.svg" width="24" height="24" alt=""> [Codex](https://developers.openai.com/codex/cli/) | <img src="https://developers.openai.com/favicon.png" width="18" height="18" alt=""> GPT-6.1 Terra, GPT-6 Luna | Implement and fix |
+| <img src="https://pi.dev/favicon.svg" width="24" height="24" alt=""> [Pi](https://pi.dev/) | <img src="https://developers.openai.com/favicon.png" width="18" height="18" alt=""> GPT-6.2 Sol, GPT-6.3 Astra | Review independently |
 
-Herdr and Orca require trusted check commands and dedicated worker slots. Caffeine hands the reviewed result to the configured publication plugin. GitHub is the default. [Host setup and test evidence](docs/runtime-adapter-plan.md#native-claude-code-and-codex-delivery) · [Tested runtime versions](docs/runtime-adapter-plan.md#v1-support-targets) · [Publication settings](docs/plugins.md#select-the-publication-plugin)
+Use Sonnet for native Claude Code review. Herdr and Orca require trusted checks and dedicated worker slots. See [role configuration](skills/intake-task/references/routes.md) and [tested runtime combinations](docs/runtime-adapter-plan.md#blueprint-verification).
 
 <a id="everyday-commands"></a>
+<a id="common-commands"></a>
 
-## Common commands
+## Commands
 
-| To do this | Run |
+These tables list command names for a full installation. For required arguments and examples, see the [CLI reference](docs/cli-reference.md#commands). Minimal builds omit reporting and messaging. Core-only builds include reporting.
+
+### Installation and routing
+
+| Command | Description |
 | --- | --- |
-| Check what's installed | `caffeine --version` |
-| See the workflow and active jobs in a full build | `caffeine board` |
-| See where local runs accumulate or fail | `caffeine board --runs <runs-directory>` |
-| Inspect a saved run | `caffeine board --run <run-directory> --snapshot` |
-| Run a read-only review using an existing TLA-ts model suite | [TLA review worker brief](docs/executable-blueprints.md#review-tla-ts-models) |
+| `caffeine --help` | List commands and usage. |
+| `caffeine --version` | Show the installed version and commit. |
+| `caffeine where` | Print the installation directory. |
+| `caffeine update` | Update a Git install, rebuild the CLI, and link new skills. |
+| `caffeine runtime list` | Show detected runtimes, versions, and the current default. |
+| `caffeine runtime link` | Choose a default runtime or defer setup. |
+| `caffeine runtime check` | Check whether the selected runtime supports an operation without starting a worker. |
+| `caffeine route ls` | Inspect the harness, model, and effort for each role. |
+| `caffeine route pin` | Save the resolved role settings for a run. |
+| `caffeine route pick` | Select a candidate from the pinned routes and flag required approvals. |
+| `caffeine route verify` | Check a worker’s actual settings against the expected route. |
+
+### Blueprints and delivery
+
+| Command | Description |
+| --- | --- |
+| `caffeine blueprint list` | List presets, named Blueprints, and triggers. |
+| `caffeine blueprint preview` | Inspect stages, routes, and checks before starting work. |
+| `caffeine blueprint run` | Start a delivery, review, triage, or named workflow. |
+| `caffeine delivery start` | Start a reviewed change from a confirmed brief and task file. |
+| `caffeine delivery status` | Show the current checkpoint, stage, and remaining budget. |
+| `caffeine delivery resume` | Continue a saved delivery from recorded evidence. |
+| `caffeine delivery correct` | Give local Pi workers a correction brief after review. |
+| `caffeine checkpoint save` | Save a progress snapshot for a run. |
+| `caffeine checkpoint show` | Read the latest saved snapshot. |
+| `caffeine board` | Show the workflow, active jobs, and performance. Use `--run DIR --snapshot` for one run. |
+
+### Workers and integrations
+
+All four Paseo workflow actions require `--run DIR` and `--settings FILE`. See the [coordinator instructions](skills/deliver-task/references/runtime.md) for the inputs to each action.
+
+| Command | Description |
+| --- | --- |
+| `caffeine job start` | Start a worker from a brief, such as the [TLA-ts review](docs/executable-blueprints.md#review-tla-ts-models). |
+| `caffeine job list` | List local jobs and their runtimes. |
+| `caffeine job status` | Inspect a job and its worker. |
+| `caffeine job send` | Send a follow-up to the same worker. |
+| `caffeine job resume` | Reconnect to a saved job. |
+| `caffeine workflow paseo init` | Initialize the coordinator’s workflow from a checkpoint list. |
+| `caffeine workflow paseo current` | Read the current assignment and recovery guidance. |
+| `caffeine workflow paseo advance` | Record a decision and compute the next stage. |
+| `caffeine workflow paseo escalate` | Request a stronger route for an eligible correction. |
+| `caffeine plugin slack listen` | Start the Slack listener. |
+| `caffeine plugin lark listen` | Start the Lark listener. |
+
+### Benchmarks, upgrades, and reports
+
+Older scripts may use the deprecated `benchmark` alias for `bench`.
+
+| Command | Description |
+| --- | --- |
+| `caffeine bench init` | Add missing starter scorers and factory settings. |
+| `caffeine bench check` | Validate scorer, suite, and task files. |
+| `caffeine bench harvest` | Turn a merged PR and its issue into a draft benchmark task. |
+| `caffeine bench preview` | Show the trial count, runner, and promotion settings. |
+| `caffeine bench run` | Run matched trials and save the results. Policy can enable automatic adoption. |
+| `caffeine bench compare` | Check saved trial results against the current suite and runner. |
+| `caffeine upgrade propose` | Create a candidate Blueprint with new stage guidance. |
+| `caffeine upgrade compare` | Run the comparison and apply the team’s promotion policy. |
+| `caffeine upgrade adopt` | Activate an eligible candidate using verified local evidence. |
+| `caffeine upgrade status` | Show the active version and rollback history. |
+| `caffeine upgrade rollback` | Restore a saved version for future runs. |
+| `caffeine score --pr N` | Grade a pull request against a scorer rubric. |
+| `caffeine score report` | Summarize saved PR scores. |
+| `caffeine performance import` | Import a matched trial for reporting. |
+| `caffeine performance report` | Compare saved performance samples by model. |
 
 <a id="faq"></a>
 <a id="installation-and-cost"></a>
 <a id="usage-and-permissions"></a>
 <a id="recovery"></a>
 <a id="troubleshooting"></a>
-
-[All commands](docs/cli-reference.md#commands) · [Accounts and costs](docs/cli-reference.md#installation-and-cost) · [Permissions](docs/cli-reference.md#usage-and-permissions) · [Recovery](docs/cli-reference.md#recovery) · [Troubleshooting](docs/cli-reference.md#troubleshooting)
-
 <a id="build-on-caffeine"></a>
-
 <a id="advanced-documentation"></a>
 
 ## Documentation
 
-- [Architecture and components](docs/architecture.md) · [Delivery handbook](docs/delivery-handbook.md) · [Release notes](docs/updates.md)
-- [Blueprints for delivery, review and triage](docs/executable-blueprints.md) · [Benchmark and Upgrade](docs/benchmark-upgrade.md)
-- [Warp Open Factory Spec 0.2.0](https://github.com/warpdotdev/open-factory-spec/blob/131a6e04ef01c287967a0470a55a9cf48b05b907/SPEC.md) · [Preview and share Caffeine’s review Blueprints](docs/executable-blueprints.md#open-factory-review-blueprints)
-- [Lark progress and reports](runtime/lark/README.md#check-progress-and-reports) · [Terminal board](#common-commands) · [Local jobs](docs/runtime-adapter-plan.md#run-local-jobs)
-- [Review decisions](skills/deliver-task/references/review.md#decide-and-act) · [Screenshots and recordings](skills/deliver-task/references/review.md#visible-ui-captures) · [Budgets](skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
-- [Project settings](skills/intake-task/references/repo-config.md) · [Feature map](docs/feature-map.md) · [Brand kit](brand/README.md)
-
-For a confirmed brief, use `/deliver-task` in Claude Code, `$deliver-task` in Codex, or `/skill:deliver-task` in Pi.
-
-<a id="set-up-a-product-project"></a>
-
-For scripted project setup, run `node scripts/setup-project.mjs /path/to/project` from a persistent Caffeine checkout with a signed-in Codex CLI. [Setup script](scripts/setup-project.mjs)
-
-### Work with skills and benchmarks
-
-<a id="update-the-readme"></a>
-
-- `/update-readme Make the setup steps easier to follow`. [README skill](skills/update-readme/SKILL.md)
-- <a id="create-or-improve-a-skill"></a>`/author-skill Improve intake-task so a status question stays in chat`. [Authoring guide](skills/author-skill/SKILL.md)
-- <a id="review-a-skill"></a>`/review-skill Review skills/intake-task for how it handles dependent questions`. [Review guide](skills/review-skill/SKILL.md)
-- <a id="label-a-pull-request"></a>`/label-pr-by-area Suggest labels for <PR URL>`. [Labeling guide](skills/label-pr-by-area/SKILL.md)
-- <a id="try-a-workflow-comparison"></a><a id="harvest-a-benchmark-task"></a>[Compare two skill versions](CONTRIBUTING.md#benchmark-two-versions-of-a-skill) · [Harvest a benchmark task](CONTRIBUTING.md#harvest-a-benchmark-task)
+- [Chat installation and first task](docs/install-workdesk.md)
+- <a id="set-up-a-product-project"></a>[Scripted project setup](scripts/setup-project.mjs)
+- [CLI reference, costs, and troubleshooting](docs/cli-reference.md)
+- [First pull request walkthrough](docs/delivery-handbook.md)
+- [Delivery permissions](skills/deliver-task/references/safety-boundaries.md#1-authorization)
+- [Blueprints for delivery, review, and triage](docs/executable-blueprints.md)
+- [Warp Open Factory Spec 0.2.0](https://github.com/warpdotdev/open-factory-spec/blob/131a6e04ef01c287967a0470a55a9cf48b05b907/SPEC.md)
+- [Preview and share review Blueprints](docs/executable-blueprints.md#open-factory-review-blueprints)
+- [Benchmark trials, adoption, and rollback](docs/benchmark-upgrade.md)
+- [Model performance and routing](docs/model-performance.md)
+- [Local jobs and runtime requirements](docs/runtime-adapter-plan.md#run-local-jobs)
+- [Slack and Lark integrations](docs/plugins.md)
+- [Lark progress and reports](runtime/lark/README.md#check-progress-and-reports)
+- [Review decisions](skills/deliver-task/references/review.md#decide-and-act)
+- [Screenshots and recordings](skills/deliver-task/references/review.md#visible-ui-captures)
+- [Run budgets](skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
+- [Project settings](skills/intake-task/references/repo-config.md)
+- [Architecture and components](docs/architecture.md)
+- [Feature map](docs/feature-map.md)
+- [Brand kit](brand/README.md)
+- [Release notes](docs/updates.md)
 
 ## Contributing
 
