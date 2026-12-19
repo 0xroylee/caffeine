@@ -66,6 +66,7 @@ for (const profile of ["minimal", "core-only"]) {
       if (minimal) excluded.push("packages/reporting");
       for (const path of [
         "apps",
+        "blueprints/presets.json",
         "packages",
         "package.json",
         "scripts/build.ts",

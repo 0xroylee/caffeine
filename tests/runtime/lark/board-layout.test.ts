@@ -78,6 +78,10 @@ stages:
           .stdout,
         custom.stdout,
       );
+      writeFileSync(path, fixture + "instructions: |\n  Inspect the persisted receipt.\n  Save the report.\n");
+      const withInstructions = snapshot(["--blueprint", path]);
+      assert.equal(withInstructions.status, 0, withInstructions.stderr);
+      assert.equal(withInstructions.stdout, custom.stdout);
       writeFileSync(path, fixture.replace("done: Checks passed", "missing: Checks passed"));
       const invalid = snapshot(["--blueprint", path]);
       assert.equal(invalid.status, 1);

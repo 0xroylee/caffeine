@@ -4,7 +4,7 @@ A project can add a QA stage, choose review concurrency and change recovery limi
 
 ## Try it
 
-Choose a preset for the work and a trigger for when it starts. All three presets support manual starts and UTC schedules.
+Choose a preset for the work and a trigger for when it starts. All three [built-in presets](../blueprints/presets.json) support manual starts and UTC schedules. Changes to the bundled catalog take effect on rebuild.
 
 | Preset | Result | Event |
 | --- | --- | --- |
