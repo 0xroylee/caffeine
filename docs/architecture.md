@@ -113,7 +113,7 @@ The harness owns the inner loops. Caffeine adds the outer ones and gives each on
 | Triggered | A request in chat, a linked issue or a mention through an optional plugin | Every delivery needs a confirmed brief |
 | Improvement | The [bug FAQ](bug-faq.md) records causes and prevention checks. The [comparison procedure](../skills/deliver-task/references/compare-runs.md) scores two versions of a skill on the same cases | Results are reports for the skill author |
 
-When blockers exhaust the unit budget or an explicit review cap, the coordinator saves a revised plan and links a sub-issue where authorized. Independent work continues. Each unit also has a fresh-token and wall-clock budget, with one automatic 50% extension. [Verdict rules](../skills/deliver-task/references/review.md#decide-and-act) · [Budgets](../skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
+When blockers exhaust the unit budget or an explicit review cap, the coordinator saves a revised plan and links a sub-issue where authorized. Independent work continues. Each unit also has a fresh-token and wall-clock budget. Intake's estimate qualifies for one 50% token extension under the budget conditions. A limit the requester states is a hard cap. [Verdict rules](../skills/deliver-task/references/review.md#decide-and-act) · [Budgets](../skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
 
 ### Side effects that happen once
 

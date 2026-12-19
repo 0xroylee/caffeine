@@ -257,3 +257,36 @@ stages:
   assert.doesNotMatch(output, new RegExp(esc + "\\[(?:36|32)m[^" + esc + "]*[┌─┐│└┘]"));
   assert.ok(output.includes(esc + "[90m"));
 });
+
+test("Open Factory preview follows start and retains worker labels, summaries and conditional edges", () => {
+  const graph = {
+    worker: "coordinator-long", start: { to: "inspect" },
+    "x-caffeine": {roles: {review: "Reviewer"}},
+    stages: {
+      report: {worker: "coordinator-long", prompt: "Report", to: "end"},
+      inspect: {
+        worker: "review", displayName: "Inspect", description: "Review evidence",
+        "x-caffeine": {tone: "review"}, prompt: "Inspect the result",
+        to: [{stage: "report", when: "pass"}, {stage: "report", when: "fail"}],
+      },
+    },
+  };
+  const preview = (value: unknown) => parseBlueprint(JSON.stringify(value), "input.yaml");
+  const config = preview(graph);
+  assert.deepEqual(Object.keys(config.stages), ["inspect", "report"]);
+  assert.equal(config.roles.review, "Reviewer");
+  assert.equal(config.stages.report?.next?.end, "Next");
+  const output = snapshot(emptyBoard(), { file: "input.yaml" }, false, config, "Blueprint");
+  assert.match(output, /Next → End/);
+  assert.equal(config.roles["coordinator-long"], "coordinator-long");
+  assert.deepEqual(config.stages.inspect, {
+    label: "Inspect", roles: ["review"], tone: "review", summary: "Review evidence",
+    next: {report: "pass / fail"},
+  });
+  for (const schemaVersion of ["0.1", "0.2.0"])
+    assert.deepEqual(preview({schemaVersion, blueprint: graph}), config);
+  assert.throws(() => preview({schemaVersion: 0.1, blueprint: graph}), /schemaVersion/);
+  assert.throws(() => preview({...graph, start: {to: "end"}}), /start stage/);
+  assert.throws(() => preview({...graph, stages: {inspect: graph.stages.inspect}}), /unknown stage/);
+  assert.throws(() => preview({...graph, extends: "team/review"}), /extends/);
+});

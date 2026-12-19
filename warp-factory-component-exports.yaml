@@ -1,0 +1,6 @@
+schemaVersion: "0.2.0"
+displayName: Caffeine reviews
+bundles:
+  reviews:
+    blueprints: [tla-review, agent-overbuilding-audit]
+    workers: [coordinator-long, review]

@@ -352,7 +352,7 @@ function main() {
     files.unshift(
       [
         factory,
-        `schemaVersion: "0.1"\nname: ${name}\nrepositories: []\nworkerDefaults:\n  model: auto\n`,
+        `schemaVersion: "0.2.0"\nname: ${name}\nrepositories: []\nworkerDefaults:\n  model: auto\n`,
       ],
       [`${evalRoot}/workers/coordinator-long/worker.md`, "---\nworkerRole: foreman\n---\n"],
     );

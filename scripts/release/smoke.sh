@@ -52,6 +52,10 @@ test -f "$pkg/workers/herdr-submit.ts"
 test -f docs/delivery-handbook.md
 test -f blueprints/presets.json
 test -f blueprints/agent-overbuilding-audit.yaml
+test -f blueprints/tla-review.yaml
+test -f warp-factory-component-exports.yaml
+test -f workers/coordinator-long/worker.md
+test -f workers/review/worker.md
 test -f examples/benchmarks/build-runner/runner.mjs
 test -f settings/claude.json
 export HOME="$scratch/home" CODEX_HOME="$scratch/codex" CLAUDE_CONFIG_DIR="$scratch/claude"
@@ -94,6 +98,8 @@ fi
 "$caffeine" board --snapshot
 "$caffeine" board --blueprint blueprints/agent-overbuilding-audit.yaml --view blueprint --snapshot > "$scratch/audit-board.log"
 grep -q 'Inventory tests and instructions' "$scratch/audit-board.log"
+"$caffeine" board --blueprint blueprints/tla-review.yaml --view blueprint --snapshot > "$scratch/tla-review-board.log"
+grep -q 'Inventory TLA-ts models' "$scratch/tla-review-board.log"
 npm ci --prefix runtime/lark
 status=0
 node runtime/lark/cli.mjs --help 2> "$scratch/lark-usage.log" || status=$?

@@ -2,12 +2,12 @@
 
 Use `.caffeine/` for new projects. Keep existing `.coffee-bean/` settings in place until the project moves the whole directory. Caffeine accepts the previous `x-coffee-bean` spelling. Defining both names in a mapping or committing both settings directories stops intake.
 
-Commit these files at the product repo root using the [Open Factory Spec at the pinned commit](https://github.com/warpdotdev/open-factory-spec/tree/a2e08ab586c0c962b19a74cec89781c8bd6f88fa), `schemaVersion: "0.1"`:
+Commit these files at the product repo root using the [Open Factory Spec at the pinned commit](https://github.com/warpdotdev/open-factory-spec/tree/131a6e04ef01c287967a0470a55a9cf48b05b907), `schemaVersion: "0.2.0"`:
 
 `.caffeine/factory.yaml`:
 
 ```yaml factory
-schemaVersion: "0.1"
+schemaVersion: "0.2.0"
 name: storefront
 repositories: [{owner: acme, name: storefront}]
 workerDefaults: {model: auto}
@@ -52,7 +52,7 @@ Double-quoted `\u` and `\U` escapes must decode to well-formed Unicode: a lone s
 | `harness`, worker `x-caffeine`, factory `x-caffeine.runtime`, `x-caffeine.requiredChecks` and `x-caffeine.reviewScopes` | Applied to [runtime selection](#runtime-selection), routes, checks or [review scopes](#review-scopes). |
 | `schemaVersion`, `name`, `description`, `repositories`, `codeForges`, `workerRole` | Validated, but repository and forge descriptions are not checked against the product. |
 | `workerDefaults: {model: auto}` | Keeps role defaults. |
-| Worker body, `skills`, unsupported stage types, automations, runners, webhooks, and other execution fields such as secrets and network policy | Stop intake because Caffeine does not act on them. |
+| Worker body, `hooks`, `imports/`, `extends`, `skills`, unsupported stage types, automations, runners, webhooks, and other execution fields such as secrets and network policy | Stop intake because Caffeine does not act on them. |
 
 Other `x-*` namespaces are ignored. Unknown fields outside them stop intake. See [routes](routes.md) for precedence and route pins.
 
@@ -65,7 +65,7 @@ node "$intake_skill/scripts/repo-config.mjs" --repo "$product_repo" --base "$bas
 
 Bun works in place of Node; omit `--out` to preview. The helper reads Git objects at the confirmed baseline. A configured pin records `settings_tree`, the Git tree ID for `.caffeine`. Without settings it keeps the v1 bytes with `config_blob: null`. Reusing identical bytes is allowed; different bytes at the same pin path stop. Resume with saved pins. If a pin is lost, recover it from the confirmed baseline and original brief. A Git revert applies to runs based on the revert. Before dispatch, if no route pin or claim exists, resume builds the route snapshot from the baseline. An existing `config.json` stops intake and names `factory.yaml`; there is no fallback or migration command.
 
-Compatibility with Warp's product is untested. Warp's published examples use `schemaVersion: v1alpha1` and extra fields and do not validate against the 0.1 schemas. `harness.type` is passed through as the Caffeine provider ID, such as `claude`; availability is checked later. `claude-code` is not an alias for `claude`. The spec repository was created on 2026-12-09 and may change.
+Existing projects with `schemaVersion: "0.1"` keep their local settings. To migrate the supported subset, change the version string to `"0.2.0"` and check the committed settings with the helper above. Caffeine accepts the deprecated `agentDefaults` spelling in 0.2.0 only, mutually exclusive with `workerDefaults`. Warp product execution is untested. `harness.type` is passed through as the Caffeine provider ID, such as `claude`; availability is checked later. `claude-code` is not an alias for `claude`.
 
 ## Executable blueprint
 
@@ -109,7 +109,7 @@ A named Blueprint provides another preference for local delivery. The command-li
 
 Keep scorer rubrics in `.caffeine/scorers/<slug>/scorer.md` and benchmark suites in `.caffeine/benchmarks/<suite>/suite.yaml` with tasks in `tasks/<task>.yaml`. Run `caffeine bench init` to add starter scorers and `caffeine bench check` to check the files. Both accept `--repo DIR`. `caffeine bench check` lists every problem with its path and then the valid scorers and suites; a scorer or suite with a reported problem is not listed. Grades are report only and never block a run or PR. Intake accepts these folders without reading them. The settings pin covers the whole `.caffeine/` tree, so editing a scorer changes the pin on a new baseline. Scoring (`caffeine score`), harvesting and replay are not built yet.
 
-A valid file passes the published schemas at pinned Open Factory Spec commit `a2e08ab586c0c962b19a74cec89781c8bd6f88fa`; compatibility with Warp's own product is untested. Suite harnesses take `type` and `model` only. The published schema accepts `auth`, but Caffeine refuses it. Keys starting with `x-`, including `x-caffeine`, are ignored in these files. Scorer folder, suite folder and task file slugs use lowercase letters, digits and hyphens.
+A valid file passes the published schemas at pinned Open Factory Spec commit `131a6e04ef01c287967a0470a55a9cf48b05b907`; compatibility with Warp's own product is untested. Suite harnesses take `type` and `model` only. The published schema accepts `auth`, but Caffeine refuses it. Keys starting with `x-`, including `x-caffeine`, are ignored in these files. Scorer folder, suite folder and task file slugs use lowercase letters, digits and hyphens.
 
 ```markdown scorer
 ---

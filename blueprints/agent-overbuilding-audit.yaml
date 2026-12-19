@@ -1,101 +1,116 @@
-schemaVersion: 1
-
-instructions: |
-  Work solo. Audit the tests and AGENTS.md instructions to find removals that preserve their obligations.
-
-  Inventory and review
-
-  Inventory tests and AGENTS.md with git ls-files. Find standalone checks in scripts, CI and guides. Record the detailed scope.
-  Pilot on packages/delivery/AGENTS.md and the recovery tests in tests/runtime/workflow/paseo.test.ts and tests/runtime/workers/delivery.test.ts. Compare report integrity and reviewer recovery at their own boundaries.
-
-  Trace test callers and regressions. Look for duplication, private assertions, missed failures, oversized fixtures and speculative cases. Preserve distinct integration, recovery and compatibility checks. Report production changes separately.
-  Review guidance for scope, enforcement and obsolete or conflicting claims. Find the authoritative rule or reusable check. Weigh upkeep against the failure a new check catches. Preserve needed judgment.
-
-  Run a removal trial
-
-  Edit only a detached scratch worktree. Record versions, commands and results. For the Caffeine pilot, run:
-
-    audit_repo=$(git rev-parse --show-toplevel) || exit 1
-    audit_dir=$(mktemp -d "${TMPDIR:-/tmp}/caffeine-audit.XXXXXX") || exit 1
-    git -C "$audit_repo" worktree add --detach "$audit_dir/worktree" HEAD || exit 1
-    cd "$audit_dir/worktree" || exit 1
-    git rev-parse HEAD
-    node --version
-    bun --version
-    bun install --frozen-lockfile || exit 1
-    bun run build || exit 1
-    bun run test:recovery
-    bun test ./tests/runtime/workflow/paseo.test.ts ./tests/runtime/workers/delivery.test.ts
-
-  1. Establish a passing control. Record failures and missing dependencies.
-  2. If authorized, reproduce each failure at the original test boundary with a temporary defect. Confirm the expected failure, revert the defect immediately and recheck the control.
-  3. Remove one item. Repeat the same failures with surviving tests, revert the defects and verify the control. Run affected suites or bun run test for wider impact. Reuse results from the same tree. Keep the original if any failure goes undetected. Mark unproven cases Inconclusive.
-  4. For instructions, confirm equivalent enforcement or walk a realistic request to the authoritative rule. Record scope and limits.
-  5. Restore a clean tree between trials. Put report.md and evidence in "$audit_dir", beside the worktree. After the final restore, run:
-
-       cd "$audit_repo" && git worktree remove "$audit_dir/worktree"
-
-  Report
-
-  Rank findings by impact and evidence. Label untried proposals and limits. Zero removals is valid. Return the report path and any blockers.
-
-    # Audit at <commit>
-
-    Coverage | Inventory, scope, environment, checks and skips
-    Rank | Verdict | File and line | Obligation | Surviving checks or guidance | Evidence and limits
-    Trials | Baseline, edit, checks, outcomes and restored control
-    Removals | Test and instruction lines separately, with estimates labeled
-    Causes | Observed causes and prevention
-
 # Inspired by Lauren Tan's All Code Is Slop (Except Mine) and Cursor's pstack skills.
 # https://www.youtube.com/watch?v=O_zcc6Xl12g
 # https://github.com/cursor/plugins/blob/main/pstack/skills/principle-subtract-before-you-add/SKILL.md
 # https://github.com/cursor/plugins/blob/main/pstack/skills/principle-test-behavior-not-implementation/SKILL.md
 # https://github.com/cursor/plugins/blob/main/pstack/skills/correct/SKILL.md
 # https://github.com/cursor/plugins/blob/main/pstack/skills/no-prose/SKILL.md
-
-roles:
-  auditor: Audit agent
-
+worker: coordinator-long
+start:
+  to: inventory
+x-caffeine:
+  roles:
+    review: Audit agent
 stages:
   inventory:
-    label: Inventory tests and instructions
-    roles: [auditor]
-    tone: accent
-    summary: Work solo. Edit only a detached scratch worktree.
-    next:
-      trial: A candidate and its protected obligations are identified
-      report: No candidate to trial or setup is blocked
+    worker: review
+    displayName: Inventory tests and instructions
+    description: Work solo. Edit only a detached scratch worktree.
+    x-caffeine:
+      tone: accent
+    prompt: |
+      Work solo. Audit the tests and AGENTS.md instructions to find removals that preserve their obligations.
+
+      Inventory tests and AGENTS.md with git ls-files. Find standalone checks in scripts, CI and guides. Record the detailed scope.
+      Pilot on packages/delivery/AGENTS.md and the recovery tests in tests/runtime/workflow/paseo.test.ts and tests/runtime/workers/delivery.test.ts. Compare report integrity and reviewer recovery at their own boundaries.
+
+      Trace test callers and regressions. Look for duplication, private assertions, missed failures, oversized fixtures and speculative cases. Preserve distinct integration, recovery and compatibility checks. Report production changes separately.
+      Review guidance for scope, enforcement and obsolete or conflicting claims. Find the authoritative rule or reusable check. Weigh upkeep against the failure a new check catches. Preserve needed judgment.
+
+      Choose one candidate and record the obligations it must preserve. If the inventory is blocked or there are no candidates, report the gap.
+    to:
+      - stage: trial
+        when: A candidate and its protected obligations are identified
+      - stage: report
+        when: No candidate to trial or setup is blocked
   trial:
-    label: Trial one removal
-    roles: [auditor]
-    tone: running
-    summary: Record a baseline and test one removal against each obligation.
-    next:
-      propose: Equivalent coverage or guidance is demonstrated
-      retain: A distinct obligation remains or evidence is incomplete
+    worker: review
+    displayName: Trial one removal
+    description: Record a baseline and test one removal against each obligation.
+    x-caffeine:
+      tone: running
+    prompt: |
+      Edit only a detached scratch worktree. Record versions, commands and results. For the Caffeine pilot, set up once and reuse this clean worktree for later trials. On the first trial run:
+
+        audit_repo=$(git rev-parse --show-toplevel) || exit 1
+        audit_dir=$(mktemp -d "${TMPDIR:-/tmp}/caffeine-audit.XXXXXX") || exit 1
+        git -C "$audit_repo" worktree add --detach "$audit_dir/worktree" HEAD || exit 1
+        cd "$audit_dir/worktree" || exit 1
+        git rev-parse HEAD
+        node --version
+        bun --version
+        bun install --frozen-lockfile || exit 1
+        bun run build || exit 1
+        bun run test:recovery
+        bun test ./tests/runtime/workflow/paseo.test.ts ./tests/runtime/workers/delivery.test.ts
+
+      1. Establish a passing control. Record failures and missing dependencies.
+      2. If authorized, reproduce each failure at the original test boundary with a temporary defect. Confirm the expected failure, revert the defect immediately and recheck the control.
+      3. Remove one item. Repeat the same failures with surviving tests, revert the defects and verify the control. Run affected suites or bun run test for wider impact. Reuse results from the same tree. Keep the original if any failure goes undetected. Mark unproven cases Inconclusive.
+      4. For instructions, confirm equivalent enforcement or walk a realistic request to the authoritative rule. Record scope and limits.
+    to:
+      - stage: propose
+        when: Equivalent coverage or guidance is demonstrated
+      - stage: retain
+        when: A distinct obligation remains or evidence is incomplete
   propose:
-    label: Remove or consolidate
-    roles: [auditor]
-    summary: Record the evidence for Remove or Consolidate.
-    next:
-      reset: Recommendation recorded
+    worker: review
+    displayName: Remove or consolidate
+    description: Record the evidence for Remove or Consolidate.
+    prompt: |
+      Record a Remove or Consolidate recommendation with the surviving evidence for each obligation. Leave the main checkout untouched.
+    to:
+      - stage: reset
+        when: Recommendation recorded
   retain:
-    label: Keep or mark inconclusive
-    roles: [auditor]
-    tone: waiting
-    summary: Keep distinct checks. Mark missing evidence Inconclusive.
-    next:
-      reset: Obligation or evidence gap recorded
+    worker: review
+    displayName: Keep or mark inconclusive
+    description: Keep distinct checks. Mark missing evidence Inconclusive.
+    x-caffeine:
+      tone: waiting
+    prompt: |
+      Record a Keep recommendation for distinct coverage or guidance. Mark any unproven case Inconclusive and explain what evidence is missing.
+    to:
+      - stage: reset
+        when: Obligation or evidence gap recorded
   reset:
-    label: Restore the scratch baseline
-    roles: [auditor]
-    summary: Revert edits and verify a clean scratch tree.
-    next:
-      trial: Another candidate is in scope
-      report: No further candidates or trials cannot continue
+    worker: review
+    displayName: Restore the scratch baseline
+    description: Revert edits and verify a clean scratch tree.
+    prompt: |
+      Restore the detached worktree to the baseline after the trial and verify a clean tree. Record any restoration failure and stop trials if the baseline cannot be confirmed.
+    to:
+      - stage: trial
+        when: The baseline is clean and another candidate is in scope
+      - stage: report
+        when: No further candidates or trials cannot continue
   report:
-    label: Report findings and finish
-    roles: [auditor]
-    tone: ready
-    summary: Save the report outside both checkouts. Remove the scratch worktree and return the report path and blockers.
+    worker: review
+    displayName: Report findings and finish
+    description: Save the report outside both checkouts. Remove the scratch worktree and return the report path and blockers.
+    x-caffeine:
+      tone: ready
+    prompt: |
+      If setup never created audit_dir, create a temporary directory outside the checkout for the report. Put report.md and evidence in "$audit_dir", beside the worktree. If a scratch worktree was created, verify it is clean and remove it after the final restore:
+
+        cd "$audit_repo" && git worktree remove "$audit_dir/worktree"
+
+      Rank findings by impact and evidence. Label untried proposals and limits. Zero removals is valid. Return the report path and any blockers.
+
+        # Audit at <commit>
+
+        Coverage | Inventory, scope, environment, checks and skips
+        Rank | Verdict | File and line | Obligation | Surviving checks or guidance | Evidence and limits
+        Trials | Baseline, edit, checks, outcomes and restored control
+        Removals | Test and instruction lines separately, with estimates labeled
+        Causes | Observed causes and prevention
+    to: end

@@ -10,15 +10,25 @@ import { resolveRoutes } from "@caffeine/core/routes/resolve";
 import { canonicalYamlFile, parseYamlDocument, sourceTokens, readFactorySettings, resolveFactoryRoutes } from "@caffeine/core/intake-task/factory-settings";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const schemaDir = join(here, "fixtures/open-factory-spec/a2e08ab/schemas");
-const files = ["common", "factory", "worker", "scorer", "benchmark-suite", "benchmark-task"] as const;
-const hashes = ["77ca7b0d4ea893adf5a063f88fcd2f35a5eb89abc5cca7331c205d61db6ea2eb", "836d74e5044362fec82924f6daa0a4f833989e32b9c1155ccd0ada5a6bc9f055", "02e9e1b3ddac777af89c391b5e7acb3e76c97611fd5ea49ef5ddc33855d19a85", "6af7ccd3c90ae26cfc002a3b8e54a2baf9638fca9b944e77eb78a15b6a1ef23a", "ef4b29f21bce74b49e14ec7ce99810e2ac2a72672034926edb502370004748ac", "1f8dc601132dfc98ed430d9947306998ddb8ba9ba062d7cd6c53d5f197fa6bde"];
-const schemas = files.map(name => JSON.parse(readFileSync(join(schemaDir, name + ".schema.json"), "utf8")));
+const schemaDir = join(here, "fixtures/open-factory-spec/131a6e0/schemas");
+const files = ["common", "factory", "worker", "scorer", "benchmark-suite", "benchmark-task", "component-exports", "import"] as const;
+const hashes = [
+  "e5cdc4afe10b01338bfb31b0d2f7479155bf660f2011f986f1b62698d7b7d9cb",
+  "35a1481c3728e38fe1a992c96e1747617734665de0f481159f31d927e7d6566f",
+  "22eedc037b23962d0a9cba5c6f4808b8d9f225da9e639e05b8abc77bfe822739",
+  "99743180322765fb29278197bbcdff00376142a76ac8073533a48824a05a42d4",
+  "e33fc1e0285d1647b41a851111d38237f71672ab731c2eb51afcabe297db8228",
+  "c1b4746c396abc77f00bf6d7065925dfc06b9d8b92fd3576c84de488ecd159c7",
+  "6028d673a68baf7b094ebb4093516fd67f7aaad9bdd6fedba7e49a91ed1386f3",
+  "fc3f08d0489bc09923f376a92c7d7dca3eaaa4fb6933662c8ef8fe4a6d6f0f63",
+];
+const schemas = Object.fromEntries(files.map(name => [name, JSON.parse(readFileSync(join(schemaDir, name + ".schema.json"), "utf8"))]));
 const ajv = new Ajv2020({allErrors:true, strict:true, strictRequired:false, strictTypes:false});
-ajv.addSchema(schemas[0], "common.schema.json");
-const validFactory = ajv.compile(schemas[1]);
-const validWorker = ajv.compile(schemas[2]);
-const factory = 'schemaVersion: "0.1"\nname: storefront\nrepositories: [{owner: acme, name: storefront}]\nworkerDefaults: {model: auto}\nx-caffeine: {requiredChecks: [unit-tests]}\n';
+ajv.addSchema(schemas.common, "common.schema.json");
+ajv.addSchema(schemas.import, "import.schema.json");
+const validFactory = ajv.compile(schemas.factory);
+const validWorker = ajv.compile(schemas.worker);
+const factory = 'schemaVersion: "0.2.0"\nname: storefront\nrepositories: [{owner: acme, name: storefront}]\nworkerDefaults: {model: auto}\nx-caffeine: {requiredChecks: [unit-tests]}\n';
 const lead = '---\nworkerRole: foreman\n---\n';
 const build = '---\nharness: {type: opencode, model: opencode-go/deepseek-v4-pro, reasoningLevel: high}\n---\n';
 const id = (n: number) => n.toString(16).padStart(40, "0");
@@ -178,7 +188,7 @@ test("parsed directives are rejected even if token scanning misses them", () => 
 });
 
 test("scorer starters and documented benchmark examples match pinned schemas", () => {
-  const validators = schemas.slice(3).map(schema => ajv.compile(schema));
+  const validators = ["scorer", "benchmark-suite", "benchmark-task"].map(name => ajv.compile(schemas[name]));
   const doc = readFileSync(join(here, "../../skills/intake-task/references/repo-config.md"), "utf8");
   for (const slug of ["task-compliance", "review-quality"]) {
     const content = readFileSync(join(here, `../../scorers/${slug}/scorer.md`), "utf8");
@@ -214,4 +224,85 @@ test("flat executable blueprint conforms to the pinned schema and validates comm
   expect(read(docs)?.blueprint?.stages.review?.next.missing).toBe("review");
   expect(() => read({...docs, "factory.yaml":text.replace('"worker":"build"', '"worker":"plan"')})).toThrow("unknown worker");
   expect(() => read({...docs, "factory.yaml":factory + "blueprint: {}\n"})).toThrow("blueprint");
+});
+
+test("0.2.0 and legacy 0.1 projects resolve identical role settings and checks", () => {
+  const legacy = new Ajv2020({strict: false});
+  const old = (name: string) => JSON.parse(readFileSync(join(here, "fixtures/open-factory-spec/a2e08ab/schemas", name + ".schema.json"), "utf8"));
+  legacy.addSchema(old("common"), "common.schema.json");
+  const original = factory.replace('"0.2.0"', '"0.1"');
+  expect(legacy.compile(old("factory"))(parse(original))).toBe(true);
+  expect(validFactory(parse(original))).toBe(false);
+  const load = (text: string) => read({"factory.yaml": text, "workers/coordinator-long/worker.md": lead, "workers/build/worker.md": build});
+  expect(load(original)).toEqual(load(factory));
+  expect(load(factory.replace("workerDefaults", "agentDefaults"))).toEqual(load(factory));
+  expect(() => load(factory + "agentDefaults: {model: auto}\n")).toThrow("mutually exclusive");
+  expect(() => load(original.replace("workerDefaults", "agentDefaults"))).toThrow();
+  for (const version of ["0.1", '"0.2"', '"0.2.1"', 'null']) {
+    expect(() => load(factory.replace('"0.2.0"', version))).toThrow("schemaVersion");
+  }
+});
+
+test("unresolved components and unenforceable hooks stop intake", () => {
+  const docs = {"factory.yaml": factory, "workers/coordinator-long/worker.md": lead};
+  for (const line of ["hooks: [{format: custom, path: hooks}]", "extends: common/settings"]) {
+    const text = factory + line + "\n";
+    expect(validFactory(parse(text))).toBe(true);
+    expect(() => read({...docs, "factory.yaml": text})).toThrow("does not act on");
+  }
+  expect(() => read({...docs, "factory.yaml": factory.replace("model: auto", "model: auto, hooks: []")})).toThrow("hooks");
+  for (const line of ["hooks: []", "extends: warp/core/task-worker@1.0.0"]) {
+    expect(() => read({...docs, "workers/build/worker.md": "---\n" + line + "\n---\n"})).toThrow("does not act on");
+  }
+  expect(() => read({...docs, "imports/team.yaml": "source: acme/team"})).toThrow("does not act on imports");
+  expect(() => read({...docs, "factory.yaml": factory + "blueprint: {extends: team/review}\n"})).toThrow("extends");
+});
+
+test("shipped review exports resolve to complete 0.2.0 graphs with a single foreman", () => {
+  const load = (path: string) => readFileSync(join(here, "../..", path), "utf8");
+  const manifest = parse(load("warp-factory-component-exports.yaml"));
+  expect(ajv.compile(schemas["component-exports"])(manifest)).toBe(true);
+  const guide = load("docs/executable-blueprints.md");
+  const example = (label: string) => parse(guide.split("```yaml " + label + "\n")[1]!.split("```")[0]!.replace("REVISION", id(1)));
+  const selection = example("import");
+  expect(ajv.compile(schemas.import)(selection)).toBe(true);
+  expect(selection.bundles).toEqual(["reviews"]);
+  const consumer = example("consumer");
+  expect(validFactory(consumer)).toBe(true);
+  const { blueprints, workers } = manifest.bundles.reviews;
+  expect(consumer.blueprint.extends).toBe("caffeine/tla-review");
+  expect(blueprints).toEqual(["tla-review", "agent-overbuilding-audit"]);
+  const foremen = workers.filter((name: string) => {
+    const worker = parse(load("workers/" + name + "/worker.md").split("---")[1]!);
+    expect(validWorker(worker)).toBe(true);
+    return worker.workerRole === "foreman";
+  });
+  expect(foremen).toEqual(["coordinator-long"]);
+  const project = parse(load(".caffeine/factory.yaml"));
+  expect(validFactory(project)).toBe(true);
+  for (const name of ["coordinator-long", "build", "plan", "review"]) {
+    expect(validWorker(parse(load(".caffeine/workers/" + name + "/worker.md").split("---")[1]!))).toBe(true);
+  }
+  expect(validFactory(parse(load("tests/runtime/workers/qa-factory.yaml")))).toBe(true);
+  for (const name of blueprints) {
+    const blueprint = parse(load("blueprints/" + name + ".yaml"));
+    expect(validFactory({ ...project, blueprint })).toBe(true);
+    expect(blueprint.worker).toBe(foremen[0]);
+    const reached = new Set<string>([blueprint.start.to]);
+    for (const id of reached) {
+      if (id === "end") continue;
+      const stage = blueprint.stages[id];
+      expect(workers).toContain(stage.worker);
+      expect(typeof stage.prompt).toBe("string");
+      if (typeof stage.to === "string") reached.add(stage.to);
+      else for (const edge of stage.to) reached.add(edge.stage);
+    }
+    expect(reached).toEqual(new Set([...Object.keys(blueprint.stages), "end"]));
+    // Review jobs cannot substitute for a guarded delivery graph.
+    expect(() => read({
+      "factory.yaml": JSON.stringify({ ...project, blueprint }),
+      "workers/coordinator-long/worker.md": lead,
+      "workers/review/worker.md": "---\n---\n",
+    })).toThrow("blueprint");
+  }
 });
