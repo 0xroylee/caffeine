@@ -1,0 +1,65 @@
+schemaVersion: 1
+
+roles:
+  auditor: Audit agent
+
+stages:
+  inventory:
+    label: Inventory tests and instructions
+    roles: [auditor]
+    tone: accent
+    summary: >-
+      Run this audit as one agent. Read docs/agent-overbuilding-audit.md for the
+      procedure. Inventory tracked tests, AGENTS.md guides and relevant standalone
+      probes. Pilot on packages/delivery/AGENTS.md and checkpoint recovery in
+      tests/runtime/workflow/paseo.test.ts and tests/runtime/workers/delivery.test.ts.
+      Keep the original checkout untouched and make trial edits only in a detached
+      scratch worktree.
+    next:
+      trial: A candidate and its protected obligations are identified
+      report: No candidate to trial or setup is blocked
+  trial:
+    label: Trial one removal
+    roles: [auditor]
+    tone: running
+    summary: >-
+      Record the baseline. Try one removal and verify every affected obligation.
+      For tests, compare detection of the same failure with the original and
+      surviving checks. For instructions, verify equivalent enforcement or
+      discoverable guidance. Record commands, outcomes and limits.
+    next:
+      propose: Equivalent coverage or guidance is demonstrated
+      retain: A distinct obligation remains or evidence is incomplete
+  propose:
+    label: Remove or consolidate
+    roles: [auditor]
+    summary: >-
+      Recommend Remove for a proven redundant item or Consolidate when a smaller
+      test or shared source of guidance preserves the obligations. Record the evidence.
+    next:
+      reset: Recommendation recorded
+  retain:
+    label: Keep or mark inconclusive
+    roles: [auditor]
+    tone: waiting
+    summary: >-
+      Mark Keep when the item protects a distinct obligation or its removal loses
+      detection. Mark Inconclusive when evidence is insufficient. Preserve both.
+    next:
+      reset: Obligation or evidence gap recorded
+  reset:
+    label: Restore the scratch baseline
+    roles: [auditor]
+    summary: Revert trial edits and confirm a clean scratch tree before continuing.
+    next:
+      trial: Another candidate is in scope
+      report: No further candidates or trials cannot continue
+  report:
+    label: Report findings and finish
+    roles: [auditor]
+    tone: ready
+    summary: >-
+      Write the ranked report and retain evidence outside the repository using the
+      Markdown template. Zero removals is a valid result. Clean up the scratch
+      worktree and return the report path and any blockers. Leave all original
+      files untouched and propose production changes only as separate findings.

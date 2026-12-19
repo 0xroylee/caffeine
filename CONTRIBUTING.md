@@ -121,7 +121,7 @@ Every bundled skill follows the [authoring guide](skills/author-skill/SKILL.md).
 
 ## Audit tests and agent instructions
 
-Use the [agent overbuilding audit](docs/agent-overbuilding-audit.md) to check what tests and `AGENTS.md` instructions protect before proposing removals.
+Use the [agent overbuilding audit Blueprint](docs/agent-overbuilding-audit.yaml) and its [run instructions](docs/agent-overbuilding-audit.md) to check what tests and `AGENTS.md` instructions protect before proposing removals.
 
 ## Benchmark two versions of a skill
 

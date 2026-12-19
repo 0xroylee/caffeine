@@ -1,18 +1,22 @@
 # Agent overbuilding audit
 
-**What actually breaks if we remove this?** Run this maintainer Blueprint with a coding agent to find tests and agent instructions that can be simplified while preserving required behavior and guidance.
+**What actually breaks if we remove this?** The [YAML Blueprint](agent-overbuilding-audit.yaml) defines the audit sequence and decisions for one coding agent.
 
 ## Run the audit
 
-Paste this into your coding agent from the Caffeine checkout.
+From the Caffeine checkout, render the Blueprint graph on the standalone board.
 
-```text
-Run the maintainer Blueprint in docs/agent-overbuilding-audit.md. Inventory
-tracked tests, AGENTS.md guides and relevant standalone probes. Pilot on delivery
-and checkpoint recovery. Try one removal at a time in a disposable worktree and
-restore it after each trial. Save the ranked evidence report outside this checkout
-and give me its path. Leave the original working tree untouched.
+```sh
+caffeine board --blueprint docs/agent-overbuilding-audit.yaml --view blueprint --snapshot
 ```
+
+To run the audit manually through the configured worker backend, submit the YAML as the agent's brief.
+
+```sh
+caffeine job start --checkout . --key overbuilding-audit-001 --brief docs/agent-overbuilding-audit.yaml
+```
+
+Choose a new key for each audit. If launch or submission is uncertain, retry with the same key, checkout and brief. The board command renders the graph without starting a worker. The job sends the file as text to the agent, which follows the stages using this guide. The `caffeine blueprint run` command starts Caffeine's [fixed presets](executable-blueprints.md#try-it).
 
 ## Inventory and review
 
@@ -51,7 +55,7 @@ bun test ./tests/runtime/workflow/paseo.test.ts ./tests/runtime/workers/delivery
 
 ## Report
 
-Rank findings by the impact of the simplification and the strength of the evidence. Use **Remove** for a proven redundant item, **Consolidate** when a smaller shared test or source of guidance can preserve obligations, **Keep** for a distinct obligation, and **Inconclusive** when proof is missing. Label untried proposals and keep deletion estimates separate from verified reductions. Zero removable lines is a valid result. Limit conclusions to the observed behavior and instruction coverage.
+Rank findings by the impact of the simplification and strength of evidence. Label untried proposals and distinguish estimated line reductions from verified ones. Limit conclusions to the behavior and instruction coverage exercised.
 
 ```text
 # Audit at <commit>
