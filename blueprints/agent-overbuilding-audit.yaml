@@ -1,0 +1,47 @@
+schemaVersion: 1
+
+roles:
+  auditor: Audit agent
+
+stages:
+  inventory:
+    label: Inventory tests and instructions
+    roles: [auditor]
+    tone: accent
+    summary: Work solo. Follow docs/agent-overbuilding-audit.md. Edit only a detached scratch worktree.
+    next:
+      trial: A candidate and its protected obligations are identified
+      report: No candidate to trial or setup is blocked
+  trial:
+    label: Trial one removal
+    roles: [auditor]
+    tone: running
+    summary: Record a baseline and test one removal against each obligation.
+    next:
+      propose: Equivalent coverage or guidance is demonstrated
+      retain: A distinct obligation remains or evidence is incomplete
+  propose:
+    label: Remove or consolidate
+    roles: [auditor]
+    summary: Record the evidence for Remove or Consolidate.
+    next:
+      reset: Recommendation recorded
+  retain:
+    label: Keep or mark inconclusive
+    roles: [auditor]
+    tone: waiting
+    summary: Keep distinct checks. Mark missing evidence Inconclusive.
+    next:
+      reset: Obligation or evidence gap recorded
+  reset:
+    label: Restore the scratch baseline
+    roles: [auditor]
+    summary: Revert edits and verify a clean scratch tree.
+    next:
+      trial: Another candidate is in scope
+      report: No further candidates or trials cannot continue
+  report:
+    label: Report findings and finish
+    roles: [auditor]
+    tone: ready
+    summary: Save the report outside both checkouts. Remove the scratch worktree and return the report path and blockers.
