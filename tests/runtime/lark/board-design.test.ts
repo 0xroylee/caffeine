@@ -25,7 +25,7 @@ test("board pages share tabs, sections, footer and plain snapshots", () => {
     assert.ok(frame.includes("default blueprint"));
     assert.doesNotMatch(frame, new RegExp(escape));
     assert.ok(!snapshot(view, policy, false, undefined, page).includes("\x1b"));
-    if (width === 120) assert.ok(frame.includes(`[${page}]`));
+    if (width === 120) assert.ok(frame.includes(`[${pages.indexOf(page) + 1} ${page}]`));
   }
   const workers = snapshot(view, policy, false, undefined, "Workers");
   for (const value of ["[Roles]", "coordinator-long", "Coordinator", "[Agents]"]) assert.ok(workers.includes(value), value);
@@ -110,7 +110,7 @@ test("populated pages preserve fixture values, section indentation and footer at
         const plain = frame.map(s => s.slice(2));
         assert.ok(frame.every(s => stringWidth(s) < columns), `${page} ${columns}`);
         assert.ok(plain[0]!.startsWith("caffeine"));
-        if (columns === 120) assert.ok(plain[0]!.includes(`[${page}]`));
+        if (columns === 120) assert.ok(plain[0]!.includes(`[${pages.indexOf(page) + 1} ${page}]`));
         else assert.ok(plain.some(s => s.includes(`${pages.indexOf(page) + 1}/7  ${page}`)));
         assert.ok(plain.at(-2)!.includes(page === "Performance"
           ? "Page 1/1 · groups 1–1 of 1"
@@ -339,3 +339,11 @@ test("built Node board handles oversized blueprint role catalogs", () => {
     assert.ok(largeGraph.stdout.includes("Stage999"));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 30000);
+
+test("tabs show their number keys when they fit and drop them before collapsing", () => {
+  const view = emptyBoard();
+  const header = (width: number) => boardFrame(view, policy, "Workers", width, 20, 0, false).lines[0]!;
+  assert.match(header(120), /1 Blueprint {2}2 Threads .*\[4 Workers\].*7 Performance/);
+  assert.ok(header(100).includes("[Workers]") && !header(100).includes("1 Blueprint"));
+  assert.ok(!header(60).includes("Blueprint"));
+});
