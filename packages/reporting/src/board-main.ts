@@ -1,4 +1,5 @@
 import { setting } from "@caffeine/core/shared/environment";
+import { statSync } from "node:fs";
 import { emitKeypressEvents } from "node:readline";
 import type { Key } from "node:readline";
 import { parseArgs } from "node:util";
@@ -10,6 +11,7 @@ import { emptyBoard, loadLocalProgress, type ScopedBoardViews } from "./board-vi
 import { larkViews } from "@caffeine/core/shared/lark-views";
 import { boardFrame, clean, colorEnabled, pages, readBoardPolicy, snapshot } from "./board-layout.ts";
 import { jobStatePath } from "@caffeine/core/jobs/runtime";
+import { samplesFile } from "@caffeine/core/performance/store";
 import { readJobs } from "@caffeine/core/jobs/store";
 import { reportingPlugin } from "./plugin.ts";
 import { readRunIndex } from "./board-runs.ts";
@@ -27,6 +29,16 @@ const usage = [
   "With no settings, display the default delivery workflow. CAFFEINE_DELIVERY_STATE adds worker evidence.",
   "Set CAFFEINE_BOARD_BLUEPRINT or use --blueprint to load a local YAML blueprint.",
 ].join("\n");
+
+function storeStamp() {
+  try {
+    const stat = statSync(samplesFile(), { throwIfNoEntry: false });
+    return stat ? `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}` : "";
+  } catch (cause) {
+    return "!" + (cause as NodeJS.ErrnoException).code;
+  }
+}
+
 async function run() {
   const { values } = parseArgs({
     options: {
@@ -81,6 +93,7 @@ async function run() {
   const project = values.repo === undefined ? undefined : resolveBaseline(values.repo).repo;
   const blueprintPath = values.blueprint ?? setting("BOARD_BLUEPRINT");
   let root = values.thread;
+  let stamp = "";
   const load = () => {
     const showHerdr =
       values.herdr && (pages[page] === "Workers" || (printSnapshot && !selectedPage));
@@ -107,6 +120,7 @@ async function run() {
       const filters = [values.category && `category ${values.category}`, values.complexity && `complexity ${values.complexity}`, days !== undefined && `last ${days} days`, values.source && `source ${values.source}`, values.role && `role ${values.role}`, values.status && `status ${values.status}`].filter(Boolean).join(" · ") || "all samples";
       try {
         const cutoff = days === undefined ? undefined : Date.now() - days * 86400000;
+        stamp = storeStamp();
         const samples = reportingPlugin.implementations.reporting.readSamples().filter(s =>
           (!values.category || s.category === values.category) &&
           (!values.complexity || s.complexity === values.complexity) &&
@@ -147,23 +161,37 @@ async function run() {
     return;
   }
   let scroll = 0,
+    group = 0,
+    turn = 0,
     error = "",
     closed = false;
-  const render = () => {
+  let resizeGroup: number | undefined;
+  const render = (resized = false) => {
+    // A wider viewport can reveal earlier groups. Retain the original resize
+    // target until navigation or a reload changes the view.
+    resizeGroup = resized ? resizeGroup ?? group : undefined;
     const frame = boardFrame(
       view,
       policy,
       pages[page]!,
       stdout.columns,
       stdout.rows,
-      scroll,
+      resized ? 0 : scroll,
       colorEnabled(process.env, stdout.getColorDepth()),
       error,
       blueprint,
       refreshedAt,
+      resizeGroup ?? group,
+      turn,
+      resized,
     );
     scroll = frame.offset;
+    group = frame.group;
+    turn = 0;
     stdout.write("\x1b[H" + frame.lines.map((text) => text + "\x1b[K").join("\r\n"));
+  };
+  const resize = () => {
+    render(pages[page] === "Performance");
   };
   const refresh = () => {
     try {
@@ -193,7 +221,7 @@ async function run() {
     closed = true;
     clearInterval(timer);
     stdin.off("keypress", keypress);
-    stdout.off("resize", render);
+    stdout.off("resize", resize);
     process.off("SIGTERM", close);
     process.off("SIGINT", close);
     process.off("exit", close);
@@ -217,15 +245,24 @@ async function run() {
         return;
       }
       scroll += delta;
+      if (pages[page] === "Performance") {
+        render();
+        return;
+      }
+    } else if (pages[page] === "Performance" &&
+      (key.name === "n" || key.name === "pagedown" || key.name === "p" || key.name === "pageup")) {
+      turn = key.name === "n" || key.name === "pagedown" ? 1 : -1;
+      render();
+      return;
     } else if (key.name === "r") {
       refresh();
       return;
     } else if (key.name === "tab") {
       page = (page + 1) % pages.length;
-      scroll = 0;
+      scroll = group = 0;
     } else if (/^[1-7]$/.test(key.name ?? "")) {
       page = Number(key.name) - 1;
-      scroll = 0;
+      scroll = group = 0;
     } else return;
     if (
       pages[page] === "Checkpoints" || pages[page] === "Performance" ||
@@ -238,11 +275,14 @@ async function run() {
     render();
   }
   emitKeypressEvents(stdin);
-  const timer = setInterval(refresh, 3000);
+  const timer = setInterval(() => {
+    if (pages[page] === "Performance" && !error && storeStamp() === stamp) return;
+    refresh();
+  }, 3000);
   process.once("exit", close);
   process.once("SIGINT", close);
   process.once("SIGTERM", close);
-  stdout.on("resize", render);
+  stdout.on("resize", resize);
   stdin.setRawMode(true);
   stdin.on("keypress", keypress);
   stdin.resume();
