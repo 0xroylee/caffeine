@@ -69,6 +69,29 @@ caffeine blueprint run review --repo . --base main --brief /tmp/brief.txt --run 
 
 The output is a report, saved in `report.json` outside the checkout. Repeating the same request returns the saved report using its pinned Blueprint and model. If a request was interrupted before the report arrived, inspect that attempt before using a new run directory. Advisory results cannot authorize a delivery or replace independent verification.
 
+### Review TLA-ts models
+
+The shipped [TLA review Blueprint](../blueprints/tla-review.yaml) is an opt-in brief for a [local worker job](runtime-adapter-plan.md#run-local-jobs). Use a worker with shell and file tools. It runs only the TypeScript project's existing TLA-ts models, rechecks failures on the base when comparable, and saves a read-only review and logs outside the checkout. It works independently of delivery.
+
+Set the paths to your TypeScript checkout and to the Blueprint in your Caffeine source checkout or extracted release. Copy the brief outside the checkout and append the comparison commit and candidate commit as YAML comments. Both may be Git refs or commit IDs.
+
+```sh
+checkout=/path/to/typescript-project
+blueprint=/path/to/caffeine/blueprints/tla-review.yaml
+base=origin/main
+candidate=HEAD
+
+review_dir=$(mktemp -d)
+brief="$review_dir/tla-review.yaml"
+cp "$blueprint" "$brief"
+printf '\n# Review base: %s\n# Review candidate: %s\n' "$base" "$candidate" >> "$brief"
+
+caffeine board --blueprint "$brief" --view blueprint --snapshot
+caffeine job start --checkout "$checkout" --key tla-review-001 --brief "$brief" --json
+```
+
+Board preview is available in full and core-only builds. Omit the candidate comment to review the working tree, including local changes. Omit the base comment to compare with the merge base against the locally known default branch. With both omitted, pass the shipped YAML directly as `--brief`. For a new review, use a fresh job key. To retry a start, reuse the same key and brief contents. Use `caffeine job status JOB_ID --json` to check progress and find the bound worker. The worker's final reply gives the report and log paths.
+
 ### Events and schedules
 
 Preview the same trigger flags you plan to run. For a scheduled preset, the preview shows the expression and whether the current UTC minute matches. JSON output includes `schedule.expression`, `schedule.timezone` and `schedule.due`. A preview with only `--trigger` checks whether the preset supports that trigger.

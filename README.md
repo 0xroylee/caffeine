@@ -184,6 +184,7 @@ Herdr and Orca require trusted check commands and dedicated worker slots. Caffei
 | See the workflow and active jobs in a full build | `caffeine board` |
 | See where local runs accumulate or fail | `caffeine board --runs <runs-directory>` |
 | Inspect a saved run | `caffeine board --run <run-directory> --snapshot` |
+| Run a read-only review using an existing TLA-ts model suite | [TLA review worker brief](docs/executable-blueprints.md#review-tla-ts-models) |
 
 <a id="faq"></a>
 <a id="installation-and-cost"></a>

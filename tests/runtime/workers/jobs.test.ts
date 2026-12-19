@@ -284,16 +284,25 @@ backends:
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-test("the audit Blueprint reaches a controlled worker as a complete brief", () => {
+test.each([
+  ["agent-overbuilding-audit", "Inventory tests and instructions", ""],
+  ["tla-review", "Inventory TLA-ts models", "\n# Review base: origin/main\n# Review candidate: HEAD\n"],
+])("the %s Blueprint previews and reaches a controlled worker as a complete brief", (name, label, inputs) => {
   const fixture = nativeFixture();
   try {
-    const brief = join(import.meta.dirname, "../../../blueprints/agent-overbuilding-audit.yaml");
+    const shipped = join(import.meta.dirname, "../../../blueprints", name + ".yaml");
+    const content = readFileSync(shipped, "utf8") + inputs;
+    writeFileSync(fixture.brief, content);
+    const preview = fixture.run("board", "--blueprint", fixture.brief, "--view", "blueprint", "--snapshot");
+    expect(preview.status, preview.stderr).toBe(0);
+    expect(preview.stdout).toContain(label);
+
     const result = fixture.run("job", "start", "--checkout", fixture.repo, "--backend", "paseo",
-      "--key", "overbuilding-audit-001", "--brief", brief, "--json");
+      "--key", name + "-001", "--brief", fixture.brief, "--json");
     expect(result.status, result.stdout + result.stderr).toBe(0);
     const transcript = JSON.parse(readFileSync(join(fixture.home, "paseo.json"), "utf8"));
     const prompt = transcript.items.find((item: { type: string }) => item.type === "user_message").text;
-    expect(prompt.slice(prompt.indexOf("\n\n") + 2)).toBe(readFileSync(brief, "utf8"));
+    expect(prompt.slice(prompt.indexOf("\n\n") + 2)).toBe(content);
   } finally {
     fixture.close();
   }
