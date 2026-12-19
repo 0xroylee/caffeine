@@ -11,6 +11,7 @@ import {
   operationSubmitted,
 } from "@caffeine/core/jobs/store";
 import type { Binding, Runtime } from "@caffeine/core/jobs/runtime";
+import { nativeFixture } from "./native-harness-fixture.ts";
 
 const paseo: Runtime = { backend: "paseo", enabled: true, host: null, provider: "pi" };
 
@@ -281,4 +282,19 @@ backends:
     const output = JSON.parse(result.stdout);
     expect(output.error).toMatch(/paseo.*disabled/i);
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("the audit Blueprint reaches a controlled worker as a complete brief", () => {
+  const fixture = nativeFixture();
+  try {
+    const brief = join(import.meta.dirname, "../../../blueprints/agent-overbuilding-audit.yaml");
+    const result = fixture.run("job", "start", "--checkout", fixture.repo, "--backend", "paseo",
+      "--key", "overbuilding-audit-001", "--brief", brief, "--json");
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    const transcript = JSON.parse(readFileSync(join(fixture.home, "paseo.json"), "utf8"));
+    const prompt = transcript.items.find((item: { type: string }) => item.type === "user_message").text;
+    expect(prompt.slice(prompt.indexOf("\n\n") + 2)).toBe(readFileSync(brief, "utf8"));
+  } finally {
+    fixture.close();
+  }
 });

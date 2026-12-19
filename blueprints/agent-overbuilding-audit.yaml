@@ -1,5 +1,59 @@
 schemaVersion: 1
 
+instructions: |
+  Work solo. Audit the tests and AGENTS.md instructions to find removals that preserve their obligations.
+
+  Inventory and review
+
+  Inventory tests and AGENTS.md with git ls-files. Find standalone checks in scripts, CI and guides. Record the detailed scope.
+  Pilot on packages/delivery/AGENTS.md and the recovery tests in tests/runtime/workflow/paseo.test.ts and tests/runtime/workers/delivery.test.ts. Compare report integrity and reviewer recovery at their own boundaries.
+
+  Trace test callers and regressions. Look for duplication, private assertions, missed failures, oversized fixtures and speculative cases. Preserve distinct integration, recovery and compatibility checks. Report production changes separately.
+  Review guidance for scope, enforcement and obsolete or conflicting claims. Find the authoritative rule or reusable check. Weigh upkeep against the failure a new check catches. Preserve needed judgment.
+
+  Run a removal trial
+
+  Edit only a detached scratch worktree. Record versions, commands and results. For the Caffeine pilot, run:
+
+    audit_repo=$(git rev-parse --show-toplevel) || exit 1
+    audit_dir=$(mktemp -d "${TMPDIR:-/tmp}/caffeine-audit.XXXXXX") || exit 1
+    git -C "$audit_repo" worktree add --detach "$audit_dir/worktree" HEAD || exit 1
+    cd "$audit_dir/worktree" || exit 1
+    git rev-parse HEAD
+    node --version
+    bun --version
+    bun install --frozen-lockfile || exit 1
+    bun run build || exit 1
+    bun run test:recovery
+    bun test ./tests/runtime/workflow/paseo.test.ts ./tests/runtime/workers/delivery.test.ts
+
+  1. Establish a passing control. Record failures and missing dependencies.
+  2. If authorized, reproduce each failure at the original test boundary with a temporary defect. Confirm the expected failure, revert the defect immediately and recheck the control.
+  3. Remove one item. Repeat the same failures with surviving tests, revert the defects and verify the control. Run affected suites or bun run test for wider impact. Reuse results from the same tree. Keep the original if any failure goes undetected. Mark unproven cases Inconclusive.
+  4. For instructions, confirm equivalent enforcement or walk a realistic request to the authoritative rule. Record scope and limits.
+  5. Restore a clean tree between trials. Put report.md and evidence in "$audit_dir", beside the worktree. After the final restore, run:
+
+       cd "$audit_repo" && git worktree remove "$audit_dir/worktree"
+
+  Report
+
+  Rank findings by impact and evidence. Label untried proposals and limits. Zero removals is valid. Return the report path and any blockers.
+
+    # Audit at <commit>
+
+    Coverage | Inventory, scope, environment, checks and skips
+    Rank | Verdict | File and line | Obligation | Surviving checks or guidance | Evidence and limits
+    Trials | Baseline, edit, checks, outcomes and restored control
+    Removals | Test and instruction lines separately, with estimates labeled
+    Causes | Observed causes and prevention
+
+# Inspired by Lauren Tan's All Code Is Slop (Except Mine) and Cursor's pstack skills.
+# https://www.youtube.com/watch?v=O_zcc6Xl12g
+# https://github.com/cursor/plugins/blob/main/pstack/skills/principle-subtract-before-you-add/SKILL.md
+# https://github.com/cursor/plugins/blob/main/pstack/skills/principle-test-behavior-not-implementation/SKILL.md
+# https://github.com/cursor/plugins/blob/main/pstack/skills/correct/SKILL.md
+# https://github.com/cursor/plugins/blob/main/pstack/skills/no-prose/SKILL.md
+
 roles:
   auditor: Audit agent
 
@@ -8,7 +62,7 @@ stages:
     label: Inventory tests and instructions
     roles: [auditor]
     tone: accent
-    summary: Work solo. Follow docs/agent-overbuilding-audit.md. Edit only a detached scratch worktree.
+    summary: Work solo. Edit only a detached scratch worktree.
     next:
       trial: A candidate and its protected obligations are identified
       report: No candidate to trial or setup is blocked

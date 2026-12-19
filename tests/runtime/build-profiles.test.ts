@@ -33,6 +33,7 @@ test("switching profiles in place removes stale commands and preserves saved che
     cpSync(join(root, "scripts/caffeine"), caffeine);
     for (const path of [
       "apps",
+      "blueprints/presets.json",
       "packages",
       "plugins",
       "package.json",

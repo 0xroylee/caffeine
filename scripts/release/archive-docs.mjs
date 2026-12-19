@@ -8,7 +8,7 @@ const [, , release, revision] = process.argv;
 const source = new Set(execFileSync('git', ['ls-tree', '--full-tree', '-r', '--name-only', '-z', revision],
   { cwd: import.meta.dirname, encoding: 'utf8' }).split('\0'));
 const base = `https://github.com/0xroylee/caffeine/blob/${revision}/`;
-for (const file of globSync(['*.md', 'blueprints/**/*.md', 'docs/**/*.md', 'examples/**/*.md',
+for (const file of globSync(['*.md', 'docs/**/*.md', 'examples/**/*.md',
   'apps/cli/README.md', 'runtime/lark/README.md'], { cwd: release })) {
   const path = join(release, file);
   const text = readFileSync(path, 'utf8');
