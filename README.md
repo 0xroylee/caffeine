@@ -202,6 +202,7 @@ Herdr and Orca require trusted check commands and dedicated worker slots. Caffei
 
 - [Architecture and components](docs/architecture.md) · [Delivery handbook](docs/delivery-handbook.md) · [Release notes](docs/updates.md)
 - [Blueprints for delivery, review and triage](docs/executable-blueprints.md) · [Benchmark and Upgrade](docs/benchmark-upgrade.md)
+- [Warp Open Factory Spec 0.2.0](https://github.com/warpdotdev/open-factory-spec/blob/131a6e04ef01c287967a0470a55a9cf48b05b907/SPEC.md) · [Preview and share Caffeine’s review Blueprints](docs/executable-blueprints.md#open-factory-review-blueprints)
 - [Lark progress and reports](runtime/lark/README.md#check-progress-and-reports) · [Terminal board](#common-commands) · [Local jobs](docs/runtime-adapter-plan.md#run-local-jobs)
 - [Review decisions](skills/deliver-task/references/review.md#decide-and-act) · [Screenshots and recordings](skills/deliver-task/references/review.md#visible-ui-captures) · [Budgets](skills/deliver-task/references/kickoff.md#budgets-and-the-exhaustion-action-set-before-the-first-implementer-starts)
 - [Project settings](skills/intake-task/references/repo-config.md) · [Feature map](docs/feature-map.md) · [Brand kit](brand/README.md)
