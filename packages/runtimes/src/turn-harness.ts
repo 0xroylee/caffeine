@@ -4,6 +4,7 @@ import { NativeLaunchExhausted, Refused, nativeHarness, operationPrompt } from "
 import type { Binding, NativeDispatch, PiProfile, RuntimeAdapter } from "@caffeine/core/jobs/runtime";
 import type { SavedJob, Operation } from "@caffeine/core/jobs/store";
 import { turnAborted, turnId } from "@caffeine/core/jobs/turn-files";
+import { isReadyReply } from "@caffeine/core/routes/verify/ready";
 import { runTurn, turnFiles } from "./turn-host.ts";
 import type { TurnHost } from "./turn-host.ts";
 import { claudeHarness } from "./claude-harness.ts";
@@ -86,7 +87,7 @@ export function createTurnRuntime(host: TurnHost, selectedHarness?: TurnHarness)
     if (status === undefined) return null;
     if (status !== "0") throw new Refused(`Native readiness turn failed. Inspect ${f.errors}.`);
     const { token, identity } = readiness(job, attempt);
-    if (harness(job).output(f.output) !== "READY " + token)
+    if (!isReadyReply(harness(job).output(f.output), token))
       throw new Refused("Native readiness reply did not match the launch token.");
     let observed: ReturnType<TurnHarness["ready"]>;
     try {
