@@ -42,7 +42,7 @@ if [ "$profile" = full ]; then set -- runtime/lark; fi
 release="$scratch/caffeine"
 mkdir "$release"
 # Ship installation inputs and runtime resources from the exact revision.
-# Developer-only trial notes stay out; archive-docs.mjs links them to GitHub instead.
+# Developer-only trial notes and Caffeine's own incident log stay out; archive-docs.mjs links them to GitHub instead.
 # bench/initial-delivery.mjs reads the dispatch fixture when the benchmark runs.
 git -C "$repo" archive "$revision" -- \
     install scripts/caffeine scripts/bean scripts/install-skills.sh scripts/setup-project.mjs scripts/skill-mono \
@@ -51,7 +51,7 @@ git -C "$repo" archive "$revision" -- \
     brand/social/core-workflow*.svg brand/social/delivery-loop*.svg brand/social/benchmark-upgrade-loop*.svg \
     examples/benchmarks/build-runner \
     ':(exclude)examples/benchmarks/build-runner/*.test.mjs' ':(exclude)examples/benchmarks/build-runner/test' \
-    ':(exclude)docs/planning-trial.md' \
+    ':(exclude)docs/planning-trial.md' ':(exclude)docs/bug-faq.md' \
     apps/cli/README.md package.json \
     issue-template \
     scorers "$@" \
