@@ -198,12 +198,21 @@ if (name === "paseo") {
     if(args[0]==="ls") {
       fs.appendFileSync(path.join(home,"paseo-lookups"),JSON.stringify(args)+"\n");
       const label=option("--label");
-      out(label && !state.labels.includes(label) ? [] : [{id:"paseo-1",name:state.title,cwd,archivedAt:null}]);
+      const listedCwd=fs.existsSync(path.join(home,"paseo-tilde-cwd")) && cwd.startsWith(home+path.sep)
+        ? "~/"+path.relative(home,cwd) : cwd;
+      out(label && !state.labels.includes(label) ? [] : [{id:"paseo-1",name:state.title,cwd:listedCwd,archivedAt:null}]);
     }
     else if(args[0]==="inspect") out({Status:"idle",Provider:state.provider,Cwd:cwd,Mode:state.provider==="pi"?"default":state.mode,Thinking:state.thinking,Model:state.model});
-    else if(args[0]==="logs") out({items:state.items});
+    else if(args[0]==="logs") {
+      const hideTools=args.includes("--filter") && fs.existsSync(path.join(home,"paseo-agent-sender"));
+      out({items:hideTools ? state.items.filter(item=>item.type!=="tool_call") : state.items});
+    }
     else if(args[0]==="send") {
-      state.items.push({type:"user_message",text:fs.readFileSync(flag("--prompt-file"),"utf8"),messageId:"input"},
+      const text=fs.readFileSync(flag("--prompt-file"),"utf8");
+      const fromAgent=fs.existsSync(path.join(home,"paseo-agent-sender")) && process.env.PASEO_AGENT_ID && process.env.PASEO_WORKSPACE_ID;
+      const input=fromAgent ? {type:"tool_call",name:"agent_message",status:"completed",error:null,
+        callId:"paseo-agent-message:"+state.items.length,agentMessage:{event:"message",text}} : {type:"user_message",text,messageId:"input"};
+      state.items.push(input,
         {type:"assistant_message",text:"Hosted fixture report.",messageId:"output"});
       fs.writeFileSync(file,JSON.stringify(state));
       out({});

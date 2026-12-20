@@ -173,6 +173,8 @@ In scope: intervals from 1 to 60 minutes, an expiry of at most 24 hours, and one
 
 ### Item 8: one coordinator skill
 
+Status for #246. The shared guide uses job commands for coordinator sub-agents on Paseo and the heartbeat from item 7 for the invoker. Herdr and Orca have separate setup and recovery guides for controller delivery. Coordinator support on those runtimes depends on items 4, 5 and 6.
+
 The coordinator follows the same text on every runtime and creates sub-agents with `caffeine job start`, `send` and `status`.
 
 - Follow [author-skill](../skills/author-skill/SKILL.md).

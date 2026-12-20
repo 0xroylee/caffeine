@@ -350,6 +350,45 @@ test.each([false, true])("a pinned Codex role binds by label and keeps one launc
   } finally { f.close(); }
 });
 
+test.each([false, true])("a Paseo agent starts and sends to a checkout under HOME once (lost reply %s)", lostReply => {
+  const f = nativeFixture();
+  try {
+    const checkout = join(f.home, "project");
+    mkdirSync(checkout);
+    Object.assign(f.env, { PASEO_AGENT_ID: "invoker", PASEO_WORKSPACE_ID: "workspace" });
+    writeFileSync(join(f.home, "paseo-tilde-cwd"), "");
+    writeFileSync(join(f.home, "paseo-agent-sender"), "");
+    if (lostReply) writeFileSync(join(f.home, "paseo-lose-launch-reply"), "");
+    const build = { provider: "codex", model: "gpt-6.2-sol", effort: "medium", fast: false } as const;
+    const pin = join(f.root, "routes.json");
+    writeFileSync(pin, JSON.stringify({ runtime: "paseo", routes: resolveRoutes({ explicit: { build } }) }));
+    writeFileSync(join(f.home, "paseo-catalog.json"), JSON.stringify([{ id: build.model, thinkingOptionIds: [build.effort] }]));
+
+    const hold = "Reply HOLDING.";
+    const prompt = "Implement the confirmed change.";
+    writeFileSync(f.brief, hold);
+    const invoke = (...args: string[]) => {
+      const result = f.run("job", ...args, "--json");
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      return JSON.parse(result.stdout);
+    };
+    const start = () => invoke("start", "--role", "build", "--routes", pin, "--checkout", checkout,
+      "--key", "start-build", "--brief", f.brief);
+    const job = start();
+    expect(job).toMatchObject({ target: "paseo-1", operation: { seq: 1, state: "completed" } });
+    expect(start().id).toBe(job.id);
+    const send = () => invoke("send", job.id, "--key", "assign-build", prompt);
+    expect(send()).toMatchObject({ operation: { seq: 2, state: "completed" } });
+    expect(send()).toMatchObject({ operation: { seq: 2, state: "completed" } });
+    expect(invoke("status", job.id)).toMatchObject({ target: "paseo-1", operation: { seq: 2, state: "completed" } });
+
+    const state = JSON.parse(readFileSync(join(f.home, "paseo.json"), "utf8"));
+    expect(state.items.filter((item: { name?: string }) => item.name === "agent_message")
+      .map((item: { agentMessage: { text: string } }) => item.agentMessage.text.split("\n\n")[1])).toEqual([hold, prompt]);
+    expect(readFileSync(join(f.home, "paseo-launches"), "utf8")).toBe("launch\n");
+  } finally { f.close(); }
+});
+
 test.each([false, true])("a Pi role binds and submits once without a launch mode (lost reply %s)", lostReply => {
   const f = nativeFixture();
   try {

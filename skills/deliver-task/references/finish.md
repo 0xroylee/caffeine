@@ -12,7 +12,7 @@ Publication follows the authorization recorded at kickoff. Commit messages and P
 
 ## Mark the run's end
 
-When the whole run ends, after the final report, write `run-end.json` beside `run-record.md`. Write it last, after every record update, and replace it atomically (write a temporary file, then rename):
+When the whole run ends, after the final report, write `run-end.json` beside the run record. A local delivery has no `run-record.md`, so write `run-end.json` in its run directory. Write it last, after every record update, and replace it atomically by writing a temporary file and renaming it.
 
 ```json
 {"status": "finished", "at": "2026-12-08T02:00:00Z", "reason": "U1 published as #123; nothing owed"}
@@ -29,7 +29,7 @@ For CI failures, inspect the affected job's steps, logs, annotations and documen
 
 For a PR route, follow the [reviewed PR handoff](../../intake-task/references/review-to-pr.md) once the review and required checks pass on the same tree. The helper records the managed Paseo delivery before it returns the verified URL, including for a draft. Save the URL and reviewed head in the run record.
 
-For managed Paseo, run `caffeine workflow paseo current --run "$run" --settings "$required_checks"` before writing `finished`. Require `flow.stage` to be `end`. At `end`, skip `advance`.
+For managed Paseo, run `caffeine workflow current --run "$run" --settings "$required_checks"` before writing `finished`. Require `flow.stage` to be `end`. At `end`, skip `advance`.
 
 If `current` still shows the deliver action after publication, verify that the PR head matches the reviewed commit. Save the following decision to `"$decision"`. Use the stage, checkpoint and round from `current` and the full reviewed tree OID.
 
@@ -38,7 +38,7 @@ If `current` still shows the deliver action after publication, verify that the P
 ```
 
 ```sh
-caffeine workflow paseo advance --run "$run" --settings "$required_checks" --decision "$decision"
+caffeine workflow advance --run "$run" --settings "$required_checks" --decision "$decision"
 ```
 
 For a local Paseo route, submit the same decision from the project root after you accept the local result. Require `caffeine delivery status --run "$run"` to print `PASS`.
@@ -59,7 +59,7 @@ Report usage by role and by unit from the provider session files; subscription r
 
 For Paseo builds and fixes, use the `measurement` on submitted decisions in `paseo-state.json`. For reviews, use the reviewer's session file below. Review decisions have no `measurement`. Use session files for direct work and to fill gaps in recorded measurements. Count each turn once.
 
-`caffeine delivery status` and `caffeine workflow paseo current` show rounds and attempts left. Record fresh tokens used against the limit in the run record's budget line. No command prints used tokens against the limit for Codex and Pi sessions.
+`caffeine delivery status` and `caffeine workflow current` show rounds and attempts left. Record fresh tokens used against the limit in the run record's budget line. No command prints used tokens against the limit for Codex and Pi sessions.
 
 - **Codex**: rollouts under `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, moved to `~/.codex/archived_sessions/` when the agent is archived. First line `session_meta.payload.cwd` identifies the worktree; the last `event_msg` with `payload.type == "token_count"` holds `info.total_token_usage` (`input_tokens`, `cached_input_tokens`, `output_tokens`, `reasoning_output_tokens`, `total_tokens`), cumulative for the session. `turn_context.payload.model` distinguishes the main model from `codex-auto-review` subagents.
 - **Pi**: `~/.pi/agent/sessions/--<cwd slug>--/*.jsonl`; sum `message.usage` (`input`, `output`, `cacheRead`, `cacheWrite`, `totalTokens`, `cost.total`) over assistant messages; `model_change` gives the model.

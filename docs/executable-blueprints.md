@@ -240,7 +240,7 @@ workflowPolicy:
 | --- | --- | --- |
 | [Local Herdr](runtime-adapter-plan.md#deliver-a-local-change-with-herdr) | A Pi implementer and one to three independent Pi reviewers. Host-approved commands run locally. | Private controller state, native session receipts and per-checkpoint artifacts |
 | [Local Paseo](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) | The current coordinator dispatches workers and runs the checks. The controller freezes the checkout and validates each decision. | Pinned local settings, routes, check receipts and independent review reports |
-| [Paseo PR](../skills/deliver-task/references/runtime.md#paseo-workflow) | The managed coordinator dispatches workers, verifies their results and submits each decision to the shared engine. | Pinned settings, serialized decisions, reviewer reports and the existing PR gate |
+| [Paseo PR](../skills/deliver-task/references/runtime.md#managed-workflow) | The managed coordinator dispatches workers, verifies their results and submits each decision to the shared engine. | Pinned settings, serialized decisions, reviewer reports and the existing PR gate |
 
 Use `caffeine board --run DIR --view blueprint` for the saved graph. The board reads `workflow.json`, a projection of execution. Editing it cannot advance the authoritative state. The separate `caffeine board --blueprint FILE` option still previews a display-only diagram. The run takes precedence.
 

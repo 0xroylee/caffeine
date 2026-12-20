@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
@@ -62,6 +63,7 @@ test("Paseo receipts survive long tool-heavy turns and preserve turn boundaries"
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-paseo-receipt-")));
   const previousPath = process.env.PATH;
   const timeline = join(directory, "timeline.json");
+  const logViews = join(directory, "log-views");
   const executable = join(directory, "paseo");
   const job: SavedJob = {
     id: "j-test",
@@ -97,7 +99,9 @@ if (action === "inspect") {
 } else if (action === "ls") {
   console.log(JSON.stringify([{ id: "test-agent", name: "caffeine/j-test", cwd: process.cwd(), archivedAt: null }]));
 } else {
-  let entries = require("node:fs").readFileSync(${JSON.stringify(timeline)}, "utf8");
+  const fs = require("node:fs");
+  fs.appendFileSync(${JSON.stringify(logViews)}, (options.includes("--filter") ? "text" : "unfiltered") + "\\n");
+  let entries = fs.readFileSync(${JSON.stringify(timeline)}, "utf8");
   entries = JSON.parse(entries);
   if (options.includes("--tail")) entries = entries.slice(-Number(options[options.indexOf("--tail") + 1]));
   if (options.includes("--filter")) entries = entries.filter(entry => entry.type !== "tool_call");
@@ -113,6 +117,7 @@ if (action === "inspect") {
       input: "input",
       output: "final",
     });
+    expect(readFileSync(logViews, "utf8")).toBe("text\n");
     for (const suffix of ["\n", "\r\n", "  \t\n\n"]) {
       expect(await paseoRuntime.receipt(job, target, user.text + suffix)).toEqual({
         input: "input",
@@ -148,5 +153,108 @@ if (action === "inspect") {
     if (previousPath === undefined) delete process.env.PATH;
     else process.env.PATH = previousPath;
     rmSync(directory, { recursive: true });
+  }
+});
+
+test("Paseo finds a checkout listed relative to HOME", () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-paseo-home-")));
+  const checkout = join(home, "project");
+  const listedCwd = join(home, "listed-cwd");
+  mkdirSync(checkout);
+  const job = {
+    id: "j-home", checkout, pane: null,
+    runtime: { backend: "paseo", enabled: true, host: "127.0.0.1:6767", provider: "pi" },
+  } as const;
+  writeFileSync(join(home, "paseo"), `#!/usr/bin/env node
+const fs = require("node:fs");
+const [action] = process.argv.slice(2);
+if (action === "ls") {
+  console.log(JSON.stringify([{ id: "agent", name: "caffeine/j-home",
+    cwd: fs.readFileSync(${JSON.stringify(listedCwd)}, "utf8"), archivedAt: null }]));
+} else if (action === "inspect") {
+  console.log(JSON.stringify({ Cwd: process.cwd(), Provider: "pi", Status: "idle" }));
+} else {
+  console.log(JSON.stringify({ items: [{ type: "assistant_message", text: "READY j-home" }] }));
+}
+`, { mode: 0o700 });
+  // Bun caches its home directory, so start the fixture with HOME already set.
+  const find = (cwd: string) => {
+    writeFileSync(listedCwd, cwd);
+    const result = spawnSync(process.execPath, ["-e", `
+import { paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
+console.log(JSON.stringify(await paseoRuntime.find(JSON.parse(process.argv[1]))));
+`, JSON.stringify(job)], {
+      cwd: import.meta.dirname,
+      env: { ...process.env, HOME: home, PATH: home + ":" + process.env.PATH },
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  try {
+    expect(find("~/project")?.target).toBe("agent");
+    expect(find("~/other")).toBeNull();
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Paseo recovers agent-sent receipts hidden from the text view", async () => {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-paseo-agent-receipt-")));
+  const previousPath = process.env.PATH;
+  const timeline = join(directory, "timeline.json");
+  const job: SavedJob = {
+    id: "j-agent", checkout: directory, pane: null,
+    runtime: { backend: "paseo", enabled: true, host: "127.0.0.1:6767", provider: "pi" },
+    launch: "bound", binding: null, observation: null, failure: null,
+    launchToken: null, socket: null, sessionFile: null,
+  };
+  const target = { target: "agent", session: null, generation: null, endpoint: null };
+  const prompt = "[caffeine j-agent/2 marker]\n\nRead the assignment.";
+  const input = {
+    type: "tool_call", name: "agent_message", status: "completed", error: null,
+    callId: "paseo-agent-message:1", agentMessage: { event: "message", text: prompt },
+  };
+  const after = [
+    ...Array.from({ length: 108 }, () => ({ type: "tool_call" })),
+    { type: "assistant_message", messageId: "final", text: "Done." },
+  ];
+  writeFileSync(join(directory, "paseo"), `#!/usr/bin/env node
+const [action, , ...options] = process.argv.slice(2);
+if (action === "inspect") {
+  console.log(JSON.stringify({ Cwd: process.cwd(), Provider: "pi", Status: "idle" }));
+} else {
+  let items = JSON.parse(require("node:fs").readFileSync(${JSON.stringify(timeline)}, "utf8"));
+  if (options.includes("--filter")) items = items.filter(entry => entry.type !== "tool_call");
+  console.log(JSON.stringify({ items }));
+}
+`, { mode: 0o700 });
+  const save = (items: unknown[]) => writeFileSync(timeline, JSON.stringify(items));
+  const receipt = (text = prompt) => paseoRuntime.receipt(job, target, text);
+  try {
+    process.env.PATH = directory + ":" + previousPath;
+    save([input, ...after]);
+    const expected = { input: input.callId, output: "final" };
+    expect(await receipt()).toEqual(expected);
+    expect(await receipt(prompt + " \r\n")).toEqual(expected);
+    expect(await receipt(prompt.replace("marker", "other"))).toBeNull();
+    expect(await receipt(prompt.replace("assignment", "brief"))).toBeNull();
+    save([input, ...after, { ...input, callId: "paseo-agent-message:2" }]);
+    expect(await receipt()).toBeNull();
+    for (const invalid of [{ status: "failed" }, { error: "Delivery failed" }, { callId: "" }]) {
+      save([{ ...input, ...invalid }, ...after]);
+      expect(await receipt()).toBeNull();
+    }
+    for (const later of [
+      { type: "user_message", text: "Next request", messageId: "later" },
+      { ...input, callId: "paseo-agent-message:2", agentMessage: { event: "message", text: "Next request" } },
+    ]) {
+      save([input, ...after, later, { type: "assistant_message", text: "Other reply", messageId: "other" }]);
+      expect(await receipt()).toEqual({ input: input.callId, output: null });
+    }
+  } finally {
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+    rmSync(directory, { recursive: true, force: true });
   }
 });
