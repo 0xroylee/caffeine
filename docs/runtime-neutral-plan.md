@@ -87,6 +87,8 @@ One visible change: a machine with Paseo and Herdr both installed and no linked 
 
 ### Item 2: probe agent commands on Herdr and Orca
 
+**Status:** The Orca half ran on 2026-12-20. See the [Orca live probe](runtime-cli-comparison.md#orca-live-probe). The Herdr half waits.
+
 This item adds a probe and records results. It changes no product code.
 
 The probe runs four cases on a disposable checkout for each runtime.
@@ -129,6 +131,8 @@ Check with a new `tests/runtime/workers/herdr-agent-runtime.test.ts` that uses a
 In scope: one Herdr session, local machine, Herdr 0.9.0. Remote Herdr and other versions go to a follow-up.
 
 ### Item 5: Orca workers as Orca agents
+
+**Status:** Waiting. On 2026-12-20 the requester decided that Caffeine keeps setting the permission mode for every worker. This item starts once `orca agent launch` can set that mode for each launch. See the [decision](runtime-cli-comparison.md#decision).
 
 Claude Code and Codex workers on Orca start with `orca agent launch` and take prompts with `orca agent send`. Each launch and send carries Orca's retry key.
 
