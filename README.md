@@ -293,6 +293,8 @@ These tables list command names for a full installation. For required arguments 
 | `caffeine delivery status` | Show the current checkpoint, stage, and remaining budget. |
 | `caffeine delivery resume` | Continue a saved delivery from recorded evidence. |
 | `caffeine delivery correct` | Give local Pi workers a correction brief after review. |
+| `caffeine heartbeat tick` | Check the coordinator once and notify the starting session if the coordinator’s state changed. |
+| `caffeine heartbeat run` | Repeat the tick at a set interval until the run ends or the loop expires. |
 | `caffeine checkpoint save` | Save a progress snapshot for a run. |
 | `caffeine checkpoint show` | Read the latest saved snapshot. |
 | `caffeine board` | Show the workflow, active jobs, and performance. Use `--run DIR --snapshot` for one run. |

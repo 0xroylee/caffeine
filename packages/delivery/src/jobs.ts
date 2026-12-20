@@ -33,10 +33,14 @@ const nativeRuntimes = {
   herdr: createTurnRuntime(nativeHosts.herdr),
   orca: createTurnRuntime(nativeHosts.orca),
 };
-async function adapter(job: SavedJob): Promise<RuntimeAdapter> {
-  if (job.runtime.backend === "paseo")
+export async function adapterFor(runtime: Backend): Promise<RuntimeAdapter> {
+  if (runtime === "paseo")
     return (await import("@caffeine/runtimes/paseo-runtime")).paseoPlugin.implementations.runtime;
-  return nativeHarness(job.runtime) ? nativeRuntimes[job.runtime.backend] : piRuntime(job.runtime.backend);
+  return piRuntime(runtime);
+}
+async function adapter(job: SavedJob): Promise<RuntimeAdapter> {
+  return job.runtime.backend !== "paseo" && nativeHarness(job.runtime)
+    ? nativeRuntimes[job.runtime.backend] : adapterFor(job.runtime.backend);
 }
 export { deliveryHosts, nativeLaunchAttempts, nativeReply };
 

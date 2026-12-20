@@ -153,6 +153,8 @@ Check with `bun test ./tests/runtime/dispatch-once.test.ts ./tests/runtime/workf
 
 ### Item 7: heartbeat
 
+Status for #243. The tick and loop are implemented with Paseo session adoption. Herdr and Orca registration depends on session adoption from items 4 and 5.
+
 A tick checks the coordinator once. A loop runs the tick on an interval until the run ends or the loop expires.
 
 - Add `caffeine heartbeat tick --run DIR`. It reads the coordinator's status through the adapter, including a wait on a permission prompt. It prints one JSON line. When the state changed since the last tick, it sends one prompt to the session that started the run, through the job store.

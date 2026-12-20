@@ -1,6 +1,7 @@
 import { setting } from "../shared/environment.ts";
 import { hostPath, packageRoot } from "../shared/paths.ts";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -70,16 +71,22 @@ export type Binding = {
   endpoint: string | null;
   processId?: number;
 };
+export function adoptedJobId(runtime: Runtime, binding: Binding) {
+  const endpoint = runtime.backend === "paseo" ? runtime.host : binding.endpoint;
+  return "j-adopt-" + createHash("sha256").update(JSON.stringify([runtime.backend, endpoint, binding.target])).digest("hex");
+}
 export type Observation = {
   status: string;
   at: string;
   send: boolean;
+  waiting?: "permission";
   lastStatus?: string;
   lastAt?: string;
 };
 export type Receipt = { input: string; output: string | null; interrupted?: true };
 export type NativeDispatch = { admit(publish: () => void): boolean; beforeSpawn?: () => void; resetAfterAbort?: () => void };
 export type RuntimeAdapter = {
+  adopt?(target: string, host: string | null): Promise<{ checkout: string; runtime: Runtime; binding: Binding }>;
   launch(job: SavedJob, dispatch?: NativeDispatch): Promise<void>;
   find(job: SavedJob, recover?: {
     maxAttempts: number;

@@ -154,6 +154,8 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine upgrade rollback --version DIGEST` | Select a saved Blueprint for future runs |
 | `caffeine board --repo . --snapshot` | Show the active upgrade and latest policy-bound benchmark on the terminal board |
 | `caffeine workflow paseo current --run <run-directory> --settings <settings-file>` | Inspect the current stage, [recovery guidance](model-performance.md#recover-a-failed-checkpoint) and remaining review budget |
+| `caffeine heartbeat tick --run DIR` | Read the coordinator's status and permission wait once. See [Register a heartbeat](#register-a-heartbeat). |
+| `caffeine heartbeat run --run DIR --every 20m --expires-in 12h` | Repeat the tick until the run ends or the loop expires. A second loop exits immediately. |
 | `caffeine delivery status --run <run-directory>` | Inspect a local [Paseo or Herdr delivery](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) or [Orca delivery](orca.md), its checkpoint, stage and remaining budget |
 | `caffeine board --run <run-directory> --view blueprint --snapshot` | Show the checkpoint, active stage and next steps for a saved run |
 | `caffeine board --view performance` | Compare delivery and coding trial outcomes by model. [Metrics and opt-in adaptive routing](model-performance.md) |
@@ -169,6 +171,14 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine runtime check --repo .` | Whether the committed runtime supports managed delivery. This reads settings without contacting a daemon. |
 | `caffeine route ls --repo .` | Each role's agent, model, effort, and source of each setting |
 | `caffeine route ls --repo . --check` | Local Paseo's provider and model availability for each role. This cannot prove a login works or a worker will launch. |
+
+### Register a heartbeat
+
+On the first call, add `--coordinator ID --notify ID` with the Paseo coordinator and the session that started the run. If the run has no recorded runtime, add `--runtime paseo`. Later calls use the same sessions. Herdr and Orca need session adoption support before they can register.
+
+Each tick prints a JSON line such as `{"status":"idle","waiting":false}`. The first tick records the baseline. When the status or permission wait changes, the heartbeat sends a prompt through the job store. A busy receiving session can receive the latest pending change on a later tick. A second loop prints `{"status":"already-running"}` and exits.
+
+Use intervals between 1 and 60 minutes and a positive expiry of at most 24 hours. The loop skips missed ticks.
 
 ## FAQ
 
