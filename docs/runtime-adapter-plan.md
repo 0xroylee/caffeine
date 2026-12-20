@@ -263,7 +263,7 @@ The bundled CLI was exercised against Herdr 0.9.0, Paseo 0.20.3 and Pi 1.7.0 in 
 
 Paseo may strip trailing whitespace from a prompt file. The receipt check accepts the exact prompt or its right-trimmed form only when one user entry matches across both forms. It also covers a turn with 108 tool items and multiple assistant messages. It looks up the full text timeline and leaves completion pending if an intervening user message makes the result ambiguous. [Paseo receipt regression test](../tests/runtime/workers/paseo-runtime.test.ts)
 
-Baseline verification used Bun 1.4.4 and passed 10 existing tests for Herdr board attribution, Paseo delivery and worker interruption. [Herdr agent automation](https://herdr.dev/tui/docs/agent-automation/) · [Paseo CLI](https://paseo.sh/docs/cli)
+Baseline verification used Bun 1.4.4 and passed 10 existing tests for Herdr board attribution, Paseo delivery and worker interruption. [Herdr agent automation](https://herdr.dev/tui/docs/agent-automation/) · [Paseo CLI](https://paseo.sh/docs/cli) · [Runtime CLI comparison](runtime-cli-comparison.md)
 
 The saved Orca observations reproduced the hold decision in three trials.
 
