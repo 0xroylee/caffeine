@@ -160,6 +160,8 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine performance import FILE` / `caffeine performance report` | Import a matched trial or read the saved results without changing model defaults |
 | `caffeine board` | Terminal view of the workflow, active workers, and local jobs |
 | `caffeine job list` | Jobs on this host, with the runtime and status of each one |
+| `caffeine job start --role ROLE --key KEY --brief FILE [--routes PIN]` | Start a Paseo job from a pinned or resolved worker route. See [Run local jobs](runtime-adapter-plan.md#run-local-jobs). |
+| `caffeine job status JOB` | Show the job's status and the saved provider, model, effort, and mode for a role-based start |
 | `caffeine board --run <run-directory> --snapshot` | Plain text progress, blockers, and decisions for one run |
 | `caffeine runtime list` | Show detected tools and versions, the linked default and supported operations |
 | `caffeine runtime link NAME` | Set the machine default in `~/.config/caffeine/host.json`. Use `later` to defer or omit the name for an interactive prompt. |

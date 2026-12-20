@@ -1,4 +1,5 @@
-import { Refused, type PiProfile } from "@caffeine/core/jobs/runtime";
+import { Refused, type PaseoProfile, type PiProfile } from "@caffeine/core/jobs/runtime";
+import { deliveryRuntime, runtimeName } from "@caffeine/core/shared/runtime-selection";
 import type { ResolvedRoute, Route } from "@caffeine/core/routes/resolve";
 import { billingFor } from "@caffeine/core/routes/resolve";
 import { pick, previewPick, type RouteEvaluator } from "@caffeine/core/routes/pick";
@@ -10,6 +11,35 @@ import { createTextOnce } from "@caffeine/core/shared/files";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 
 const efforts = ["low", "medium", "high", "xhigh", "max"] as const;
+
+export function readRoutesPin(path: string, mode?: "check" | "verify") {
+  const pin = JSON.parse(readFileSync(path, "utf8"));
+  const routes = pin.routes as Record<RoleId, ResolvedRoute>;
+  if (!routes || typeof routes !== "object" || Array.isArray(routes)) throw new Error("Invalid routes pin.");
+  if (pin.nativePolicy !== undefined) {
+    const host = runtimeName(pin.nativePolicy);
+    if (host !== runtimeName(pin.runtime)) throw new Error("Invalid native routes pin.");
+    if (mode) throw new Error(`Route ${mode} is unavailable for native pins. Inspect the run's native worker evidence.`);
+    return { routes, evaluate: hostRouteEvaluator(host) };
+  }
+  deliveryRuntime(pin.runtime);
+  return { routes };
+}
+
+export function paseoJobProfile(host: PaseoProfile, route: Route, role: RoleId): PaseoProfile {
+  const { provider, model, effort } = route;
+  if (provider !== "claude" && provider !== "codex" && provider !== "pi")
+    throw new Refused("Paseo jobs require a Claude, Codex or Pi route.");
+  if (route.fast) throw new Refused("Paseo job routes require standard speed. Remove fast: true.");
+  const mode = provider === "pi" ? undefined : route.mode ?? (provider === "codex" ? "auto-review" :
+    provider === "claude" && (role === "plan" || role === "plan-specialist") ? "plan" : "auto");
+  if (mode === "default") throw new Refused("Paseo job routes require a concrete mode.");
+  return {
+    backend: "paseo", enabled: host.enabled, host: host.host, role, provider, model,
+    ...(mode === undefined ? {} : { mode }),
+    ...(effort === "none" ? {} : { thinking: effort }),
+  };
+}
 
 export function hostRouteEvaluator(host: "herdr" | "orca" | "paseo"): RouteEvaluator {
   return (route, effortDowngrade) => {

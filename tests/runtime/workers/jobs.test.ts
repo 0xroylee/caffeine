@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,6 +13,7 @@ import {
 import type { Binding, Runtime } from "@caffeine/core/jobs/runtime";
 import { runtimeTools } from "../fixtures/runtime-tools.ts";
 import { nativeFixture } from "./native-harness-fixture.ts";
+import { resolveRoutes } from "@caffeine/core/routes/resolve";
 
 const paseo: Runtime = { backend: "paseo", enabled: true, host: null, provider: "pi" };
 
@@ -309,12 +310,116 @@ test("a replayed start key reuses the saved runtime when the machine default can
     const replay = start("completed");
     expect(replay.status, replay.stdout + replay.stderr).toBe(0);
     expect(JSON.parse(replay.stdout)).toEqual(JSON.parse(completed.stdout));
+    expect(JSON.parse(replay.stdout)).not.toHaveProperty("route");
     const resumed = start("pending");
     expect(resumed.status, resumed.stdout + resumed.stderr).toBe(0);
     expect(JSON.parse(resumed.stdout)).toMatchObject({ id: pending, owner: "paseo", operation: { state: "completed" } });
     expect(JSON.parse(start("pending").stdout)).toEqual(JSON.parse(resumed.stdout));
     expect(readJobs(f.env.CAFFEINE_WORKER_STATE).jobs.map(row => row.id).sort())
       .toEqual([pending, JSON.parse(completed.stdout).id].sort());
+  } finally { f.close(); }
+});
+
+test.each([false, true])("a pinned Codex role binds by label and keeps one launch (lost reply %s)", lostReply => {
+  const f = nativeFixture();
+  try {
+    const route = { provider: "codex", model: "gpt-6.2-sol", effort: "medium" } as const;
+    const pin = join(f.root, "routes.json");
+    writeFileSync(pin, JSON.stringify({ runtime: "paseo", routes: resolveRoutes({ explicit: { build: { ...route, fast: false } } }) }));
+    writeFileSync(join(f.home, "paseo-catalog.json"), JSON.stringify([{ id: route.model, thinkingOptionIds: [route.effort] }]));
+    if (lostReply) writeFileSync(join(f.home, "paseo-lose-launch-reply"), "");
+    const start = () => f.run("job", "start", "--role", "build", "--routes", pin,
+      "--key", "k".repeat(200), "--brief", f.brief, "--json");
+    const first = start();
+    expect(first.status, first.stdout + first.stderr).toBe(0);
+    const job = JSON.parse(first.stdout);
+    const status = f.run("job", "status", job.id, "--json");
+    expect(status.status, status.stdout + status.stderr).toBe(0);
+    expect(JSON.parse(status.stdout)).toMatchObject({
+      target: "paseo-1", operation: { state: "completed" },
+      route: { role: "build", ...route, mode: "auto-review" },
+    });
+    expect(f.run("job", "status", job.id).stdout).toContain("route build · codex gpt-6.2-sol · medium · auto-review");
+    expect(JSON.parse(readFileSync(join(f.home, "paseo.json"), "utf8")).labels)
+      .toEqual(["caffeine.job=" + job.id, "caffeine.role=build"]);
+    expect(readFileSync(join(f.home, "paseo-lookups"), "utf8")).toContain('"--label","caffeine.job=' + job.id + '"');
+    const replay = start();
+    expect(replay.status, replay.stdout + replay.stderr).toBe(0);
+    expect(JSON.parse(replay.stdout).id).toBe(job.id);
+    expect(readFileSync(join(f.home, "paseo-launches"), "utf8")).toBe("launch\n");
+  } finally { f.close(); }
+});
+
+test.each([false, true])("a Pi role binds and submits once without a launch mode (lost reply %s)", lostReply => {
+  const f = nativeFixture();
+  try {
+    const route = { provider: "pi", model: "openai-codex/gpt-6.3-astra", effort: "high" } as const;
+    const build = { ...route, fast: false };
+    const routeArgs: string[] = [];
+    if (lostReply) {
+      const pin = join(f.root, "routes.json");
+      writeFileSync(pin, JSON.stringify({ runtime: "paseo", routes: resolveRoutes({ explicit: { build } }) }));
+      writeFileSync(join(f.home, "paseo-catalog.json"), JSON.stringify([{ id: route.model, thinkingOptionIds: [route.effort] }]));
+      writeFileSync(join(f.home, "paseo-lose-launch-reply"), "");
+      routeArgs.push("--routes", pin);
+    } else {
+      writeFileSync(join(f.host, "routes.json"), JSON.stringify({ schemaVersion: 1, roles: { build } }));
+    }
+    const start = () => f.run("job", "start", "--role", "build", "--key", "pi-build",
+      "--brief", f.brief, "--json", ...routeArgs);
+    const first = start();
+    expect(first.status, first.stdout + first.stderr).toBe(0);
+    const job = JSON.parse(first.stdout);
+    const status = f.run("job", "status", job.id, "--json");
+    expect(status.status, status.stdout + status.stderr).toBe(0);
+    expect(JSON.parse(status.stdout)).toMatchObject({ target: "paseo-1", operation: { state: "completed" } });
+    expect(JSON.parse(status.stdout).route).toEqual({ role: "build", ...route });
+    const replay = start();
+    expect(replay.status, replay.stdout + replay.stderr).toBe(0);
+    expect(JSON.parse(replay.stdout)).toMatchObject({ id: job.id, operation: { state: "completed" } });
+    const state = JSON.parse(readFileSync(join(f.home, "paseo.json"), "utf8"));
+    expect(state).not.toHaveProperty("mode");
+    expect(state.labels).toEqual(["caffeine.job=" + job.id, "caffeine.role=build"]);
+    expect(readFileSync(join(f.home, "paseo-lookups"), "utf8")).toContain('"--label","caffeine.job=' + job.id + '"');
+    expect(readFileSync(join(f.home, "paseo-launches"), "utf8")).toBe("launch\n");
+    const prompts = state.items.filter((entry: { type: string }) => entry.type === "user_message");
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0].text).toContain(readFileSync(f.brief, "utf8"));
+  } finally { f.close(); }
+});
+
+test("job role rejects unsupported flags and starts the resolved host route", () => {
+  const f = nativeFixture();
+  try {
+    const config = join(f.host, "routes.json");
+    const route = { provider: "claude", model: "fixture-claude", effort: "none" };
+    const save = (override: Record<string, unknown>) =>
+      writeFileSync(config, JSON.stringify({ schemaVersion: 1, roles: { build: { ...route, ...override } } }));
+    const start = (key: string, ...args: string[]) => f.run("job", "start", "--key", key, "--brief", f.brief, "--json", ...args);
+    save({ fast: true });
+    for (const [args, message] of [
+      [["--role", "grill"], /worker role/],
+      [["--role", "build", "--backend", "herdr"], /non-Paseo/],
+      [["--role", "build", "--pane", "pane"], /--pane/],
+      [["--routes", config], /requires --role/],
+      [["--role", "build"], /standard speed/],
+    ] as const) {
+      const result = start("invalid", ...args);
+      expect(result.status, result.stdout + result.stderr).toBe(3);
+      expect(JSON.parse(result.stdout).error).toMatch(message);
+    }
+    save({ mode: "default" });
+    expect(JSON.parse(start("invalid", "--role", "build").stdout).error).toContain("concrete mode");
+    save({});
+    const tooLong = start("k".repeat(201), "--role", "build");
+    expect(tooLong.status).toBe(3);
+    expect(JSON.parse(tooLong.stdout).error).toContain("200 characters");
+    expect(existsSync(join(f.home, "paseo-launches"))).toBe(false);
+    const started = start("valid", "--role", "build");
+    expect(started.status, started.stdout + started.stderr).toBe(0);
+    expect(JSON.parse(started.stdout).route).toEqual({ role: "build", ...route, mode: "auto" });
+    expect(JSON.parse(readFileSync(join(f.home, "paseo.json"), "utf8")).thinking).toBeUndefined();
+    expect(start("valid", "--role", "plan").status).toBe(3);
   } finally { f.close(); }
 });
 

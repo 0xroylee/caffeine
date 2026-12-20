@@ -96,6 +96,7 @@ export type JobView = {
   id: string;
   checkout: string;
   owner: Runtime["backend"];
+  route?: { role: string; provider: string; model?: string; effort: string; mode?: string };
   delivery?: { id: string; role: string };
   native?: { harness: string; model: string; effort?: string; session?: string };
   target: string | null;
@@ -137,6 +138,13 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
     id: job.id,
     checkout: job.checkout,
     owner: job.runtime.backend,
+    ...(job.runtime.backend === "paseo" && job.runtime.role
+      ? { route: {
+          role: job.runtime.role, provider: job.runtime.provider, effort: job.runtime.thinking ?? "none",
+          ...(job.runtime.model ? { model: job.runtime.model } : {}),
+          ...(job.runtime.mode ? { mode: job.runtime.mode } : {}),
+        } }
+      : {}),
     ...(job.runtime.backend !== "paseo" && job.runtime.delivery
       ? { delivery: { id: job.runtime.delivery.id, role: job.runtime.delivery.role } }
       : {}),
@@ -430,6 +438,8 @@ export function openJobs(state: string) {
           const existing = decodeJob(row);
           if (
             row.brief_hash !== hash ||
+            (input.runtime.backend === "paseo" && input.runtime.role &&
+              (existing.runtime.backend !== "paseo" || existing.runtime.role !== input.runtime.role)) ||
             (((existing.runtime.backend !== "paseo" && existing.runtime.delivery) ||
               (input.runtime.backend !== "paseo" && input.runtime.delivery)) &&
               !isDeepStrictEqual(existing.runtime, input.runtime)) ||

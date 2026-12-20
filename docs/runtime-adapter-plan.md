@@ -139,6 +139,8 @@ Run the [opt-in end-to-end test](../tests/runtime/workers/herdr-delivery.py) fro
 
 Run `caffeine job --help` for syntax. The bundled CLI requires Node.js 24 or later. Set `CAFFEINE_WORKER_CONFIG` to your YAML file or use the default path shown below. The local job store uses SQLite in `CAFFEINE_WORKER_STATE`. Each job pins its checkout, backend, runtime options, worker binding and latest observation. Each operation stores its stable key, unique prompt marker, state and receipt. A transaction serializes request-key lookup and operation allocation. Conditional updates claim launch and send separately before the native calls.
 
+Use `caffeine job start --role build --key KEY --brief FILE` to launch the resolved Paseo worker route. Add `--routes PIN` to use a saved Paseo route and its recorded route approvals. Role starts support Claude, Codex, and Pi at standard speed. Set `fast: false` for a role such as the built-in `build` that defaults to fast mode. `caffeine job status JOB` shows the saved role, provider, model, effort, and mode. Paseo labels the agent with its job ID and role so a retry can find the same agent after a lost launch reply.
+
 ```
 Launch: new → attempted → bound | refused
         attempted + missing backend evidence → launch unknown

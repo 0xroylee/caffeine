@@ -1,9 +1,62 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
 import type { SavedJob } from "@caffeine/core/jobs/store";
+
+test("Paseo launches a pinned Codex role and rejects a label match with a different mode", async () => {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-paseo-role-")));
+  const previousPath = process.env.PATH;
+  const calls = join(directory, "calls");
+  const mode = join(directory, "mode");
+  const legacy: SavedJob = {
+    id: "j-role", checkout: directory,
+    runtime: { backend: "paseo", enabled: true, host: "127.0.0.1:6767", provider: "claude" },
+    pane: null, launch: "attempted", binding: null, observation: null, failure: null,
+    launchToken: null, socket: null, sessionFile: null,
+  };
+  const job: SavedJob = {
+    ...legacy,
+    runtime: {
+      backend: "paseo", enabled: true, host: "127.0.0.1:6767", role: "build",
+      provider: "codex", model: "gpt-6.2-sol", thinking: "medium", mode: "auto-review",
+    },
+  };
+  writeFileSync(join(directory, "paseo"), `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const print = value => console.log(JSON.stringify(value));
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");
+if (args[0] === "ls") print([{ id: "agent", name: "renamed", cwd: process.cwd(), archivedAt: null }]);
+else if (args[0] === "inspect") {
+  print({ Cwd: process.cwd(), Provider: "codex", Status: "idle", Model: "gpt-6.2-sol", Thinking: "medium",
+    Mode: fs.readFileSync(${JSON.stringify(mode)}, "utf8") });
+} else if (args[0] === "logs") print({ items: [{ type: "assistant_message", text: "READY j-role" }] });
+else print({});
+`, { mode: 0o700 });
+  try {
+    process.env.PATH = directory + ":" + previousPath;
+    await paseoRuntime.launch(legacy);
+    await paseoRuntime.launch(job);
+    writeFileSync(mode, "auto-review");
+    expect((await paseoRuntime.find(job))?.target).toBe("agent");
+    writeFileSync(mode, "auto");
+    await expect(paseoRuntime.find(job)).rejects.toThrow("route differs");
+    const [plain, routed, lookup] = readFileSync(calls, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    const prefix = ["run", "--cwd", directory, "--title", "caffeine/j-role", "--provider"];
+    const suffix = ["--no-wait", "Reply only READY j-role. Use no tools and wait for the next message.",
+      "--host", "127.0.0.1:6767", "--json"];
+    expect(plain).toEqual([...prefix, "claude", "--mode", "auto", ...suffix]);
+    expect(routed).toEqual([...prefix, "codex", "--model", "gpt-6.2-sol", "--thinking", "medium",
+      "--mode", "auto-review", "--label", "caffeine.job=j-role", "--label", "caffeine.role=build", ...suffix]);
+    expect(lookup).toEqual(["ls", "--global", "--all", "--label", "caffeine.job=j-role", "--host", "127.0.0.1:6767", "--json"]);
+  } finally {
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test("Paseo receipts survive long tool-heavy turns and preserve turn boundaries", async () => {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-paseo-receipt-")));
