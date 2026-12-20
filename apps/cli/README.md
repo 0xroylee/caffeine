@@ -31,8 +31,8 @@ If the reply gets lost, stay in the same chat and say **“Check the status of t
 [Install the optional Lark plugin](../../runtime/lark/README.md#install-the-listener) for group intake and reports. Delivery from a thread follows the [shared host selection](../../docs/plugins.md#select-the-delivery-host).
 
 1. In a new group message, select your Caffeine bot from the **@** menu and describe the task. With the [intake interview](../../runtime/lark/README.md#configure-the-intake-interview) enabled, the bot asks about unresolved decisions and gives options. A clear task goes straight to a brief.
-2. In its reply thread, mention the bot on each reply. Choose an option or answer in your own words. Team members can send **確認需求** to save their brief on the Board. The configured requester can send **確認，只建 Issue** to receive a GitHub issue link for their own task.
-3. If you want a PR, wait for the bot's invitation. From the same account, mention the bot and send **開始實作** in that thread. The bot posts the reviewed PR link there.
+2. In its reply thread, mention the bot on each reply. Choose an option or answer in your own words. Team members can send **confirm brief** to save their brief on the Board. The configured requester can send **issue only** to receive a GitHub issue link for their own task.
+3. If you want a PR, wait for the bot's invitation. From the same account, mention the bot and send **start delivery** in that thread. The bot posts the reviewed PR link there.
 
 ## How it works
 
@@ -42,7 +42,7 @@ Follow the [delivery handbook](../../docs/delivery-handbook.md) for the workflow
 
 | Path | Coverage |
 | --- | --- |
-| Lark request to reviewed PR | In the Lark desktop app, repeating the filing confirmation returned the same [issue #40](https://github.com/0xroylee/caffeine/issues/40). The requester sent **開始實作**. After one host recovery, the original run posted the independently reviewed [PR #41](https://github.com/0xroylee/caffeine/pull/41) in the same thread. The [run report](https://github.com/0xroylee/caffeine/pull/36) records the interruption and recovery. |
+| Lark request to reviewed PR | In the Lark desktop app, repeating the filing confirmation returned the same [issue #40](https://github.com/0xroylee/caffeine/issues/40). The requester sent **start delivery**. After one host recovery, the original run posted the independently reviewed [PR #41](https://github.com/0xroylee/caffeine/pull/41) in the same thread. The [run report](https://github.com/0xroylee/caffeine/pull/36) records the interruption and recovery. |
 | Issue to PR | A supervised live run went from [issue #17](https://github.com/0xroylee/caffeine/issues/17) to [PR #21](https://github.com/0xroylee/caffeine/pull/21). The PR contained the exact version the reviewer passed. The controller handled permissions, the commit, push and PR. |
 | Lost reply | Separate live Paseo tests recovered the original run after a lost launch reply and confirmed the original assignment after a lost send reply. Concurrent confirmations and missing evidence also have [automated tests with a simulated dispatcher](../../tests/runtime/dispatch-once.test.ts). |
 | Fix and review again | [PR #41's review record](https://github.com/0xroylee/caffeine/pull/41) shows that the first review found two problems. One correction fixed both and the second review passed. A live run that ends with a blocker in round 2 and opens a sub-issue remains unverified. |

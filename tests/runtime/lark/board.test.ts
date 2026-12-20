@@ -156,7 +156,7 @@ test("terminal joins only the selected Board thread, delivery and issue workspac
       const result = run("--thread", "om_first", "--snapshot");
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /Saved state  review-ready/);
-      assert.match(result.stdout, /開始實作/);
+      assert.match(result.stdout, /start delivery/);
       assert.match(result.stdout, /independent reviewer/i);
       assert.match(result.stdout, /Board +Confirmed/);
       assert.doesNotMatch(result.stdout, /Unrelated conversation/);

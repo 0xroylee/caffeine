@@ -1,9 +1,9 @@
 import "./state.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -13,6 +13,24 @@ const workflow = (name) =>
   parse(readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8"));
 const { jobs } = workflow("ci");
 const changed = (...paths) => selectChecks(paths.map((path) => "M\0" + path + "\0").join(""));
+
+test("main only accepts the repository's own develop branch before starting CI", () => {
+  // The main-only check must never be reported by a feature PR to develop.
+  assert.equal(jobs.changes.name, "${{ github.base_ref == 'main' && 'develop-to-main' || 'changes' }}");
+  const gate = jobs.changes.steps[0];
+  assert.equal(gate.if, "github.base_ref == 'main'");
+  assert.equal(gate.env.HEAD_REPOSITORY_ID, "${{ github.event.pull_request.head.repo.id }}");
+  const run = (head, repoId) => spawnSync("bash", ["-ec", gate.run], {
+    env: { GITHUB_HEAD_REF: head, HEAD_REPOSITORY_ID: repoId, GITHUB_REPOSITORY_ID: "123" },
+    encoding: "utf8",
+  });
+  assert.equal(run("develop", "123").status, 0);
+  for (const [head, repoId] of [["feature", "123"], ["Develop", "123"], ["develop", "456"], ["develop", ""]]) {
+    const result = run(head, repoId);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, /target develop/);
+  }
+});
 
 test("the contributor guides in PR #203 and existing docs paths only need README checks", () => {
   const guides = [
@@ -49,11 +67,11 @@ test("README test edits run with the docs checks and preserve other files' requi
   assert.deepEqual(pr.jobs, []);
   assert.equal(changed(readmeTest).mode, "docs");
   assert.equal(selectChecks("A\0" + readmeTest + "\0").mode, "docs");
-  assert.equal(selectChecks("D\0" + readmeTest + "\0").mode, "full");
+  assert.equal(selectChecks("D\0" + readmeTest + "\0").mode, "source");
   assert.equal(changed(readmeTest, "tests/runtime/workflow/cli.test.ts").mode, "tests");
   assert.equal(changed(readmeTest, "packages/reporting/src/board-layout.ts").mode, "source");
-  assert.equal(changed(readmeTest, "tests/ci-checks.test.mjs").mode, "full");
-  assert.equal(changed(readmeTest, "scripts/ci-checks.mjs").mode, "full");
+  assert.equal(changed(readmeTest, "tests/ci-checks.test.mjs").mode, "source");
+  assert.equal(changed(readmeTest, "scripts/ci-checks.mjs").mode, "source");
   const step = jobs.changes.steps.find(({ run }) => run === "node --test " + readmeTest);
   assert.equal(step.if, "steps.paths.outputs.mode != 'full'");
 });
@@ -68,6 +86,75 @@ test("new and modified runtime tests run together on one Ubuntu runner", () => {
     "./tests/runtime/new.test.ts",
     "./tests/runtime/workflow/cli.test.ts",
   ]);
+});
+
+test("tour changes use README checks while released artwork still checks archive sizes", () => {
+  const tour = changed(
+    "brand/demo/motion.js",
+    "brand/demo/story.js",
+    "brand/demo/voice.mp3",
+    "brand/scripts/tour-voice/README.md",
+    "brand/scripts/tour-voice/generate.py",
+  );
+  assert.equal(tour.mode, "docs");
+  assert.deepEqual(tour.jobs, []);
+  assert.deepEqual(changed("brand/logo/lockup.svg").jobs, [{ suite: "parity" }]);
+});
+
+test("local factory settings select their schema check and include changed tests", () => {
+  const plan = changed(
+    ".caffeine/factory.yaml",
+    ".caffeine/workers/review/worker.md",
+    "tests/runtime/shared.test.ts",
+  );
+  assert.equal(plan.mode, "tests");
+  assert.deepEqual(plan.jobs, [{ suite: "focused" }]);
+  assert.deepEqual(plan.tests, [
+    "./tests/runtime/factory-spec-schema.test.ts",
+    "./tests/runtime/shared.test.ts",
+  ]);
+});
+
+test("skill prose and packaging get release checks without the full runtime job", () => {
+  for (const path of ["scripts/package-runtime.sh", "scripts/npm/pack.mjs", "scripts/release/smoke.sh"]) {
+    const plan = changed("README.md", path);
+    assert.equal(plan.mode, "source");
+    assert.deepEqual(plan.jobs, [{ suite: "parity" }]);
+    assert.deepEqual(plan.tests, []);
+  }
+  const skills = changed("skills/deliver-task/references/kickoff.md", "skills/intake-task/SKILL.md");
+  assert.deepEqual(skills.jobs, [{ suite: "parity" }]);
+  assert.ok(skills.tests.includes("./tests/runtime/skill-scope.test.ts"));
+  assert.ok(skills.tests.includes("./tests/runtime/lark/grill-model.test.ts"));
+  assert.ok(skills.tests.includes("./tests/runtime/workers/runtime-selection.test.ts"));
+});
+
+test("Lark PRs include the listener, saved state, and consumers alongside changed tests", () => {
+  const listener = changed(
+    "plugins/lark/src/bridge.ts",
+    "runtime/lark/blueprint.yaml",
+    "tests/runtime/lark/bridge.test.ts",
+    "tests/runtime/shared.test.ts",
+    "plugins/slack/src/slack.ts",
+  );
+  assert.equal(listener.mode, "source");
+  assert.deepEqual(listener.jobs, [{ suite: "parity" }]);
+  for (const test of [
+    "lark",
+    "old-state",
+    "route-listener-p2b.test.ts",
+    "routes-correction.test.ts",
+    "shared.test.ts",
+    "plugins/slack.test.ts",
+    "plugin-contract.test.ts",
+    "build-profiles.test.ts",
+  ]) {
+    assert.ok(listener.tests.includes("./tests/runtime/" + test), test);
+  }
+  assert.ok(!listener.tests.includes("./tests/runtime/lark/bridge.test.ts"));
+  assert.ok(!listener.tests.some((path) => path.includes("native-release")));
+  const selected = jobs.test.steps.find((step) => step.env?.TESTS);
+  assert.match(selected.if, /matrix.suite == 'parity' && needs.changes.outputs.tests != ''/);
 });
 
 test("Slack and reporting include their consumers and combine with changed tests", () => {
@@ -104,44 +191,105 @@ test("Slack and reporting include their consumers and combine with changed tests
   }
 });
 
-test("any shared, unknown or unsafe path requires full CI even in a mixed PR", () => {
+test("shared and unknown paths add smoke tests without dropping focused coverage on develop", () => {
   for (const path of [
     "packages/core/src/index.ts",
-    "plugins/lark/src/bridge.ts",
+    "plugins/lark/package.json",
     "apps/cli/src/job-main.ts",
     "plugins/slack/package.json",
     "bun.lock",
     ".github/workflows/ci.yml",
     "scripts/build.ts",
-    "skills/intake-task/SKILL.md",
+    "skills/intake-task/scripts/new.mjs",
+    "skills/intake-task/references/routes.default.json",
+    ".caffeine/unknown.yml",
     "tests/runtime/fixtures/example.test.ts",
     "tests/runtime/lark/fixtures/helper.ts",
     "tests/runtime/odd\nname.test.ts",
     "unknown",
   ]) {
-    assert.equal(changed("docs/guide.md", "plugins/slack/src/slack.ts", path).mode, "full", path);
+    const plan = changed("docs/guide.md", path, "plugins/slack/src/slack.ts");
+    assert.equal(plan.mode, "source", path);
+    assert.deepEqual(plan.jobs, [{ suite: "parity" }]);
+    assert.ok(plan.tests.includes("./tests/runtime/shared.test.ts"));
+    assert.ok(plan.tests.includes("./tests/runtime/plugins/slack.test.ts"));
+    assert.ok(plan.tests.every((test) => !/\s/.test(test)));
   }
   for (const diff of [
     "",
-    "M\0README.md",
     "D\0tests/runtime/old.test.ts\0",
+    "D\0plugins/lark/src/bridge.ts\0",
+    "D\0skills/intake-task/SKILL.md\0",
+    "M\0plugins/lark/src/bridge.ts\0M\0scripts/build.ts\0",
     "D\0tests/runtime/old.test.ts\0A\0tests/runtime/new.test.ts\0",
     "D\0packages/core/src/main.ts\0A\0docs/main.md\0",
     "T\0README.md\0",
   ]) {
-    assert.equal(selectChecks(diff).mode, "full", diff);
+    const plan = selectChecks(diff);
+    assert.deepEqual(plan.jobs, [{ suite: "parity" }], diff);
+    assert.ok(!plan.tests.includes("./tests/runtime/old.test.ts"));
   }
+  assert.throws(() => selectChecks("M\0README.md"), /incomplete/i);
+  assert.throws(() => selectChecks("M\0"), /incomplete/i);
 });
 
-test("full CI runs the entire runtime suite once alongside parity", () => {
-  const full = changed(".github/workflows/ci.yml");
-  assert.deepEqual(full.jobs, [{ suite: "runtime" }, { suite: "parity" }]);
+test("the same mixed PR runs selected tests on develop and the full suite on main", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "ci-branches-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("../scripts/ci-checks.mjs", import.meta.url));
+  const run = (base) => {
+    const output = join(cwd, base);
+    execFileSync(process.execPath, [script], {
+      cwd,
+      stdio: "pipe",
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_EVENT_NAME: "pull_request",
+        GITHUB_BASE_REF: base,
+        GITHUB_OUTPUT: output,
+      },
+    });
+    return readFileSync(output, "utf8");
+  };
+  const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  const commit = (message) =>
+    git("-c", "user.name=fixture", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "-m", message);
+  git("init", "-q");
+  writeFileSync(join(cwd, "README.md"), "Base");
+  git("add", "README.md");
+  commit("base");
+  assert.throws(() => run("develop"), /HEAD\^1/);
+  for (const path of [
+    ".github/workflows/ci.yml",
+    "plugins/lark/src/bridge.ts",
+    "packages/messaging/src/flow.ts",
+    "tests/runtime/old-state/worker-resume.ts",
+    "tests/runtime/shared.test.ts",
+    "scripts/build.ts",
+  ]) {
+    mkdirSync(join(cwd, dirname(path)), { recursive: true });
+    writeFileSync(join(cwd, path), "fixture");
+  }
+  git("add", ".");
+  commit("mixed PR");
+  const develop = run("develop");
+  assert.match(develop, /^mode=source$/m);
+  assert.doesNotMatch(develop, /"suite":"runtime"/);
+  assert.match(develop, /tests\/runtime\/lark\b/);
+  assert.match(develop, /tests\/runtime\/plugins\b/);
+  assert.match(develop, /tests\/runtime\/build-profiles.test.ts/);
+  assert.match(run("main"), /^mode=full$/m);
+  writeFileSync(join(cwd, "README.md"), "Updated");
+  git("add", "README.md");
+  commit("docs only");
+  assert.match(run("develop"), /^mode=docs$/m);
+  assert.match(run("main"), /^mode=full$/m);
   const runtime = jobs.test.steps.filter((step) => step.if === "matrix.suite == 'runtime'");
   assert.deepEqual(runtime.map((step) => step.run), ["bun run test:runtime"]);
   assert.ok(jobs.test.steps.some((step) => step.if === "matrix.suite == 'parity'" && step.run === "bun run parity"));
 });
 
-test("main and unavailable PR history both select the complete matrix", (t) => {
+test("main pushes and PRs without a known base select the complete matrix", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "ci-checks-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const script = fileURLToPath(new URL("../scripts/ci-checks.mjs", import.meta.url));
@@ -161,9 +309,9 @@ test("main and unavailable PR history both select the complete matrix", (t) => {
     const lines = readFileSync(output, "utf8").split("\n");
     assert.ok(lines.includes("mode=full"));
     const matrix = JSON.parse(lines.find((line) => line.startsWith("jobs=")).slice(5));
-    assert.deepEqual(matrix, changed(".github/workflows/ci.yml").jobs);
+    assert.deepEqual(matrix, [{ suite: "runtime" }, { suite: "parity" }]);
     assert.equal(jobs.test["runs-on"], "ubuntu-latest");
-    assert.match(readFileSync(summary, "utf8"), event === "push" ? /main/ : /diff/);
+    assert.match(readFileSync(summary, "utf8"), event === "push" ? /main/ : /base/);
   }
 });
 

@@ -2,6 +2,8 @@
 
 The optional Lark plugin connects a group to [Caffeine’s delivery workflow](../../README.md#how-it-works). Use it for group intake, Paseo delivery and reports. You can skip this setup for local work or a PR started in your assistant.
 
+The bot uses English for new replies and cards. Existing Chinese command spellings still work.
+
 A group member mentions Caffeine to describe a task. With the intake interview enabled, the bot asks about missing product decisions or shows a brief immediately when the task is clear. The configured requester can file a new GitHub issue, clarify an existing issue, or start work on an open issue in the configured repo. Group members can check progress and read reports.
 
 ## Install the listener
@@ -37,7 +39,7 @@ If a crash leaves an empty `.listener.lock`, startup refuses it. Verify that no 
 
 Published files move into `processing` when claimed. An ingested or skipped message gets a durable disposition before its file is deleted. A reply requiring an absent Board root waits in `processing`; mentioned read commands can run without that root. After 24 hours from the persisted first claim, an orphan is recorded as expired and moved to `rejected`. Failed dispatches are deferred until restart; a second failure is rejected. Invalid files are quarantined. One slow or silent SDK dispatch can delay later files.
 
-`spool_dispositions` is created only for spool mode; a pending claim has no terminal state until it is ingested, skipped, failed or expired. `implementation_events` retains its original ID-only meaning: every claimed kickoff is terminal. A database briefly used with the previous #124 version can retain a nullable `pending_root` column, which is ignored. If the listener crashes after claiming a kickoff but before creating a job, send a new 「開始實作」 message after accepting the guide.
+`spool_dispositions` is created only for spool mode; a pending claim has no terminal state until it is ingested, skipped, failed or expired. `implementation_events` retains its original ID-only meaning: every claimed kickoff is terminal. A database briefly used with the previous #124 version can retain a nullable `pending_root` column, which is ignored. If the listener crashes after claiming a kickoff but before creating a job, send a new “start delivery” message after accepting the guide.
 
 To roll back, stop super-shacho, remove `CAFFEINE_LARK_SOURCE`, and restart Caffeine with the default WebSocket listener. While super-shacho is down, it cannot spool events it has not received. The gateway limits which messages reach Caffeine. Its writer drops numeric timestamps, and channel policy can reject a serialized `@_all` mention.
 
@@ -121,7 +123,7 @@ The activity view reads the local message projection shipped with the pinned `@v
    You can also run `bun --env-file="$HOME/.config/caffeine/lark.env" run start`. With the Node-only installation, run `node --env-file="$HOME/.config/caffeine/lark.env" cli.mjs listen` from `runtime/lark/`.
 
 4. In **Events & Callbacks**, choose **long connection** and subscribe to `im.message.receive_v1`. Publish the app, complete approval if your organization requires it, and add the bot to the group. [Lark event setup](https://open.larksuite.com/document/uAjLw4CM/ukTMukTMukTM/event-subscription-guide/event-subscriptions/faq)
-5. In a new group message, select your Caffeine bot from the **@** menu and send `demo: readme install`. Open the bot's reply thread. Mention the bot on each reply, choose `A` or `B`, then send **確認，只建 Issue**. A reply such as `TEST-1` confirms the connection using a local test issue.
+5. In a new group message, select your Caffeine bot from the **@** menu and send `demo: readme install`. Open the bot's reply thread. Mention the bot on each reply, choose `A` or `B`, then send **issue only**. A reply such as `TEST-1` confirms the connection using a local test issue.
 
 ## Configure the intake interview
 
@@ -143,15 +145,15 @@ Set `CAFFEINE_LARK_GRILL_CONFIG` in `lark.env` to the **full path** of that JSON
 
 For a GitHub request, the interview uses the listener’s configured repository even without a feature map. A clear request goes straight to a brief. If you ask to file elsewhere, the bot asks whether to proceed in the configured repository. You can still name another repository for the actual repair. The brief keeps that work and its checks in scope. A Board request can receive a brief without a repository. GitHub writes still require confirmation from the configured requester.
 
-Each model call receives the task, this interview's earlier replies and decisions, and the selected instructions. Tools and MCP are off. Team members can reply with option numbers or their own words, then send **確認需求** to save their own brief on the Board. Only the configured GitHub requester can file an issue from their own thread. If the model is unavailable, reply **重試** in the thread after service returns.
+Each model call receives the task, this interview's earlier replies and decisions, and the selected instructions. Tools and MCP are off. Team members can reply with option numbers or their own words, then send **confirm brief** to save their own brief on the Board. Only the configured GitHub requester can file an issue from their own thread. If the model is unavailable, reply **retry** in the thread after service returns.
 
 ### Enable interactive intake cards
 
 Enable the interview first. In the Lark Developer Console for the **same app ID**, open Events & callbacks → Callback subscription, choose the existing long connection and add `card.action.trigger`. Keep the message subscriptions. Publish the app version and wait for approval. A connected listener alone cannot verify the callback subscription.
 
-Set `CAFFEINE_LARK_INTAKE_CARDS=1` in the listener environment and restart it. Card mode asks one decision per turn even when `maxQuestions` is higher. The original requester can tap an option or @mention the bot with a letter or their own answer in the thread. Intent questions are neutral. Reversible design preferences can offer **交給你決定**. A missing fact gets a direct question. **我要修改** requests a new message. **確認需求** saves the summary only. On a delivery-enabled GitHub brief, the configured requester can tap **確認並開始** to confirm and start delivery. To file a new issue without starting work, type **確認，只建 Issue**.
+Set `CAFFEINE_LARK_INTAKE_CARDS=1` in the listener environment and restart it. Card mode asks one decision per turn even when `maxQuestions` is higher. The original requester can tap an option or @mention the bot with a letter or their own answer in the thread. Intent questions are neutral. Reversible design preferences can offer **You decide**. A missing fact gets a direct question. **Request changes** requests a new message. **confirm brief** saves the summary only. On a delivery-enabled GitHub brief, the configured requester can tap **Confirm and start** to confirm and start delivery. To file a new issue without starting work, type **issue only**.
 
-In spool mode, clicks arrive only through super 社長 forwarding (the companion super-shacho PR), and super 社長 supplies the toast. Caffeine updates the original card for everyone after an accepted click or a later answer. Card updates require `im:message:send_as_bot`, `im:message:update`, or `im:message`; if the scope is missing, the next reply still arrives and the listener logs a warning. Keep `CAFFEINE_LARK_INTAKE_CARDS` off in a live spool installation until both PRs merge.
+In spool mode, clicks arrive only through super-shacho forwarding (the companion super-shacho PR), and super-shacho supplies the toast. Caffeine updates the original card for everyone after an accepted click or a later answer. Card updates require `im:message:send_as_bot`, `im:message:update`, or `im:message`; if the scope is missing, the next reply still arrives and the listener logs a warning. Keep `CAFFEINE_LARK_INTAKE_CARDS` off in a live spool installation until both PRs merge.
 
 Verify with one marked test request. Tap a choice, check the next reply stays in the same thread and that the original card shows the selection without buttons for everyone, then @mention the bot to change a detail. An old card or another group member must not advance the interview. Do not issue a filing command during this check.
 
@@ -159,7 +161,7 @@ If clicks do not arrive, set the flag back to `0`, restart the listener and cont
 
 ### Guide store operations
 
-For a Traditional Chinese store team, add the optional `storeGuide` object to the interview settings. Replace all four example HTTPS links with the team's trusted entry points. In `promptFile`, describe the actual form, permissions, defaults and stock rules. The built-in checklist assumes a store with cash or points, optional collections, size or color variants, unlimited inventory when blank and an active default. Restart the listener after changing the settings.
+For store operations, add the optional `storeGuide` object to the interview settings. Replace all four example HTTPS links with the team's trusted entry points. In `promptFile`, describe the actual form, permissions, defaults and stock rules. The built-in checklist assumes a store with cash or points, optional collections, size or color variants, unlimited inventory when blank and an active default. Restart the listener after changing the settings.
 
 ```json
 {
@@ -172,8 +174,8 @@ For a Traditional Chinese store team, add the optional `storeGuide` object to th
 }
 ```
 
-- **我想新增一個產品** starts a product worksheet. Send the name, optional collection, amount and currency or points, variants and stock in one message. Reply with missing details, write **待補** or choose **先整理清單** to keep unknowns visible. Open the form and check the data before saving it yourself. The listener has no store write access by default.
-- **其實想改功能** switches to a software request. Other operations get instructions, creator products get their own links and how-to questions get direct answers. A failed save gets troubleshooting first. Ask to report a bug or say it still fails to start a bug interview.
+- **I want to add a product** starts a product worksheet. Send the name, optional collection, amount and currency or points, variants and stock in one message. Reply with missing details, write **pending** or choose **Show the checklist** to keep unknowns visible. Open the form and check the data before saving it yourself. The listener has no store write access by default.
+- **I want to change the software** switches to a software request. Other operations get instructions, creator products get their own links and how-to questions get direct answers. A failed save gets troubleshooting first. Ask to report a bug or say it still fails to start a bug interview.
 - Only the host supplies button URLs. The guide also works with text replies. While a guide is active, confirmation and kickoff commands cannot file issues or launch delivery. Existing linked issues keep their original interview.
 
 Run `bun test tests/runtime/lark/intake-cards.test.ts` to check with a simulated channel. To disable guidance, remove `storeGuide` and restart. Keep the group state directory.
@@ -182,7 +184,7 @@ Run `bun test tests/runtime/lark/intake-cards.test.ts` to check with a simulated
 
 This opt-in integration requires the OSU deployment with `POST /api/lark/products`. Use a dedicated test app and staging store first. Keep the ordinary guide and interactive cards enabled. The only supported write creates **one inactive physical product per thread** in an existing collection. Provide one cash price (TWD, HKD, JPY or USD) and a finite stock count per variant. Up to 20 variants can use color and size. No points, digital delivery, uploads, creator submissions or publishing. Other requests keep the guided path.
 
-1. Connect a dedicated OSU shared Agent account to the super 社長 OAuth client. It needs `agent.shared_account` and `products.write`. Each human approver needs a distinct OSU admin account with `agent.approve` and `products.write`. Agent writes must be enabled.
+1. Connect a dedicated OSU shared Agent account to the super-shacho OAuth client. It needs `agent.shared_account` and `products.write`. Each human approver needs a distinct OSU admin account with `agent.approve` and `products.write`. Agent writes must be enabled.
 2. Provision a dedicated Ed25519 signing key on the trusted listener host under the service account. Keep it out of the repo, interview prompt and chat. For example, run in a private directory once per environment. This prints just the base64url public key and refuses to overwrite an existing private key.
 
    ```sh
@@ -192,7 +194,7 @@ This opt-in integration requires the OSU deployment with `POST /api/lark/product
 3. In OSU Agent access → Lark product approvals, a manager registers the public key, exact app ID and group ID, then verifies and enters each approver's app-specific open ID. Only trust a host authorized to attest clicks for these people. Changing the binding invalidates previews. Clear all open IDs and save to revoke access.
 4. Set `CAFFEINE_LARK_PRODUCTS` to the absolute path of a host-only JSON file like `{"origin":"https://staging.example.org","keyFile":"/private/path/listener.pem"}`. Use the exact OSU HTTPS origin with no trailing slash. Restart the listener. Unset this variable and restart to return to read-only guidance.
 
-The model extracts facts only. OSU validates the draft and resolves the collection before the card is sent. A preview expires after 15 minutes. Only the original requester can tap **確認建立商品**. Text and **修改資料** cannot submit a product. A lost response is uncertain. Check the Agent action log and catalog before starting any new thread. Never use production for a test without explicit approval.
+The model extracts facts only. OSU validates the draft and resolves the collection before the card is sent. A preview expires after 15 minutes. Only the original requester can tap **Confirm product creation**. Text and **Edit details** cannot submit a product. A lost response is uncertain. Check the Agent action log and catalog before starting any new thread. Never use production for a test without explicit approval.
 
 ### Measure a live intake pilot
 
@@ -217,13 +219,13 @@ On the listener host, add `featureMap` to the existing interview JSON to try the
     "checkout": "/path/to/product",
     "revision": "0123456789abcdef0123456789abcdef01234567",
     "aliases": {
-      "stock.bulk-import": ["bulk import", "批次匯入"]
+      "stock.bulk-import": ["bulk import", "import in bulk"]
     }
   }
 }
 ```
 
-Restart the listener. Start a new GitHub-bound intake or use `釐清 #123` on an existing issue. Mention the feature ID or a configured phrase in the request or a reply. For example, ask to skip a bad file and continue when the map says bulk import stops at the first invalid file. The bot asks whether to keep or change the documented rule before it asks how continuing would work. An unrelated README fix goes through ordinary intake.
+Restart the listener. Start a new GitHub-bound intake or use `clarify #123` on an existing issue. Mention the feature ID or a configured phrase in the request or a reply. For example, ask to skip a bad file and continue when the map says bulk import stops at the first invalid file. The bot asks whether to keep or change the documented rule before it asks how continuing would work. An unrelated README fix goes through ordinary intake.
 
 The listener loads the Git blob at startup. It sends up to three matching rows, along with the repository, commit, and map path. Rows over 2,000 characters are skipped. When the map is unavailable, no row matches, or more than three rows match, the interview continues without map evidence. Board-only requests use the ordinary interview. The planner checks the delivered change against the actual source. To disable the pilot, remove `featureMap` and restart the listener.
 
@@ -231,7 +233,7 @@ The listener loads the Git blob at startup. It sends up to three matching rows, 
 
 Reply with rich text just as you would with text. In a request thread, the requester can attach `.eml`, `.txt`, `.md`, `.csv`, PDF, and images. The bot acknowledges each file; the next reply's interview reads the attachments. Images go to the model when it accepts images. Images inside an `.eml`, inline or attached, are saved beside the email, named `<email> › <image>`, and count toward the limits below. Other unsupported files are listed by name. Only the original requester's attachments count.
 
-Keep each file within 25 MB and each request within 20 attachments. The bot replies when a file cannot be processed. A file that cannot be downloaded or read is marked **Needs review (需检查)**; a file over a limit is listed as not processed. Originals stay on the host under `CAFFEINE_LARK_STATE/<group hash>/attachments/` and are never uploaded. The issue includes full extracted text, in comments when the body would exceed GitHub's limit.
+Keep each file within 25 MB and each request within 20 attachments. The bot replies when a file cannot be processed. A file that cannot be downloaded or read is marked **Needs review**; a file over a limit is listed as not processed. Originals stay on the host under `CAFFEINE_LARK_STATE/<group hash>/attachments/` and are never uploaded. The issue includes full extracted text, in comments when the body would exceed GitHub's limit.
 
 Install Poppler for PDF text extraction, for example with `brew install poppler`. Without `pdftotext`, PDFs are marked Needs review. Attachments in a thread linked to an existing issue feed the interview but are not posted to that issue.
 
@@ -245,7 +247,7 @@ Install Poppler for PDF text extraction, for example with `brew install poppler`
    ```
 
 3. Restart the listener to load the settings. For a foreground listener, press Ctrl+C and rerun the `listen` command. For a macOS service, use the restart command below.
-4. From that requester's Lark account, mention Caffeine in a **new group message** with a real task. In its reply thread, mention the bot and describe the result you expect. Read the repo, task, and acceptance condition in the summary. When the summary offers delivery, mention the bot and reply **確認並開始** or **confirm and start**. To file without authorizing delivery, use **確認，只建 Issue**. Repeating the confirmation cannot file a second issue.
+4. From that requester's Lark account, mention Caffeine in a **new group message** with a real task. In its reply thread, mention the bot and describe the result you expect. Read the repo, task, and acceptance condition in the summary. When the summary offers delivery, mention the bot and reply **confirm and start**. To file without authorizing delivery, use **issue only**. Repeating the confirmation cannot file a second issue.
 
 ## Take the issue to a reviewable PR
 
@@ -253,9 +255,9 @@ Lark supports managed delivery on Paseo. For an explicit runtime request, the co
 
 On the listener host, [install the delivery skills](../../README.md#install-on-a-paseo-host), sign in to the model providers, and check that `paseo daemon status` reports a running daemon. The GitHub account needs permission to push a branch and open a PR. Set `CAFFEINE_DELIVERY_STATE` to a second full, private path in the settings file. If the repo takes feature PRs on a branch other than its default branch, set `CAFFEINE_GITHUB_BASE` to that branch, for example `integration`. Then restart the listener. A job keeps the base and baseline it started with.
 
-If you chose to file first, wait for the issue link and invitation, then mention Caffeine and send **開始實作** in the original thread. A combined approval already includes that start. The listener edits the progress reply as work starts and finishes. If Lark refuses an edit, the listener can post a replacement. Caffeine implements the task, tests it, and gets an independent review. Open the PR link it posts in that thread. If the run ends without a PR, the thread gets its reason once: **等待決定：** when a person owes a decision, or **已結束，未開 PR：** when the run finished.
+If you chose to file first, wait for the issue link and invitation, then mention Caffeine and send **start delivery** in the original thread. A combined approval already includes that start. The listener edits the progress reply as work starts and finishes. If Lark refuses an edit, the listener can post a replacement. Caffeine implements the task, tests it, and gets an independent review. Open the PR link it posts in that thread. If the run ends without a PR, the thread gets its reason once: **Waiting for a decision** when a person owes a decision, or **Finished without a PR** when the run finished.
 
-For an existing issue, mention Caffeine in a new group message and send **釐清 #123** or **開始實作 #123**. You can use the full GitHub issue URL in place of `#123`. Reply **確認需求** to save the brief for later, or reply **開始實作** after reviewing the latest brief to start the run. If the issue closes, kickoff stops. If the title or body changes, the bot asks you to check an updated brief.
+For an existing issue, mention Caffeine in a new group message and send **clarify #123** or **start delivery #123**. You can use the full GitHub issue URL in place of `#123`. Reply **confirm brief** to save the brief for later, or reply **start delivery** after reviewing the latest brief to start the run. If the issue closes, kickoff stops. If the title or body changes, the bot asks you to check an updated brief.
 
 A GitHub interview brief includes its proposed run length when you confirm it. With the interview disabled, you can end the acceptance text with `Run length: long` or `Run length: short`. For an unclassified brief, the coordinator checks the route at kickoff before detailed planning. By default, short runs use Sonnet 5.5 and long runs use Opus 5.5 as coordinator.
 
@@ -265,10 +267,10 @@ Mention Caffeine with any of these commands in the configured group.
 
 | Command | Result |
 | --- | --- |
-| `進度` | Check the issue linked to the current thread. |
-| `進度 #123` | Check a tracked issue from any thread. You can also use the full GitHub issue URL. |
-| `工作清單` | View the queue, including issues awaiting clarification or kickoff and queued, running, or blocked work. |
-| `日報` or `週報` | View Caffeine activity for the last completed day or Monday–Sunday week, plus the current queue. |
+| `status` | Check the issue linked to the current thread. |
+| `status #123` | Check a tracked issue from any thread. You can also use the full GitHub issue URL. |
+| `work list` | View the queue, including issues awaiting clarification or kickoff and queued, running, or blocked work. |
+| `daily report` or `weekly report` | View Caffeine activity for the last completed day or Monday–Sunday week, plus the current queue. |
 
 To schedule reports, set `CAFFEINE_LARK_REPORTS=1` in the listener's settings and restart it. The bot posts daily at 09:00 and weekly on Mondays at 09:05 in Hong Kong time. On restart it catches up the latest missed report of each kind. Existing issues and jobs appear in the queue. Report totals start when the updated listener begins recording activity.
 

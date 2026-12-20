@@ -69,7 +69,7 @@ async function* bridgeCases() {
           assert.equal(body.reply_in_thread, undefined);
         }
         remote.push({ path: original?.path ?? url.pathname, id: messageId, method: req.method, body });
-        if (loseReply || (loseGuidance && JSON.parse(body.content).text.includes("如需我實作"))) {
+        if (loseReply || (loseGuidance && JSON.parse(body.content).text.includes("To request implementation"))) {
           loseReply = false;
           loseGuidance = false;
           throw new Error("connection dropped after remote acceptance");
@@ -161,10 +161,10 @@ async function* bridgeCases() {
     assert.ok(first);
     assert.equal(remote.length, 1, "a new request gets its question and no generic receipt");
     assert.ok(
-      remote.every((r) => JSON.parse(r.body.content).text !== "已收到，已在 Board 建立這項需求。"),
+      remote.every((r) => JSON.parse(r.body.content).text !== "Request received and saved on Board."),
     );
     const goalQuestion = JSON.parse(remote[0].body.content).text;
-    assert.match(goalQuestion, /怎麼|怎樣|什麼結果/);
+    assert.match(goalQuestion, /What should users see/);
     assert.equal(await rootCount(), 1);
     yield 0;
     await b.emit("om_task");
@@ -176,7 +176,7 @@ async function* bridgeCases() {
       content: "Only fix the typo.",
     });
     assert.equal(remote.length, 2, "accepting a follow-up sends a receipt");
-    assert.equal(JSON.parse(remote[1].body.content).text, "已收到，已把補充加進原本的需求。");
+    assert.equal(JSON.parse(remote[1].body.content).text, "Details added to the original request.");
     assert.ok(
       remote.every(
         (r) =>
@@ -245,11 +245,11 @@ async function* bridgeCases() {
     const lastText = () => JSON.parse(remote.at(-1).body.content).text;
     const demoReply = (id: string, content: string, senderId?: string) =>
       b.emit(id, { rootId: "om_demo", content, senderId });
-    assert.match(lastText(), /使用者.*怎樣才算成功/s);
+    assert.match(lastText(), /count as success for the user/);
     await demoReply("om_early", "確認，只建 Issue");
-    assert.match(lastText(), /請先.*A 或 B/);
+    assert.match(lastText(), /reply A or B/);
     await demoReply("om_b", "B");
-    assert.match(lastText(), /驗收條件.*成功結果/);
+    assert.match(lastText(), /Acceptance:.*success result/);
     await demoReply("om_third", "確認，只建 Issue", "ou_someone_else");
     assert.doesNotMatch(lastText(), /TEST-/);
     await b.close();
@@ -356,7 +356,7 @@ async function* bridgeCases() {
     db.close();
     b = await start(config);
     await b.emit("om_legacy", { content: "demo: readme install" });
-    assert.match(lastText(), /第一次安裝.*skill-mono/);
+    assert.match(lastText(), /success for a first-time user/);
     const legacyReceiptCount = remote.length;
     await b.close();
     b = await start(config);
@@ -432,7 +432,7 @@ async function* bridgeCases() {
       createTime: 99,
     });
     assert.equal(created.length, countBeforeUpgrade);
-    assert.match(lastText(), /重新回覆驗收條件/);
+    assert.match(lastText(), /acceptance criteria again/);
     await b.emit("om_upgrade_new_goal", {
       rootId: "om_upgrade",
       content: "Fresh criteria",
@@ -464,7 +464,7 @@ async function* bridgeCases() {
       countBeforeParent,
       "quoting the old summary must not authorize the new brief",
     );
-    assert.match(lastText(), /不是最新摘要/);
+    assert.match(lastText(), /references an older brief/);
     await b.emit("om_parent_unknown", {
       rootId: "om_parent",
       content: "確認，只建 Issue",
@@ -552,8 +552,8 @@ async function* bridgeCases() {
     await b.emit("om_delivery_no_escalation", { rootId: "om_delivery", content: "確認並開始" });
     assert.equal(deliveryCalls, 0, "an issue-only approval cannot acquire delivery authority");
     assert.ok(remote.filter((r) => r.path.endsWith("/om_delivery/reply"))
-      .every((r) => JSON.parse(r.body.content).text !== "已收到，已把補充加進原本的需求。"));
-    assert.ok(remote.some((r) => r.path.endsWith("/om_delivery/reply") && JSON.parse(r.body.content).text.includes("如需我實作")));
+      .every((r) => JSON.parse(r.body.content).text !== "Details added to the original request."));
+    assert.ok(remote.some((r) => r.path.endsWith("/om_delivery/reply") && JSON.parse(r.body.content).text.includes("To request implementation")));
     await b.emit("om_delivery_early", {
       rootId: "om_delivery",
       content: "開始實作",
@@ -615,9 +615,9 @@ async function* bridgeCases() {
     b = await start(deliveryConfig);
     const recoveryReplies = () => remote.filter((r) => r.path.endsWith("/om_recovery/reply"));
     const guidanceReplies = () =>
-      recoveryReplies().filter((r) => JSON.parse(r.body.content).text.includes("如需我實作"));
+      recoveryReplies().filter((r) => JSON.parse(r.body.content).text.includes("To request implementation"));
     const pendingReplies = () =>
-      recoveryReplies().filter((r) => JSON.parse(r.body.content).text.includes("發送狀態待核對"));
+      recoveryReplies().filter((r) => JSON.parse(r.body.content).text.includes("start invitation could not be verified"));
     assert.equal(b.deliveryStatus("om_recovery")?.state, "guidance-pending");
     const recoveryCalls = deliveryCalls;
     await b.emit("om_recovery_go", { rootId: "om_recovery", content: "開始實作" });
@@ -661,7 +661,7 @@ async function* bridgeCases() {
       remote.filter(
         (r) =>
           r.path.endsWith("/om_recovery_sent/reply") &&
-          JSON.parse(r.body.content).text.includes("如需我實作"),
+          JSON.parse(r.body.content).text.includes("To request implementation"),
       );
     const callsBeforeSentRecovery = deliveryCalls;
     await b.emit("om_recovery_sent_stale", {
@@ -695,7 +695,7 @@ async function* bridgeCases() {
     await b.emit("om_combined", { content: pilotRequest });
     await b.emit("om_combined_early", { rootId: "om_combined", content: "確認並開始" });
     await b.emit("om_combined_goal", { rootId: "om_combined", content: "A newcomer can complete setup" });
-    assert.match(lastText(), /確認並開始/);
+    assert.match(lastText(), /confirm and start/);
     await b.emit("om_combined_early", { rootId: "om_combined", content: "確認並開始" });
     await b.emit("om_combined_wrong", { rootId: "om_combined", content: "確認並開始", senderId: "stranger" });
     const beforeCombined = deliveryCalls;
@@ -708,7 +708,7 @@ async function* bridgeCases() {
     assert.equal(deliveryCalls, beforeCombined + 1);
     assert.equal(b.deliveryStatus("om_combined")?.state, "review-ready");
     assert.ok(remote.filter((r) => r.path.endsWith("/om_combined/reply"))
-      .every((r) => !JSON.parse(r.body.content).text.includes("如需我實作")));
+      .every((r) => !JSON.parse(r.body.content).text.includes("To request implementation")));
     await b.close();
     const progressWrites = remote.filter((r) =>
       r.path.endsWith("/om_combined/reply") && JSON.parse(r.body.content).text.includes("/issues/"),
@@ -876,7 +876,7 @@ async function* bridgeCases() {
     const oldBriefMessage = "om_fixture_ack_" + remote.length;
 
     await reply("om_grill_refund", "om_refund_revision", revision);
-    assert.match(lastText(), /再試|重試|重新|再回覆|再傳/);
+    assert.match(lastText(), /retry|try again|reply again/);
     await reply("om_grill_refund", "om_failed_revision_approval", confirm, {
       replyToMessageId: oldBriefMessage,
     });
@@ -927,9 +927,9 @@ async function* bridgeCases() {
     );
     await reply("om_grill_team", "om_team_answer", teamAnswer, member);
     assert.ok(lastText().includes(teamBrief));
-    assert.match(lastText(), /確認需求/);
+    assert.match(lastText(), /confirm brief/);
     await reply("om_grill_team", "om_team_confirm", "確認需求", member);
-    assert.match(lastText(), /已確認/);
+    assert.match(lastText(), /Brief confirmed/);
     await reply("om_grill_team", "om_team_file", confirm, member);
     await reply("om_grill_team", "om_team_start", "開始實作", member);
     await reply("om_grill_team", "om_owner_file", confirm);
@@ -981,7 +981,7 @@ async function* bridgeCases() {
       .map((r) => JSON.parse(r.body.content).text);
     assert.ok(overlapTexts.some((text) => text.includes(finalBrief)));
     assert.ok(
-      !overlapTexts.includes("已收到，已把補充加進原本的需求。"),
+      !overlapTexts.includes("Details added to the original request."),
       "an answer that gets its own reply is not preceded by the generic receipt",
     );
     const summaryId = (brief: string) => {
@@ -1032,8 +1032,8 @@ async function* bridgeCases() {
     assert.deepEqual(postCalls.at(-1), textInput);
     assert.ok(JSON.stringify(await b.team.thread(b.lookup("om_post_compare")!)).includes("First line\\nSecond line"));
     await b.emit("om_post_image", { rootId: "om_post_compare", content: 'Look ![image](secret_key) <file key="file_key" name="example.txt"/> <file key="other"/>', rawContentType: "post" });
-    assert.equal(postCalls.at(-1).answer, "Look [圖片] [附件:example.txt] [附件]");
-    assert.ok(JSON.stringify(await b.team.thread(b.lookup("om_post_compare")!)).includes("[附件：example.txt]"));
+    assert.equal(postCalls.at(-1).answer, "Look [Image] [Attachment: example.txt] [Attachment]");
+    assert.ok(JSON.stringify(await b.team.thread(b.lookup("om_post_compare")!)).includes("[Attachment: example.txt]"));
     const beforeFile = { calls: postCalls.length, replies: remote.length };
     await b.emit("om_file_ignored", { rootId: "om_post_compare", content: "file", rawContentType: "file" });
     assert.deepEqual({ calls: postCalls.length, replies: remote.length }, beforeFile);
@@ -1063,7 +1063,7 @@ async function* bridgeCases() {
     assert.equal(downloads, 1);
     assert.equal(attachmentCalls.length, callsBeforeFile);
     assert.equal(remote.length, repliesBeforeFile + 1);
-    assert.equal(lastText(), "已收到附件：mail.eml。下次回覆時我會一併參考。");
+    assert.equal(lastText(), "Attachment received: mail.eml. I’ll refer to it in my next reply.");
     await b.close();
     b = await start(attachmentConfig);
     await b.emit("om_attachment_answer", { rootId: "om_attachment_root", content: "Use this email" });
@@ -1075,7 +1075,7 @@ async function* bridgeCases() {
     await b.emit("om_root_file", { rawContentType: "file", content: fileEvent.content, resources: fileEvent.resources });
     assert.equal(downloads, 1); assert.equal(remote.length, beforeIgnored);
     await b.emit("om_bad_file", { rootId: "om_attachment_root", rawContentType: "file", content: '<file key="bad" name="bad.txt"/>', resources: [{ type: "file", fileKey: "bad", fileName: "bad.txt" }] });
-    assert.equal(lastText(), "附件 bad.txt 讀不到（下載失敗）");
+    assert.equal(lastText(), "Could not read attachment bad.txt (Download failed).");
     const afterFailure = remote.length;
     await b.emit("om_bad_file", { rootId: "om_attachment_root", rawContentType: "file", content: '<file key="bad" name="bad.txt"/>', resources: [{ type: "file", fileKey: "bad", fileName: "bad.txt" }] });
     assert.equal(remote.length, afterFailure); assert.equal(downloads, 2);
@@ -1088,7 +1088,7 @@ async function* bridgeCases() {
     assert.ok(imageInput.images[0].includes("/attachments/"));
     const firstBadRoot = remote.length;
     await b.emit("om_bad_image_root", { content: "Broken ![image](bad)", rawContentType: "post", resources: [{ type: "image", fileKey: "bad", fileName: "broken.png" }] });
-    const failureReplies = remote.slice(firstBadRoot).map((r) => JSON.parse(r.body.content).text).filter((text: string) => text === "附件 broken.png 讀不到（下載失敗）");
+    const failureReplies = remote.slice(firstBadRoot).map((r) => JSON.parse(r.body.content).text).filter((text: string) => text === "Could not read attachment broken.png (Download failed).");
     assert.equal(failureReplies.length, 1);
     assert.equal(attachmentCalls.at(-1).images, undefined);
     const issueBeforeAttachment = created.length;
@@ -1135,7 +1135,7 @@ async function* bridgeCases() {
     const filedBeforeGreeting = created.length;
     await reply(greetRoot, "om_greeting_confirm", confirm);
     assert.equal(created.length, filedBeforeGreeting, "a plain reply leaves no summary to file");
-    assert.ok(!greetTexts().some((text) => text.startsWith("需求摘要")));
+    assert.ok(!greetTexts().some((text) => text.startsWith("Brief")));
     yield 22;
   } finally {
     if (b) {

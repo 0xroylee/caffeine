@@ -232,9 +232,9 @@ export function runEndReason({ runId, attempt, name, since = 0, root = runsRoot(
   const reason =
     typeof marker?.reason === "string" && marker.reason.trim()
       ? marker.reason.trim().slice(0, 500)
-      : "（未說明原因）";
-  if (marker?.status === "waiting") return "等待決定：" + reason;
-  if (marker?.status === "finished") return "已結束，未開 PR：" + reason;
+      : "(No reason given)";
+  if (marker?.status === "waiting") return "Waiting for a decision: " + reason;
+  if (marker?.status === "finished") return "Finished without a PR: " + reason;
   return undefined;
 }
 export function createPaseoDeliveryWorker({ repo, stateDir, base: configuredBase }: DeliveryConfig) {

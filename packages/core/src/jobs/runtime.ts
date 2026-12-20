@@ -217,7 +217,6 @@ export function workerSettings(native?: Backend, standalone?: Backend | "default
   return { selected, paseo, herdr, orca, orcaChecksFile: orcaRaw.checksFile, configPath: path } as const;
 }
 
-export type HerdrProfile = Extract<Runtime, { backend: "herdr" }>;
 export type PiProfile = Extract<Runtime, { backend: "herdr" | "orca" }>;
 export function nativeHarness(profile: Runtime) {
   return profile.backend === "paseo" || profile.harness === "pi" ? undefined : profile.harness;

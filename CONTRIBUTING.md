@@ -2,6 +2,14 @@
 
 Agents working in this repo should start from [AGENTS.md](AGENTS.md). This page covers the maintainer tasks that don't belong in the user README.
 
+## Branch workflow
+
+Start changes from `develop` and open each pull request against `develop` with `gh pr create --base develop`. GitHub defaults to `main`, so select `develop` explicitly in the web UI. If you retarget a PR, push a new commit or reopen it to run checks against the new base.
+
+To promote the integrated changes, open a PR from this repository’s `develop` branch to `main`. Use a merge commit to preserve the shared history. Afterward, sync `main` back into `develop` through a PR so the next promotion includes the latest merge commit. Releases use `main`.
+
+Both branches require an up-to-date PR and the `required` GitHub Actions check, including for admins. On `main`, also require `develop-to-main`. That check verifies the source repository and branch before CI checks out the code.
+
 ## Build from source
 
 Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. When a listener is running, develop in a separate checkout.
@@ -59,19 +67,24 @@ Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24
 
 For a first-party integration, check its interfaces against [Plugin Contract v1](docs/plugin-contract.md). Run `bun run typecheck` from the root to check the declarations, then exercise the affected adapter through its existing tests. Run `bun test ./tests/runtime/import-boundaries.test.ts` from the repository root to check binding ownership and optional imports. Required CI runs this test with development dependencies.
 
-[CI](.github/workflows/ci.yml) compares the complete PR merge result with its base. The [selector](scripts/ci-checks.mjs) combines the checks below and explains the selection in the run summary. A new commit cancels the previous run for that PR.
+[CI](.github/workflows/ci.yml) compares the complete PR merge result with `develop`. The [selector](scripts/ci-checks.mjs) combines the checks below for feature PRs and explains the selection in the run summary. A new commit cancels the previous run for that PR.
 
 | Changed files | PR checks |
 | --- | --- |
-| Markdown in `docs/`, `examples/`, root and workspace guides (`README.md`, `AGENTS.md`, `CLAUDE.md`), `CONTRIBUTING.md` and the brand, Lark runtime and npm READMEs | README checks only. Example tests remain manual. |
+| Markdown in `docs/`, files in `examples/`, the standalone tour (`brand/demo/` and `brand/scripts/tour-voice/`), root and workspace guides (`README.md`, `AGENTS.md`, `CLAUDE.md`), `CONTRIBUTING.md` and the brand, Lark runtime and npm READMEs | README checks only. Example tests and tour playback remain manual. |
 | Added or modified `tests/readme.test.mjs` | README checks only. Other changed files still select their usual checks. |
 | Added or modified `*.test.ts` files under `tests/runtime/` | README, lint, types, import boundaries, build and the changed tests on Ubuntu |
-| TypeScript in `plugins/slack/src/` or `packages/reporting/src/` | The preceding checks plus bundle validation and comparison, build profiles, plugin contracts and core isolation. Slack adds listener and outbound tests. Reporting adds performance, board, checkpoint, delivery and workflow tests. |
-| Anything else, including shared code, fixtures, skills, dependencies, workflows, deleted or renamed tests and unreadable diffs | Full CI |
+| This repo’s `.caffeine/factory.yaml` or built-in worker profiles | Static checks, build and factory schema tests |
+| TypeScript in `plugins/slack/src/` or `packages/reporting/src/` | Static checks, build, bundle validation and comparison, build profiles, plugin contracts and core isolation. Slack adds listener and outbound tests. Reporting adds performance, board, checkpoint, delivery and workflow tests. |
+| Lark plugin TypeScript or `runtime/lark/blueprint.yaml` | Parity and core isolation plus Lark, saved state, listener routing, plugin contract and build profile tests |
+| Shared messaging source | Lark checks plus the shared plugin suite |
+| Bundled `SKILL.md` files or Markdown under a skill’s `references/` directory | Parity and core isolation plus skill scope, portable resources, factory schema, interview and runtime selection tests |
+| Release and npm scripts, `scripts/package-runtime.sh`, logo and social SVGs | Parity and core isolation, including both archive size checks |
+| Other code, fixtures, dependencies, workflows, deletions or file type changes | Parity, core isolation and smoke tests for shared utilities, the workflow engine, plugin contracts and build profiles |
 
-Focused tests run together in one Ubuntu job. **CI / required** checks that every selected job passed and only unselected jobs were skipped. To exercise the selector and gate locally after installing dependencies, run `node --test tests/ci-checks.test.mjs`.
+Selected runtime tests run together in one Ubuntu job, alongside parity checks when needed. If CI cannot read the diff against `develop`, selection fails. **CI / required** checks that every selected job passed and only unselected jobs were skipped. To exercise the selector and gate locally after installing dependencies, run `node --test tests/ci-checks.test.mjs`.
 
-Every push to `main` runs full CI. One Ubuntu job runs the entire runtime suite with `bun run test:runtime`. The parity job runs lint, type checks, bundle checks, runtime parity, repository tests and archive size checks. The PR summary compares [bundle bytes and direct dependencies](scripts/bundle-report.mjs) against the base using the same Bun version. Both jobs and core isolation must pass. Only [release preview](#preview-a-release) runs the installer tests and macOS checks in Actions.
+Every promotion PR from `develop` to `main` and every push to `main` runs full CI. One Ubuntu job runs the entire runtime suite with `bun run test:runtime`. The parity job runs lint, type checks, bundle checks, runtime parity, repository tests and archive size checks. The PR summary compares [bundle bytes and direct dependencies](scripts/bundle-report.mjs) against the base using the same Bun version. Both jobs and core isolation must pass. Only [release preview](#preview-a-release) runs the installer tests and macOS checks in Actions.
 
 Run the commands in each workspace’s `AGENTS.md` from the repository root. Edit the TypeScript sources and run `bun run build` before testing generated Node commands. The Lark, GitHub and Paseo fixtures use temporary files and need no credentials.
 
@@ -111,8 +124,6 @@ Review the summary and download `caffeine-preview` within seven days. It contain
 Run [Publish release](.github/workflows/release-publish.yml) on `main` only after reviewing the preview. Copy its numeric run ID, proposed version including `v` and full commit SHA into the three fields. Submitting the run approves publication. The workflow checks the preview’s origin, digest, version and current CI, uploads the exact tested files to a draft, verifies the downloads and publishes it with its tag. Check the release link in the summary. Pushing a tag alone does not publish.
 
 If a transfer fails, rerun with the same inputs while the preview is current. The controller resumes a matching draft and verifies a matching published release without replacing its files. If main or the previous release changes, start a fresh preview. Inspect any conflicting draft or orphan tag before retrying. Remove an obsolete unpublished draft only after confirming its contents and owner. Leave published versions intact and ship corrections as a new patch. See [installation and rollback](docs/cli-reference.md#install-options).
-
-To configure `main` after a successful PR, require pull requests, select the GitHub Actions check named `required` under CI, and require branches to be up to date. The workflow itself does not edit branch protection.
 
 ## Publish the npm package
 

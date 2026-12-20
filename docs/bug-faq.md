@@ -72,7 +72,7 @@ Change the ticket body while its link comment is being posted. The original conf
 
 ## Why did Lark ask for a GitHub URL in Linear mode?
 
-Mention the bot with `釐清` and a Linear URL. The legacy GitHub handler used to consume the command before shared intake. The [bridge](../plugins/lark/src/bridge.ts) now passes the reference to the configured tracker. The [Lark test](../tests/runtime/lark/plugin-linear.test.ts) covers both a URL and an identifier and verifies that opening the brief starts no extra work.
+Mention the bot with `clarify` and a Linear URL. The legacy GitHub handler used to consume the command before shared intake. The [bridge](../plugins/lark/src/bridge.ts) now passes the reference to the configured tracker. The [Lark test](../tests/runtime/lark/plugin-linear.test.ts) covers both a URL and an identifier and verifies that opening the brief starts no extra work.
 
 ## Why did publishing a preview fail with HTTP 415?
 

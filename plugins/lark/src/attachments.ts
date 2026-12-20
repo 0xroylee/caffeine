@@ -145,7 +145,7 @@ export function createAttachments({ db, dir, download, send, extract = extractTe
             }
           } catch {
             await rm(part, { force: true }).catch(() => {});
-            db.prepare("UPDATE lark_attachments SET state='failed',reason='下載失敗' WHERE message_id=? AND file_key=?").run(row.message_id, row.file_key);
+            db.prepare("UPDATE lark_attachments SET state='failed',reason='Download failed' WHERE message_id=? AND file_key=?").run(row.message_id, row.file_key);
           }
           row = rows(root).find((r) => r.message_id === row.message_id && r.file_key === row.file_key)!;
         }
@@ -157,7 +157,7 @@ export function createAttachments({ db, dir, download, send, extract = extractTe
             const mime = row.content_type?.split(";")[0]?.trim().toLowerCase() ?? "";
             const generic = ["", "application/octet-stream", "binary/octet-stream"].includes(mime);
             const image = row.resource_type === "image" || generic || declared === "image" || mime.startsWith("image/") ? sniffFile(row.path!) : null;
-            if (row.resource_type === "image" && !image) throw new AttachmentReadError("圖片格式無法辨識");
+            if (row.resource_type === "image" && !image) throw new AttachmentReadError("Unrecognized image format");
             kind = ["audio", "video"].includes(row.resource_type) ? "binary" : image ? "image" : (declared === "image" || mime.startsWith("image/")) ? "binary" : declared;
             if (kind === "image" && image) {
               if (!matchesExtension(row.path!, image)) {
@@ -174,12 +174,12 @@ export function createAttachments({ db, dir, download, send, extract = extractTe
             if (kind === "eml") await emailParts(row, text);
             else db.prepare("UPDATE lark_attachments SET state='ready',kind=?,text=? WHERE message_id=? AND file_key=?").run(kind, text, row.message_id, row.file_key);
           } catch (error) {
-            const reason = error instanceof AttachmentReadError ? error.reason : "內容無法讀取";
+            const reason = error instanceof AttachmentReadError ? error.reason : "Content could not be read";
             db.prepare("UPDATE lark_attachments SET state='failed',kind=?,reason=? WHERE message_id=? AND file_key=?").run(kind, reason, row.message_id, row.file_key);
           }
           row = rows(root).find((r) => r.message_id === row.message_id && r.file_key === row.file_key)!;
         }
-        const message = row.state === "failed" ? `附件 ${row.name} 讀不到（${row.reason}）` : row.state === "too_large" ? `附件 ${row.name} 太大（超過 25 MB），未處理。` : row.state === "over_count" ? `附件 ${row.name} 超過每項需求 20 個附件的上限，未處理。` : null;
+        const message = row.state === "failed" ? `Could not read attachment ${row.name} (${row.reason}).` : row.state === "too_large" ? `Attachment ${row.name} exceeds 25 MB and was not processed.` : row.state === "over_count" ? `Attachment ${row.name} exceeds the 20-file limit for this request and was not processed.` : null;
         if (message) await send(root, `attachment-${row.state}-${row.message_id}-${row.file_key}`, message);
       } catch (error) { console.error("Attachment settlement failed", error); }
     }
@@ -201,7 +201,7 @@ export function createAttachments({ db, dir, download, send, extract = extractTe
   function render(root: string) {
     const all = rows(root);
     const index = all.map((row) => ({ name: row.name, type: row.kind ?? row.content_type ?? row.resource_type, size: row.size, path: row.path,
-      status: row.state === "ready" ? row.kind === "image" ? "Image (not uploaded)" : row.kind === "binary" ? "Binary (not uploaded)" : "Readable" : row.state === "too_large" ? `${row.name} is too large; not processed` : row.state === "over_count" ? `${row.name} exceeds the 20-file limit; not processed` : `Needs review (需检查): ${row.reason ?? "內容無法讀取"}` }));
+      status: row.state === "ready" ? row.kind === "image" ? "Image (not uploaded)" : row.kind === "binary" ? "Binary (not uploaded)" : "Readable" : row.state === "too_large" ? `${row.name} is too large; not processed` : row.state === "over_count" ? `${row.name} exceeds the 20-file limit; not processed` : `Needs review: ${row.reason ?? "Content could not be read"}` }));
     const texts = all.filter((row) => row.state === "ready" && row.text !== null).map((row) => ({ name: row.name, text: row.text! }));
     return { index, texts };
   }

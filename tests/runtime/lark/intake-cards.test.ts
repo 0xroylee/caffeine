@@ -218,7 +218,7 @@ test("native actions acknowledge without waiting for the model, persist across r
     expect(f.click(0, 0, owner, "oc_other").toast.type).toBe("warning");
     const result = f.click(0, 1);
     expect(result.toast.type).toBe("success");
-    expect(JSON.stringify(result.card)).toContain("✅ 已選：新增功能");
+    expect(JSON.stringify(result.card)).toContain("✅ Selected: 新增功能");
     expect(JSON.stringify(result.card)).not.toContain('"button"');
     expect(f.click(0, 0).toast.type).toBe("warning");
     gate.resolve();
@@ -230,17 +230,17 @@ test("native actions acknowledge without waiting for the model, persist across r
     expect(answers).toEqual([
       null,
       "B. 新增功能 — 讓客人自訂印字",
-      "這一題的設計選擇交給你決定",
+      "You can make this design choice",
       "只要昨天的資料",
     ]);
     expect(f.click(2, 0).toast.type).toBe("warning");
     expect(f.click(3, 1).toast.type).toBe("success");
     await f.restart();
-    expect(f.sent[4].content.text).toContain("修改");
+    expect(f.sent[4].content.text).toContain("tell me what to change");
     await f.emit("改成只要本週", "om_more");
     expect(f.click(5, 0).toast.type).toBe("success");
     await f.restart();
-    expect(f.sent[6].content.text).toContain("已確認");
+    expect(f.sent[6].content.text).toContain("Brief confirmed");
     expect(f.click(5, 1).toast.type).toBe("warning");
     expect(f.created()).toBe(0);
   } finally {
@@ -254,7 +254,7 @@ test("a delivery-enabled GitHub card starts from its explicit combined action", 
   await f.start();
   try {
     await f.emit();
-    expect(JSON.stringify(f.sent[0].content)).toContain("確認並開始");
+    expect(JSON.stringify(f.sent[0].content)).toContain("Confirm and start");
     expect(f.click(0, 2, "ou_stranger").toast.type).toBe("warning");
     expect(f.click(0, 2).toast.type).toBe("success");
     await f.restart();
@@ -272,8 +272,8 @@ test("GitHub summaries save locally on click and require a typed issue confirmat
     expect(f.click(0, 0).toast.type).toBe("success");
     await f.restart();
     expect(f.created()).toBe(0);
-    expect(f.sent[1].content.text).toContain("確認，只建 Issue");
-    await f.emit("確認，只建 Issue", "om_confirm");
+    expect(f.sent[1].content.text).toContain("issue only");
+    await f.emit("issue only", "om_confirm");
     expect(f.created()).toBe(1);
   } finally {
     await f.stop();
@@ -363,7 +363,7 @@ test("confirming a linked issue saves its existing summary without filing or kic
     expect(f.sent[1].type).toBe("interactive");
     expect(f.click(1, 0).toast.type).toBe("success");
     await f.restart();
-    expect(f.sent[2].content.text).toContain("摘要已儲存");
+    expect(f.sent[2].content.text).toContain("Brief saved");
     expect(f.created()).toBe(0);
     expect(f.click(1, 1).toast.type).toBe("warning");
   } finally {
@@ -420,8 +420,8 @@ function guidedModel(generate: (answer: string | null) => object, products = fal
 test("a store operation asks for product details, skips unknowns, and cannot authorize delivery", async () => {
   const f = fixture(
     guidedModel((answer) => {
-      if (answer === "先整理清單") throw new Error("Must reuse saved fields.");
-      if (answer === "其實想改功能") return { intent: "feature", questions: [intent] };
+      if (answer === "Show the checklist") throw new Error("Must reuse saved fields.");
+      if (answer === "I want to change the software") return { intent: "feature", questions: [intent] };
       return {
         intent: "product",
         fields: answer ? { name: "貓咪 T 恤", price: "TWD 790", stock: "0" } : {},
@@ -433,28 +433,28 @@ test("a store operation asks for product details, skips unknowns, and cannot aut
   try {
     await f.emit("我想新增一個產品");
     const first = JSON.stringify(f.sent[0].content);
-    expect(first).toContain("例如");
-    expect(first).toContain("其實想改功能");
+    expect(first).toContain("Example:");
+    expect(first).toContain("I want to change the software");
     expect(first).toContain(storeGuide.create);
-    expect(first).not.toMatch(/確認需求|Issue|驗收|Run length/);
+    expect(first).not.toMatch(/confirm brief|Issue|Acceptance|Run length/);
     await f.emit("貓咪 T 恤 TWD 790 庫存 0", "om_product");
     const partial = JSON.stringify(f.sent[1].content);
-    expect(partial).toContain("請 @我 補上規格");
-    expect(partial).not.toContain("補上商品名稱");
+    expect(partial).toContain("Mention me with these details: Variants");
+    expect(partial).not.toContain("Mention me with these details: Product name");
     expect(f.click(0, 1).toast.type).toBe("warning");
     expect(f.click(1, 0).toast.type).toBe("success");
     await f.restart();
     const list = JSON.stringify(f.sent[2].content);
-    expect(list).toContain("商品填表清單");
-    expect(list).toContain("庫存　0");
-    expect(list).toContain("規格　待補");
-    expect(list).toContain("停用");
-    expect(list).toContain("不限量");
-    expect(list).not.toMatch(/確認需求|Issue|驗收|Run length/);
+    expect(list).toContain("Product checklist");
+    expect(list).toContain("Stock: 0");
+    expect(list).toContain("Variants: Pending");
+    expect(list).toContain("inactive");
+    expect(list).toContain("unlimited inventory");
+    expect(list).not.toMatch(/confirm brief|Issue|Acceptance|Run length/);
     await f.emit("確認需求", "om_accept");
     await f.emit("確認，只建 Issue", "om_file");
     await f.emit("開始實作", "om_start");
-    for (const r of f.sent.slice(3)) expect(r.content.text).toContain("操作協助");
+    for (const r of f.sent.slice(3)) expect(r.content.text).toContain("store guidance");
     const db = f.db();
     expect(db.prepare("SELECT confirmed,summary_sent FROM github_intake").get()).toMatchObject({
       confirmed: 0,
@@ -475,7 +475,7 @@ test("troubleshooting comes before bug reporting and switching from a feature in
   const f = fixture(
     guidedModel((answer) => {
       if (!answer) return { intent: "feature", brief: "增加顏色選項" };
-      if (answer.includes("回報 Bug"))
+      if (answer.includes("Report a bug"))
         return { intent: "bug", brief: "儲存時顯示錯誤，無法儲存。" };
       return {
         intent: "troubleshoot",
@@ -490,13 +490,13 @@ test("troubleshooting comes before bug reporting and switching from a feature in
     await f.emit("增加顏色選項");
     await f.emit("剛才新增商品時儲存失敗", "om_trouble");
     expect(f.click(0, 0).toast.type).toBe("warning");
-    expect(JSON.stringify(f.sent[1])).toContain("一起排查");
-    expect(JSON.stringify(f.sent[1])).not.toContain("確認需求");
+    expect(JSON.stringify(f.sent[1])).toContain("Troubleshooting");
+    expect(JSON.stringify(f.sent[1])).not.toContain("confirm brief");
     await f.emit("確認，只建 Issue", "om_early");
     expect(f.created()).toBe(0);
     expect(f.click(1, 0).toast.type).toBe("success");
     await f.restart();
-    expect(JSON.stringify(f.sent.at(-1))).toContain("確認需求");
+    expect(JSON.stringify(f.sent.at(-1))).toContain("Confirm brief");
     expect(f.created()).toBe(0);
   } finally {
     await f.stop();
@@ -515,7 +515,7 @@ test("other operations and help use trusted entry points with no product intervi
       await f.emit("操作指引");
       const content = JSON.stringify(f.sent[0].content);
       expect(content).toContain(storeGuide[destination]);
-      expect(content).not.toMatch(/確認需求|待補|驗收|Issue/);
+      expect(content).not.toMatch(/confirm brief|Pending|Acceptance|Issue/);
     } finally {
       await f.stop();
     }
@@ -550,15 +550,15 @@ test("a partial product only needs the missing currency and a filled list can be
   await f.start();
   try {
     await f.emit("海邊 T 恤，系列待補，120，S 2、M 0");
-    expect(JSON.stringify(f.sent[0])).toContain("請 @我 補上幣別。");
-    expect(JSON.stringify(f.sent[0])).toContain("例如");
+    expect(JSON.stringify(f.sent[0])).toContain("Mention me with these details: Currency.");
+    expect(JSON.stringify(f.sent[0])).toContain("Example:");
     await f.emit("港幣", "om_currency");
     const content = JSON.stringify(f.sent[1]);
-    expect(content).toContain("商品填表清單");
+    expect(content).toContain("Product checklist");
     expect(content).toContain("HKD 120");
     expect(content).toContain("S 2、M 0");
-    expect(content).not.toContain("請 @我 補上");
-    expect(content).not.toContain("確認需求");
+    expect(content).not.toContain("Mention me with these details:");
+    expect(content).not.toContain("confirm brief");
   } finally {
     await f.stop();
   }
@@ -597,9 +597,9 @@ test("only a fresh owner click submits the frozen inactive preview, not text, ed
   try {
     await f.emit("建立 T 恤");
     const card = JSON.stringify(f.sent[0]);
-    expect(card).toContain("確認建立商品");
-    expect(card).toContain("庫存 0 件");
-    expect(card).toContain("庫存 20 件");
+    expect(card).toContain("Confirm product creation");
+    expect(card).toContain("Stock: 0");
+    expect(card).toContain("Stock: 20");
     expect(card).not.toContain("open_url");
     expect(f.click(0, 0, "ou_other").toast.type).toBe("warning");
     await f.emit("確認建立商品", "om_text");
@@ -644,7 +644,7 @@ test("no write button on denied preview, expired card or malformed inventory", a
     try {
       await f.emit();
       if (mode === "expired") expect(f.click(0, 0).toast.type).toBe("warning");
-      else expect(JSON.stringify(f.sent[0])).not.toContain("確認建立商品");
+      else expect(JSON.stringify(f.sent[0])).not.toContain("Confirm product creation");
     } finally {
       await f.stop();
     }
@@ -677,7 +677,7 @@ test("product adapter signs the exact OSU request and treats lost receipts as un
     });
     const actor = { root, openId: owner };
     expect(await client.preview(actor, draft)).toEqual(preview);
-    expect(await client.confirm(actor, preview, "om_42")).toContain("尚未確認");
+    expect(await client.confirm(actor, preview, "om_42")).toContain("unconfirmed");
     expect(bodies).toHaveLength(2);
     expect(bodies[1]).toMatchObject({
       ...actor,
@@ -715,10 +715,10 @@ test("a shirt missing only its collection stays in Lark until the requester supp
   try {
     await f.emit();
     const partial = JSON.stringify(f.sent[0]);
-    expect(partial).toContain("請 @我 補上所屬系列名稱或代稱");
-    expect(partial).not.toMatch(/open_url|建立商品|選填/);
+    expect(partial).toContain("Mention me with these details: Collection name or slug");
+    expect(partial).not.toMatch(/open_url|Confirm product creation|optional/);
     await f.emit("summer", "om_series");
-    expect(JSON.stringify(f.sent[1])).toContain("確認建立商品");
+    expect(JSON.stringify(f.sent[1])).toContain("Confirm product creation");
   } finally {
     await f.stop();
   }
@@ -730,12 +730,12 @@ test("a click closes the card for everyone once", async () => {
   try {
     await f.emit();
     const response = f.click(0, 1);
-    expect(JSON.stringify(response.card)).toContain("✅ 已選：新增功能");
+    expect(JSON.stringify(response.card)).toContain("✅ Selected: 新增功能");
     await f.restart();
     expect(f.patches).toHaveLength(1);
     expect(f.events.slice(0, 3)).toEqual(["reply", "patch", "reply"]);
     expect(f.patches[0].url).toEndWith("/messages/om_card_0");
-    expect(JSON.stringify(f.patches[0].content)).toContain("✅ 已選：新增功能");
+    expect(JSON.stringify(f.patches[0].content)).toContain("✅ Selected: 新增功能");
     expect(JSON.stringify(f.patches[0].content)).not.toContain('"button"');
     expect(f.patches[0].content.config.update_multi).toBe(true);
     expect(f.click(0, 0).toast.type).toBe("warning");
@@ -765,7 +765,7 @@ test("a typed answer closes the superseded card and never patches a text fallbac
     await f.emit();
     await f.emit("A", "om_typed");
     expect(f.patches).toHaveLength(1);
-    expect(JSON.stringify(f.patches[0].content)).toContain("已關閉 · 請查看最新回覆");
+    expect(JSON.stringify(f.patches[0].content)).toContain("Closed · See the latest reply");
     expect(JSON.stringify(f.patches[0].content)).not.toContain('"button"');
     expect(f.click(0, 0).toast.type).toBe("warning");
     expect(f.patches).toHaveLength(1);

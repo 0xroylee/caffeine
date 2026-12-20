@@ -478,7 +478,7 @@ test("U11b J2 a mentioned rich-text command works without a Board root", async (
   assert.ok(existsSync(j.path(unmentioned, "processing")));
   assert.deepEqual(j.lines("dispatches"), [command]);
   assert.equal(j.lines("replies").length, 1);
-  assert.match(j.lines("replies")[0]!, /目前工作清單/);
+  assert.match(j.lines("replies")[0]!, /Current work list/);
   j.publish(command, event);
   await j.ingested(command);
   assert.deepEqual(j.lines("dispatches"), [command]);
@@ -714,7 +714,7 @@ test("CARDS J3 a spooled click closes its card once", async () => withSpoolJourn
   const patch = JSON.parse(j.lines("patches")[0]!);
   assert.ok(patch.url.endsWith("/messages/om_fixture_ack_1"));
   assert.ok(!patch.body.content.includes('"button"'));
-  assert.ok(patch.body.content.includes("✅ 已選：新增商品"));
+  assert.ok(patch.body.content.includes("✅ Selected: 新增商品"));
   j.publish("card_ev_a", cardEvent("ev_a", "om_fixture_ack_1"));
   await j.ingested("card_ev_a");
   j.publish("card_ev_other", cardEvent("ev_other", "om_fixture_ack_2", "ou_other"));

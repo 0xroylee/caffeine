@@ -16,6 +16,7 @@ const requester = "ou_requester";
 const botId = "ou_caffeine";
 const issueUrl = "https://github.com/" + repo + "/issues/7";
 const prUrl = "https://github.com/" + repo + "/pull/8";
+const manualLink = "GitHub issue: " + issueUrl + "\nBrief confirmed. Preparing to queue delivery.";
 const local = (value: string) => Date.parse(value + "+08:00");
 
 function fixture() {
@@ -168,7 +169,7 @@ test("a configured GitHub brief needs one confirmation and keeps the repo out of
     await bot.emit(rootId, request);
     assert.equal(inputs.length, 1);
     assert.ok(inputs[0]!.includes(repo), "The configured repository must reach the interview without a feature map");
-    assert.match(f.receipts.at(-1)!.text, /確認並開始/);
+    assert.match(f.receipts.at(-1)!.text, /confirm and start/);
     assert.deepEqual([creates, starts], [0, 0]);
     await bot.emit("om_approve", "確認並開始", { rootId });
     await bot.reconcile();
@@ -176,7 +177,7 @@ test("a configured GitHub brief needs one confirmation and keeps the repo out of
     await bot.emit("om_board", request, { senderId: "teammate" });
     assert.equal(inputs.length, 2);
     assert.ok(!inputs[1]!.includes(repo));
-    assert.doesNotMatch(f.receipts.at(-1)!.text, /確認並開始/);
+    assert.doesNotMatch(f.receipts.at(-1)!.text, /confirm and start/);
   } finally {
     await bot.close();
     f.cleanup();
@@ -234,7 +235,7 @@ for (const outcome of ["rate-limit", "unknown"] as const) {
     f.setClock(now);
     let armed = false, attempts = 0, starts = 0;
     f.setSend((text, method) => {
-      if (!armed || method !== "POST" || !text.startsWith("GitHub Issue：" + issueUrl + "\n")) return;
+      if (!armed || method !== "POST" || text !== manualLink) return;
       attempts++;
       if (attempts === 1) {
         if (outcome === "unknown") throw new Error("response lost after acceptance");
@@ -256,6 +257,16 @@ for (const outcome of ["rate-limit", "unknown"] as const) {
       await bot.emit("om_link_first", "開始實作", { rootId: "om_link_pending" });
       assert.equal(attempts, 1);
       assert.equal(starts, 0);
+      const digest = (text: string) => createHash("sha256").update(JSON.stringify([text])).digest("hex");
+      const priorLink = "GitHub Issue：" + issueUrl + "\n已確認需求，準備排入實作佇列。";
+      const db = f.db();
+      try {
+        const seeded = db.prepare("UPDATE deliveries SET body_hash=? WHERE body_hash=?")
+          .run(digest(priorLink), digest(manualLink));
+        assert.equal(seeded.changes, 1);
+      } finally {
+        db.close();
+      }
       await bot.close();
       bot = await f.start(options);
       f.setClock(now + 1999);
@@ -289,7 +300,7 @@ test("linked manual kickoff automatically retries its rejected issue link after 
   f.setClock(now);
   let armed = false, attempts = 0, starts = 0;
   f.setSend((text, method) => {
-    if (!armed || method !== "POST" || !text.startsWith("GitHub Issue：" + issueUrl + "\n")) return;
+    if (!armed || method !== "POST" || text !== manualLink) return;
     attempts++;
     if (attempts === 1) return new Response("", { status: 429, headers: { "Retry-After": "2" } });
   });
@@ -334,7 +345,7 @@ for (const changed of [false, true]) {
     const anchorEntered = Promise.withResolvers<void>();
     const releaseAnchor = Promise.withResolvers<void>();
     f.setSend(async (text) => {
-      if (text.includes("準備排入實作佇列")) {
+      if (text.includes("Preparing to queue delivery")) {
         anchorEntered.resolve();
         await releaseAnchor.promise;
       }
@@ -364,7 +375,7 @@ for (const changed of [false, true]) {
       await bot.reconcile();
       if (changed) {
         assert.equal(advances, 0);
-        assert.ok(f.receipts.slice(before).some((r) => r.method === "PUT" && r.text.includes("已更新")));
+        assert.ok(f.receipts.slice(before).some((r) => r.method === "PUT" && r.text.includes("issue changed")));
         return;
       }
       await bot.close();
@@ -447,7 +458,7 @@ test("a disabled start-by-number stays an intake request after replay", async ()
   } };
   let bot = await f.start(common);
   try {
-    await bot.emit("om_by_number", "開始實作 #7", { createTime: 2000 });
+    await bot.emit("om_by_number", "start delivery #7", { createTime: 2000 });
     const db = f.db();
     assert.ok(db.prepare("SELECT id FROM implementation_events WHERE id=?").get("om_by_number"));
     db.close();
@@ -456,7 +467,7 @@ test("a disabled start-by-number stays an intake request after replay", async ()
     await bot.emit("om_by_number", "開始實作 #7", { createTime: 2000 });
     await bot.reconcile();
     assert.equal(starts, 0);
-    await bot.emit("om_fresh_start", "開始實作", { rootId: "om_by_number", createTime: 3000 });
+    await bot.emit("om_fresh_start", "start delivery", { rootId: "om_by_number", createTime: 3000 });
     await bot.reconcile();
     assert.equal(starts, 1);
   } finally { await bot.close(); f.cleanup(); }
@@ -511,21 +522,21 @@ test("a Lark requester clarifies and starts one existing issue after rechecking 
     assert.equal(reads, 0);
     assert.equal(bot.list().length, 0);
 
-    await bot.emit("om_original", "釐清 " + issueUrl);
+    await bot.emit("om_original", "clarify " + issueUrl);
     assert.match(f.receipts.at(-1)!.text, /Which result is expected/);
-    await bot.emit("om_progress_before", "進度 #7", { senderId: "other" });
-    assert.match(f.receipts.at(-1)!.text, /待釐清/);
+    await bot.emit("om_progress_before", "status #7", { senderId: "other" });
+    assert.match(f.receipts.at(-1)!.text, /Awaiting clarification/);
     await bot.emit("om_answer", "A card", { rootId: "om_original" });
     assert.match(f.receipts.at(-1)!.text, /Acceptance: A card/);
-    await bot.emit("om_save", "確認需求", { rootId: "om_original" });
-    assert.match(f.receipts.at(-1)!.text, /已儲存/);
+    await bot.emit("om_save", "confirm brief", { rootId: "om_original" });
+    assert.match(f.receipts.at(-1)!.text, /Brief saved/);
     assert.equal(bot.deliveryStatus("om_original"), null);
 
     await bot.emit("om_guest_start", "開始實作", { rootId: "om_original", senderId: "other" });
     assert.equal(starts, 0);
     open = false;
     await bot.emit("om_closed", "開始實作", { rootId: "om_original" });
-    assert.match(f.receipts.at(-1)!.text, /已關閉/);
+    assert.match(f.receipts.at(-1)!.text, /is closed/);
     assert.equal(starts, 0);
     open = true;
     body = "Changed requirement";
@@ -545,8 +556,8 @@ test("a Lark requester clarifies and starts one existing issue after rechecking 
     assert.equal(starts, 1);
     assert.equal(bot.deliveryStatus("om_original")?.state, "running");
     assert.equal(bot.list().length, 1);
-    await bot.emit("om_queue", "工作清單", { senderId: "other" });
-    assert.match(f.receipts.at(-1)!.text, /實作中/);
+    await bot.emit("om_queue", "work list", { senderId: "other" });
+    assert.match(f.receipts.at(-1)!.text, /In progress/);
     await bot.emit("om_new_link", "進度 #7", { senderId: "other" });
     const readsAfterStart = reads;
     ready = true;
@@ -557,11 +568,11 @@ test("a Lark requester clarifies and starts one existing issue after rechecking 
       await bot.reconcile();
       assert.equal(bot.deliveryStatus("om_original")?.state, "review-ready");
       await bot.emit("om_progress_thread", "進度", { rootId: "om_original", senderId: "other" });
-      assert.match(f.receipts.at(-1)!.text, /PR 已就緒/);
+      assert.match(f.receipts.at(-1)!.text, /PR ready/);
       assert.ok(f.receipts.at(-1)!.text.includes(prUrl));
       assert.equal(
         f.receipts.filter(
-          ({ text, root }) => root === "om_original" && text.includes("實作與驗證已完成"),
+          ({ text, root }) => root === "om_original" && text.includes("Implementation and verification are complete"),
         ).length,
         1,
       );
@@ -576,7 +587,7 @@ test("a Lark requester clarifies and starts one existing issue after rechecking 
       );
       db.exec("UPDATE implementation_jobs SET attempts=9007199254740992");
       await bot.emit("om_large_attempts", "進度 #7", { senderId: "other" });
-      assert.match(f.receipts.at(-1)!.text, /PR 已就緒/);
+      assert.match(f.receipts.at(-1)!.text, /PR ready/);
       assert.ok(f.receipts.at(-1)!.text.includes(prUrl));
       db.exec("UPDATE implementation_jobs SET state='invalid-local-value'");
       await bot.emit("om_unreadable", "進度 #7", { senderId: "other" });
@@ -650,7 +661,7 @@ test("a fresh kickoff restores a reserved issue's original thread after interrup
     );
     await bot.emit("om_acceptance", "Shows the expected result", { rootId: "om_interrupted" });
     await bot.emit("om_confirm", "確認需求", { rootId: "om_interrupted" });
-    assert.match(f.receipts.at(-1)!.text, /已儲存/);
+    assert.match(f.receipts.at(-1)!.text, /Brief saved/);
   } finally {
     await bot.close();
     f.cleanup();
@@ -693,7 +704,7 @@ test("a changed bot-filed issue gets a fresh fixed question when the interview i
     assert.equal(created, 1);
     body = "Use a replacement row instead";
     await bot.emit("om_stale_filed", "開始實作", { rootId: "om_new_issue" });
-    assert.match(f.receipts.at(-1)!.text, /正在釐清 GitHub Issue/);
+    assert.match(f.receipts.at(-1)!.text, /Clarifying GitHub issue/);
     assert.equal(started, 0);
     await bot.emit("om_replacement", "Shows a replacement row", { rootId: "om_new_issue" });
     await bot.emit("om_fresh_filed", "開始實作", { rootId: "om_new_issue" });
@@ -718,8 +729,8 @@ test("report schedules catch up once, retry a rejection, and hold a lost receipt
     await bot.postDueReports();
     assert.equal(f.receipts.length, 0);
     await bot.emit("om_on_demand", "週報", { senderId: "other" });
-    assert.match(f.receipts.at(-1)!.text, /週報 2026-11-30 至 2026-12-06/);
-    assert.match(f.receipts.at(-1)!.text, /開始實作（0）/);
+    assert.match(f.receipts.at(-1)!.text, /Weekly report 2026-11-30 to 2026-12-06/);
+    assert.match(f.receipts.at(-1)!.text, /Started delivery \(0\)/);
     const db = f.db();
     try {
       const add = db.prepare(
@@ -731,10 +742,10 @@ test("report schedules catch up once, retry a rejection, and hold a lost receipt
       add.run(local("2026-12-07T00:00:00"), "review-ready", issueUrl, prUrl);
       await bot.emit("om_boundary", "週報", { senderId: "other" });
       const text = f.receipts.at(-1)!.text;
-      assert.match(text, /建立 Issue（0）/);
-      assert.match(text, /接收既有 Issue（1）/);
-      assert.match(text, /開始實作（1）/);
-      assert.match(text, /PR 已就緒（0）/);
+      assert.match(text, /Filed issue \(0\)/);
+      assert.match(text, /Linked existing issue \(1\)/);
+      assert.match(text, /Started delivery \(1\)/);
+      assert.match(text, /PR ready \(0\)/);
       assert.ok(text.includes(issueUrl));
       assert.ok(!text.includes(prUrl));
     } finally {
@@ -748,22 +759,22 @@ test("report schedules catch up once, retry a rejection, and hold a lost receipt
       Response.json({ code: 230020 }, { status: 400 }),
     ];
     f.setSend((text) => {
-      if (text.startsWith("週報")) throw new Error("fixture lost receipt after remote acceptance");
+      if (text.startsWith("Weekly report")) throw new Error("fixture lost receipt after remote acceptance");
       return rejections.shift();
     });
     bot = await f.start(options);
     await bot.postDueReports();
     const reportPosts = () => f.receipts.filter(({ group }) => group === chatId);
     assert.equal(reportPosts().length, 2);
-    assert.ok(reportPosts().some(({ text }) => text.startsWith("日報 2026-12-14")));
-    assert.ok(reportPosts().some(({ text }) => text.startsWith("週報 2026-12-07 至 2026-12-13")));
+    assert.ok(reportPosts().some(({ text }) => text.startsWith("Daily report 2026-12-14")));
+    assert.ok(reportPosts().some(({ text }) => text.startsWith("Weekly report 2026-12-07 to 2026-12-13")));
     await bot.close();
     bot = await f.start(options);
     await bot.postDueReports();
     await bot.postDueReports();
     await bot.postDueReports();
-    assert.equal(reportPosts().filter(({ text }) => text.startsWith("週報")).length, 1);
-    assert.equal(reportPosts().filter(({ text }) => text.startsWith("日報")).length, 3);
+    assert.equal(reportPosts().filter(({ text }) => text.startsWith("Weekly report")).length, 1);
+    assert.equal(reportPosts().filter(({ text }) => text.startsWith("Daily report")).length, 3);
   } finally {
     await bot.close();
     f.cleanup();
@@ -819,7 +830,7 @@ for (const path of ["edit", "replacement", "invitation", "auto-invitation", "ove
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     f.setSend(async (text, method) => {
-      if (!text.includes(invitation ? "如需我實作" : prUrl)) return;
+      if (!text.includes(invitation ? "To request implementation" : prUrl)) return;
       attempts.push(method);
       if (replacement && method === "PUT")
         return Response.json({ code: 230001 }, { status: 400 });

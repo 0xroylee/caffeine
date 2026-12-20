@@ -39,4 +39,3 @@ export type PluginSettings = {
   readyStates?: string[];
   readyLabels?: string[];
 };
-export type PluginBackend = DeliveryBackend;

@@ -117,6 +117,15 @@ test("switching profiles in place removes stale commands and preserves saved che
       assert.notEqual(result.status, 0);
       assert.ok(result.stderr.includes(reason), result.stderr);
     };
+    const retiredCheckpoint = "runtime/lark/checkpoint.mjs";
+    const retiredPath = join(pkg, retiredCheckpoint);
+    cpSync(join(pkg, "runtime/workflow/checkpoint.mjs"), retiredPath);
+    rejected(retiredCheckpoint);
+    assert.ok(existsSync(retiredPath));
+    build();
+    assert.equal(existsSync(retiredPath), false);
+    assert.ok(!inventory().includes(retiredCheckpoint));
+
     for (const { intake } of sharedChunks) {
       const alias = join(pkg, intake);
       const contents = readFileSync(alias);
@@ -144,7 +153,7 @@ test("switching profiles in place removes stale commands and preserves saved che
     // code must count towards the CLI budget even when the entry stays tiny.
     const report = join(pkg, "packages/reporting/src/report.ts");
     const reader = readFileSync(report, "utf8");
-    writeFileSync(report, reader + '\nconsole.log("' + "x".repeat(25 * 1024) + '");\n');
+    writeFileSync(report, reader + '\nconsole.log("' + "x".repeat(20 * 1024) + '");\n');
     rejected("Performance CLI is");
     writeFileSync(report, reader);
     build("--check");
@@ -171,10 +180,20 @@ test("switching profiles in place removes stale commands and preserves saved che
         },
       ],
     };
-    execFileSync(caffeine, ["checkpoint", "save", "--run", run, "--file", "-"], {
-      env,
-      input: JSON.stringify(progress),
-    });
+    const showCheckpoint = () => JSON.parse(cli("checkpoint", "show", "--run", run));
+    const saveCheckpoint = (revision: number) => {
+      const snapshot = { ...progress, revision };
+      execFileSync(caffeine, ["checkpoint", "save", "--run", run, "--file", "-"], {
+        env,
+        input: JSON.stringify(snapshot),
+      });
+      assert.deepEqual(showCheckpoint(), snapshot);
+    };
+    saveCheckpoint(1);
+    build("--core-only");
+    build("--core-only", "--check");
+    assert.deepEqual(showCheckpoint(), progress);
+    saveCheckpoint(2);
     build("--minimal");
     build("--minimal", "--check");
     const minimalChunks = chunks();
@@ -205,11 +224,13 @@ test("switching profiles in place removes stale commands and preserves saved che
     missing(["plugin", "lark", "listen"], /full runtime/);
     missing(["job", "list", "--scope", state], /optional Lark plugin/);
     assert.equal(existsSync(state), false);
-    assert.deepEqual(JSON.parse(cli("checkpoint", "show", "--run", run)), progress);
+    assert.deepEqual(showCheckpoint(), { ...progress, revision: 2 });
+    saveCheckpoint(3);
     build();
     build("--check");
     available();
     assert.deepEqual(inventory(), files);
+    assert.deepEqual(showCheckpoint(), { ...progress, revision: 3 });
     assert.match(cli("board", "--snapshot", "--run", run), /Fixture/);
   } finally {
     rmSync(dir, { recursive: true, force: true });

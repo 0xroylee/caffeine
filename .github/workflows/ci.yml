@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   changes:
+    # Only PRs to main may produce the extra check required by its branch protection.
+    name: ${{ github.base_ref == 'main' && 'develop-to-main' || 'changes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -21,6 +23,15 @@ jobs:
       jobs: ${{ steps.paths.outputs.jobs }}
       tests: ${{ steps.paths.outputs.tests }}
     steps:
+      - name: Require a promotion from this repository's develop branch
+        if: github.base_ref == 'main'
+        env:
+          HEAD_REPOSITORY_ID: ${{ github.event.pull_request.head.repo.id }}
+        run: |
+          if [ "$GITHUB_HEAD_REF" != develop ] || [ "$HEAD_REPOSITORY_ID" != "$GITHUB_REPOSITORY_ID" ]; then
+            echo "::error::Feature PRs must target develop. Only this repository's develop branch can merge into main."
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
@@ -48,7 +59,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.jobs) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.suite == 'runtime' && 60 || 30 }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,7 +92,7 @@ jobs:
       - if: matrix.suite == 'parity' || needs.changes.outputs.mode == 'source'
         run: bun run check:bundles
       - name: Run selected runtime tests
-        if: matrix.suite == 'focused'
+        if: matrix.suite == 'focused' || (matrix.suite == 'parity' && needs.changes.outputs.tests != '')
         env:
           TESTS: ${{ needs.changes.outputs.tests }}
         run: |
@@ -105,6 +116,7 @@ jobs:
     needs: [changes, test, core-isolation]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require every selected job
         env:

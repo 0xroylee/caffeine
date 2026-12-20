@@ -100,8 +100,8 @@ export async function extract(
   if (kind === "pdf") {
     let output: string;
     try { output = await (options.pdfToText ?? pdfToText)(path); }
-    catch { throw new AttachmentReadError("PDF 文字擷取工具無法使用"); }
-    if (!output.trim()) throw new AttachmentReadError("PDF 沒有可擷取的文字");
+    catch { throw new AttachmentReadError("The PDF text extraction tool is unavailable"); }
+    if (!output.trim()) throw new AttachmentReadError("The PDF has no extractable text");
     return output;
   }
   const bytes = await readFile(path);
@@ -110,7 +110,7 @@ export async function extract(
       const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" :
         bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
       return new TextDecoder(encoding, { fatal: true }).decode(bytes);
-    } catch { throw new AttachmentReadError("無法辨識的文字編碼"); }
+    } catch { throw new AttachmentReadError("Unrecognized text encoding"); }
   }
   try {
     const mail = await PostalMime.parse(bytes);
@@ -125,5 +125,5 @@ export async function extract(
       `Attachments in this email: ${mail.attachments.map((a) => a.filename ?? "(unnamed)").join(", ") || "none"}`,
     ];
     return `${lines.join("\n")}\n\n${body}`;
-  } catch { throw new AttachmentReadError("郵件格式無法解析"); }
+  } catch { throw new AttachmentReadError("Unable to parse the email format"); }
 }

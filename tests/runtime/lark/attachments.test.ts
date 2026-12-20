@@ -64,7 +64,7 @@ test("size and count boundaries, duplicates and failures", async () => {
   const g = fixture();
   g.record("missing", "missing.txt"); g.record("bad", "bad.txt", Buffer.from([0xff]));
   await g.store.settle("root"); await g.store.settle("root");
-  expect(g.store.rows("root").map((r) => r.reason)).toEqual(["下載失敗", "無法辨識的文字編碼"]);
+  expect(g.store.rows("root").map((r) => r.reason)).toEqual(["Download failed", "Unrecognized text encoding"]);
   expect(g.sent.size).toBe(2); expect(g.downloads()).toBe(2);
   expect(existsSync(g.store.rows("root")[1]!.path!)).toBe(true);
   g.db.close();
@@ -167,7 +167,7 @@ test("image bytes govern resource and file classification across MIME types", as
   await f.store.settle("root"); await f.store.settle("root");
   expect(f.store.rows("root")[0]).toMatchObject({ kind: "image", content_type: "image/jpeg", name: "photo.png.jpg" });
   expect(f.store.rows("root")[1]).toMatchObject({ state: "ready", kind: "binary" });
-  expect(f.store.rows("root")[2]).toMatchObject({ state: "failed", reason: "圖片格式無法辨識" });
+  expect(f.store.rows("root")[2]).toMatchObject({ state: "failed", reason: "Unrecognized image format" });
   expect(f.store.rows("root")[3]).toMatchObject({ state: "ready", kind: "binary" });
   expect(f.sent.size).toBe(1); expect((await f.store.forModel("root")).images).toHaveLength(1);
   f.db.close();
@@ -218,7 +218,7 @@ test("rejects unsupported image headers for resources and files", async () => {
   for (const [i, bytes] of invalid.entries()) {
     const f = fixture(); f.record(`image${i}`, "photo", bytes, "image"); f.record(`file${i}`, "photo.png", bytes);
     await f.store.settle("root"); await f.store.settle("root");
-    expect(f.store.rows("root")[0]).toMatchObject({ state: "failed", reason: "圖片格式無法辨識" });
+    expect(f.store.rows("root")[0]).toMatchObject({ state: "failed", reason: "Unrecognized image format" });
     expect(f.store.rows("root")[1]).toMatchObject({ state: "ready", kind: "binary" });
     expect(f.sent.size).toBe(1); expect((await f.store.forModel("root")).images).toEqual([]);
     expect(f.store.render("root").index[0]!.status).toContain("Needs review"); f.db.close();

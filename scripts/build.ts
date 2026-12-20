@@ -48,7 +48,6 @@ const messaging = [
   ["plugins/lark/src/cli-main.ts", "runtime/lark/cli.mjs"],
   ["plugins/slack/src/slack-main.ts", "runtime/lark/slack.mjs"],
   ["plugins/lark/src/board-main.ts", "runtime/lark/board.mjs"],
-  ["apps/cli/src/checkpoint-main.ts", "runtime/lark/checkpoint.mjs"],
   ["packages/messaging/src/delivery-worker-main.ts", "runtime/lark/delivery-worker.mjs"],
 ] as const;
 
@@ -227,6 +226,7 @@ if (check) for (const [path, { canonical, label }] of aliases)
   if (!sameFile(resolve(root, canonical), resolve(root, path)))
     stale.push(path + " (" + label + " aliases must share one file)");
 // Only remove known generated files. A previous full build may share this checkout.
+const retired = ["runtime/lark/checkpoint.mjs"];
 const obsolete = [runtimeChunks, skillDir].flatMap((dir) => {
   const path = resolve(root, dir);
   return (existsSync(path) ? readdirSync(path) : [])
@@ -234,7 +234,7 @@ const obsolete = [runtimeChunks, skillDir].flatMap((dir) => {
     .map((name) => dir + "/" + name)
     .filter((file) => !bundles.has(file));
 });
-for (const destination of [...omitted.map(([, path]) => path), ...obsolete]) {
+for (const destination of [...omitted.map(([, path]) => path), ...retired, ...obsolete]) {
   const path = resolve(root, destination);
   if (!check) rmSync(path, { force: true });
   else if (existsSync(path)) stale.push(destination);

@@ -60,13 +60,13 @@ test("extract BOM-aware text and reject invalid encoding", async () => {
     ["be", Buffer.from([0xfe, 0xff, 0x00, 0x48, 0x00, 0x69])],
   ] as const) expect(await extract(file(name, bytes), "text")).toBe(name === "be" ? "Hi" : "Hello 日本");
   expect(await extract(file("empty", ""), "text")).toBe("");
-  await expect(extract(file("invalid", Buffer.from([0xff])), "text")).rejects.toMatchObject({ reason: "無法辨識的文字編碼" });
+  await expect(extract(file("invalid", Buffer.from([0xff])), "text")).rejects.toMatchObject({ reason: "Unrecognized text encoding" });
 });
 
 test("PDF runner success, empty output and failure", async () => {
   expect(await extract("unused", "pdf", { pdfToText: async () => "PDF text" })).toBe("PDF text");
-  await expect(extract("unused", "pdf", { pdfToText: async () => "  \n" })).rejects.toMatchObject({ reason: "PDF 沒有可擷取的文字" });
-  await expect(extract("unused", "pdf", { pdfToText: async () => { throw new Error("missing"); } })).rejects.toMatchObject({ reason: "PDF 文字擷取工具無法使用" });
+  await expect(extract("unused", "pdf", { pdfToText: async () => "  \n" })).rejects.toMatchObject({ reason: "The PDF has no extractable text" });
+  await expect(extract("unused", "pdf", { pdfToText: async () => { throw new Error("missing"); } })).rejects.toMatchObject({ reason: "The PDF text extraction tool is unavailable" });
 });
 
 const hasPdfToText = spawnSync("pdftotext", ["-v"], { stdio: "ignore" }).error == null;
