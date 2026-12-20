@@ -45,6 +45,8 @@ export const isIssueConfirmation = (text: string) =>
   /^(?:確認\s*[,，、]?\s*只建\s*issue|issue only)[.。!！]?$/iu.test(text);
 export const isCombinedConfirmation = (text: string) =>
   /^(?:確認並開始|confirm and start)[.。!！]?$/iu.test(text);
+export const isStartDelivery = (text: string) =>
+  /^(?:開始實作|start delivery)[.。!！]?$/iu.test(text);
 
 export class GithubError extends Data.TaggedError("GithubError")<{ message: string; cause: unknown }> {}
 export const githubFailure = (cause: unknown) => new GithubError({ message: errorMessage(cause), cause });

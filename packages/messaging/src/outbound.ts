@@ -2,6 +2,22 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ChatTransport } from "./contracts.ts";
 
+// Match the exact former wording when an upgrade interrupts a notification.
+export function previousDeliveryNotice(event: string, text: string) {
+  if (event === "implementation-guidance-v1" &&
+      text === "To request implementation, verification, and a PR, reply “start delivery” in this thread.")
+    return "如需我實作、驗證並建立 PR，請在此討論串回「開始實作」。";
+  if (event === "implementation-start-v1" &&
+      text === "Delivery has started. The PR link will appear here after review.")
+    return "已開始實作，完成審查後會在這裡貼出 PR";
+  const ready = "Implementation and verification are complete. PR ready for review: ";
+  if (event === "implementation-pr-v1" && text.startsWith(ready))
+    return "實作與驗證已完成，PR 已準備好供審查：" + text.slice(ready.length);
+  const blocked = "Delivery blocked: ";
+  if (event.startsWith("implementation-blocked-") && text.startsWith(blocked))
+    return "實作暫時受阻：" + text.slice(blocked.length);
+}
+
 // A ticket is the first progress reply. Only edit messages with a confirmed bot receipt.
 // Keep the individual event receipts for recovery, including implementation-pr-v1.
 export function deliveryReplies(db: DatabaseSync) {
@@ -130,6 +146,19 @@ export function durableTransport(
       hash,
     );
     let r = read(root, event)!;
+    if (r.hash !== hash) {
+      const previous = previousDeliveryNotice(event, text);
+      if (previous && r.hash === createHash("sha256").update(previous).digest("hex")) {
+        if (r.claimed || r.message_id) return r.message_id
+          ? { state: "sent" as const, messageId: r.message_id, sentAt: r.sent_at }
+          : { state: "pending" as const };
+        db.prepare(
+          "UPDATE plugin_outbound SET hash=?,body=CASE WHEN body IS NOT NULL THEN ? END " +
+          "WHERE root=? AND event=? AND hash=? AND claimed=0 AND message_id IS NULL",
+        ).run(hash, text, root, event, r.hash);
+        r = read(root, event)!;
+      }
+    }
     if (
       event === "implementation-pr-v1" &&
       r.hash !== hash &&

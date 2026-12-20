@@ -4,6 +4,7 @@ import type { DeliveryBackend, Receipt } from "./contracts.ts";
 import { runSpawn } from "@caffeine/core/shared/process";
 import { packageRoot } from "@caffeine/core/shared/paths";
 import { selectDelivery } from "@caffeine/core/workflow/presets";
+import { isStartDelivery } from "./github.ts";
 
 type Job = {
   root: string;
@@ -117,7 +118,7 @@ const WORKSPACE_AMBIGUITY = "Expected exactly one local Paseo workspace for the 
 export const REVIEW_UNVERIFIED = "Independent reviewer report could not be verified.";
 export const WORKER_UNVERIFIED = "Worker identity, workspace or role could not be verified.";
 const GUIDANCE_EVENT = "implementation-guidance-v1";
-const GUIDANCE_TEXT = "如需我實作、驗證並建立 PR，請在此討論串回「開始實作」。";
+const GUIDANCE_TEXT = "To request implementation, verification, and a PR, reply “start delivery” in this thread.";
 
 const publisher = resolve(packageRoot(import.meta.url), "skills/intake-task/scripts/open-reviewed-pr.mjs");
 
@@ -364,7 +365,7 @@ export function createDeliveryQueue({
   }
   function fromMessageProgram(root: string, msg: Incoming, verify?: () => Promise<boolean>) {
     return Effect.gen(function* () {
-      if (msg.text.trim().normalize("NFKC") !== "開始實作") return false;
+      if (!isStartDelivery(msg.text.trim().normalize("NFKC"))) return false;
       const saved = row(root);
       if (saved && !readableJob(saved)) return true;
       // Record rejected and early events too, so a replay cannot acquire authority later.
@@ -383,7 +384,7 @@ export function createDeliveryQueue({
           send(
             root,
             "implementation-guidance-pending-v1",
-            "先前的實作指引訊息發送狀態待核對，目前尚未開始實作。請聯絡主機管理者人工核對 Lark 訊息紀錄；核對前不會啟動工作。",
+            "Delivery is on hold because the start invitation could not be verified. Ask the host administrator to reconcile the Lark message history first.",
           ),
         );
         return true;
@@ -428,7 +429,7 @@ export function createDeliveryQueue({
   function startNotice(root: string) {
     return Effect.gen(function* () {
       const receipt = yield* operation(() =>
-        send(root, "implementation-start-v1", "已開始實作，完成審查後會在這裡貼出 PR"),
+        send(root, "implementation-start-v1", "Delivery has started. The PR link will appear here after review."),
       );
       if (!["sent", "pending"].includes(receipt?.state)) {
         throw new Error("Invalid notification receipt.");
@@ -490,14 +491,14 @@ export function createDeliveryQueue({
           return;
         }
         if (freshResult) {
-          yield* finalNotice(root, "implementation-pr-v1", "實作與驗證已完成，PR 已準備好供審查：" + job.pr_url);
+          yield* finalNotice(root, "implementation-pr-v1", "Implementation and verification are complete. PR ready for review: " + job.pr_url);
           return;
         }
         // A definitely-unsent message needs fresh PR and reviewed-head evidence.
       }
       if (job.state === "blocked" && !recheck) {
         if (job.notified || job.publication_repair) return;
-        yield* finalNotice(root, blockedEvent(job.reason!), "實作暫時受阻：" + job.reason);
+        yield* finalNotice(root, blockedEvent(job.reason!), "Delivery blocked: " + job.reason);
         return;
       }
       if (job.state === "running" && job.run_id && !job.start_notice) {

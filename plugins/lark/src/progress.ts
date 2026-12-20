@@ -19,19 +19,19 @@ export function reportPeriod(cadence: Cadence, now: number, scheduled = false) {
 }
 
 const eventNames = {
-  filed: "建立 Issue",
-  linked: "接收既有 Issue",
-  started: "開始實作",
-  blocked: "遇到阻礙",
-  "review-ready": "PR 已就緒",
+  filed: "Filed issue",
+  linked: "Linked existing issue",
+  started: "Started delivery",
+  blocked: "Hit a blocker",
+  "review-ready": "PR ready",
 };
 const states: Record<string, string> = {
-  clarifying: "待釐清或確認",
-  ready: "待開始實作",
-  queued: "已排隊",
-  running: "實作中",
-  blocked: "受阻",
-  "review-ready": "PR 已就緒",
+  clarifying: "Awaiting clarification or confirmation",
+  ready: "Awaiting delivery",
+  queued: "Queued",
+  running: "In progress",
+  blocked: "Blocked",
+  "review-ready": "PR ready",
 };
 type Issue = { url: string; summary_sent: number; confirmed: number };
 type Job = { state: string; pr_url: string | null; reason: string | null };
@@ -107,7 +107,7 @@ export function createProgress(db: DatabaseSync, repo: string) {
       (state === "review-ready" && !pr) ||
       (state === "blocked" && (typeof reason !== "string" || !reason.trim()));
     const details = [
-      url + " · " + (needsReview ? "需檢查 (Needs review)" : states[state]),
+      url + " · " + (needsReview ? "Needs review" : states[state]),
       ...(pr ? [pr] : []),
       ...(state === "blocked" && typeof reason === "string" && !needsReview
         ? [
@@ -127,11 +127,11 @@ export function createProgress(db: DatabaseSync, repo: string) {
         : issueReference(repo, reference);
     if (!ref)
       return reference === undefined
-        ? "請在已連結 Issue 的討論串查詢，或回「進度 #123」。"
-        : "請提供設定的 GitHub repo 中的 Issue 編號或連結。";
+        ? "Check status in the linked issue thread or send “status #123”."
+        : "Provide an issue number or link from the configured GitHub repository.";
     const job = jobByUrl?.get(ref.url) as Job | undefined;
     const issue = issueByUrl.get(ref.url) as Issue | undefined;
-    return job || issue ? describe(ref.url, issue, job).details : ref.url + " · 尚未追蹤";
+    return job || issue ? describe(ref.url, issue, job).details : ref.url + " · Not tracked yet";
   }
   function list() {
     const urls = new Map<string, string>();
@@ -153,10 +153,10 @@ export function createProgress(db: DatabaseSync, repo: string) {
       ),
     ).filter((item) => item.state !== "review-ready" || item.needsReview);
     return [
-      "目前工作清單（" + items.length + "）",
-      ...(items.length ? items.slice(0, 20).map((item) => item.details) : ["目前沒有待處理項目。"]),
+      "Current work list (" + items.length + ")",
+      ...(items.length ? items.slice(0, 20).map((item) => item.details) : ["No pending items."]),
       ...(items.length > 20
-        ? ["另有 " + (items.length - 20) + " 項。可用「進度 #123」查詢。"]
+        ? [`${items.length - 20} more. Send “status #123” for a specific issue.`]
         : []),
     ].join("\n");
   }
@@ -176,17 +176,17 @@ export function createProgress(db: DatabaseSync, repo: string) {
         items.set(ref.number, pr ? ref.url + " · " + pr : ref.url);
       }
       return [
-        label + "（" + items.size + "）",
+        label + " (" + items.size + ")",
         ...[...items.values()].slice(0, 10),
-        ...(items.size > 10 ? ["另有 " + (items.size - 10) + " 項。"] : []),
+        ...(items.size > 10 ? [`${items.size - 10} more.`] : []),
       ].join("\n");
     });
     const dates =
       cadence === "daily"
         ? dateLabel(period.start)
-        : dateLabel(period.start) + " 至 " + dateLabel(period.end - 1);
+        : dateLabel(period.start) + " to " + dateLabel(period.end - 1);
     return [
-      (cadence === "daily" ? "日報 " : "週報 ") + dates + "（香港時間）",
+      (cadence === "daily" ? "Daily report " : "Weekly report ") + dates + " (Hong Kong time)",
       ...groups,
       list(),
     ].join("\n\n");

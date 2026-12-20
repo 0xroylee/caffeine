@@ -201,7 +201,7 @@ try {
       JSON.stringify(bridge.deliveryStatus("old-running")));
     assert.equal(bridge.deliveryStatus("old-running")?.prUrl, prUrl);
     assert.equal(bridge.deliveryStatus("old-running")?.runId, savedRun);
-    assert.deepEqual(notices, ["實作與驗證已完成，PR 已準備好供審查：" + prUrl]);
+    assert.deepEqual(notices, ["Implementation and verification are complete. PR ready for review: " + prUrl]);
     const callsBeforeRestart = commands();
     await bridge.chat.shutdown();
     await bridge.close();

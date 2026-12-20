@@ -20,7 +20,7 @@ stages:
     roles: [requester]
     tone: accent
     next:
-      plan: 開始實作 queues the confirmed issue
+      plan: start delivery queues the confirmed issue
   plan:
     label: Plan
     roles: [coordinator]

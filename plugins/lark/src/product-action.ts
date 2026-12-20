@@ -20,8 +20,8 @@ export type ProductClient = {
   preview(actor: Actor, draft: Draft): Promise<Proposal | string>;
   confirm(actor: Actor, proposal: Proposal, cardId: string): Promise<string>;
 };
-export const confirmProduct = "確認建立商品";
-export const productInstructions = `Only for physical store merchandise: keep intent product. In addition to fields, include "draft" only when the requester supplied ALL of name, collection, a single positive cash price WITH currency, explicit variants (or explicitly no options), and finite stock per variant. Shape {"name":"...","collection":"...","currency":"TWD","amount":"790","variants":[{"color":"白色","size":"S","quantity":20},{"color":"白色","size":"M","quantity":20}]}. One entry with quantity alone for no options. Currency USD/TWD/HKD/JPY, amount a decimal string in major units, integer quantities, including zero. Never infer, distribute shared quantities, copy examples or fabricate defaults. Preserve corrections. If unsure, missing, deferred, checklist requested, non-merchandise, or extra unsupported settings, omit draft. Never approve or claim a write.`;
+export const confirmProduct = "Confirm product creation";
+export const productInstructions = `Only for physical store merchandise: keep intent product. In addition to fields, include "draft" only when the requester supplied ALL of name, collection, a single positive cash price WITH currency, explicit variants (or explicitly no options), and finite stock per variant. Shape {"name":"...","collection":"...","currency":"TWD","amount":"790","variants":[{"color":"White","size":"S","quantity":20},{"color":"White","size":"M","quantity":20}]}. One entry with quantity alone for no options. Currency USD/TWD/HKD/JPY, amount a decimal string in major units, integer quantities, including zero. Never infer, distribute shared quantities, copy examples or fabricate defaults. Preserve corrections. If unsure, missing, deferred, checklist requested, non-merchandise, or extra unsupported settings, omit draft. Never approve or claim a write.`;
 
 function label(x: unknown): x is string {
   return (
@@ -29,7 +29,7 @@ function label(x: unknown): x is string {
     x.trim() === x &&
     x.length > 0 &&
     x.length <= 120 &&
-    !/[\p{Cc}\p{Cf}]|待補/u.test(x)
+    !/[\p{Cc}\p{Cf}]|^pending$|待補/iu.test(x)
   );
 }
 export function isDraft(value: unknown): value is Draft {
@@ -67,23 +67,23 @@ export function isDraft(value: unknown): value is Draft {
 export function proposalView(p: Proposal) {
   const d = p.draft;
   return {
-    heading: "📦 確認建立未上架商品",
+    heading: "📦 Review inactive product",
     lines: [
-      "商品名稱　" + d.name,
-      "系列　" + p.collectionName + "（" + p.slug + "）",
-      "實體商品　每件 " + d.currency + " " + d.amount,
+      "Product name: " + d.name,
+      "Collection: " + p.collectionName + " (" + p.slug + ")",
+      "Physical product, per unit: " + d.currency + " " + d.amount,
       ...d.variants.map((v) =>
-        [v.color && "顏色 " + v.color, v.size && "尺寸 " + v.size, "庫存 " + v.quantity + " 件"]
+        [v.color && "Color: " + v.color, v.size && "Size: " + v.size, "Stock: " + v.quantity]
           .filter(Boolean)
           .join(" · "),
       ),
-      "確認後只建立停用商品。請在 15 分鐘內按鈕確認，或 @我 修改資料。",
+      "Confirm within 15 minutes to create the product as inactive, or mention me with changes.",
     ],
-    actions: [confirmProduct, "修改資料"],
+    actions: [confirmProduct, "Edit details"],
     link: undefined,
   };
 }
-export const uncertain = "尚未確認建立結果，請先查核 OSU 操作紀錄，避免重複建立。";
+export const uncertain = "The creation result is unconfirmed. Check the OSU action log before trying again.";
 export function productClient(
   path: string,
   appId: string,
@@ -137,8 +137,8 @@ export function productClient(
       try {
         const data = await send(actor, { op: "preview", product: draft });
         if (data.state === "forbidden")
-          return "這個帳號尚未獲授權從 Lark 建立商品，請找 OSU 管理員核對綁定。";
-        if (data.state === "exists") return "此討論串已送出建立操作，請先核對 OSU 紀錄。";
+          return "This account isn’t authorized to create products from Lark. Ask an OSU administrator to verify the account binding.";
+        if (data.state === "exists") return "A creation request has already been submitted in this thread. Check the OSU action log first.";
         if (
           data.state === "preview" &&
           label(data.collectionName) &&
@@ -154,13 +154,13 @@ export function productClient(
             fingerprint: data.fingerprint,
             expiresAt: data.expiresAt,
           };
-        return "無法產生預覽。請確認系列名稱或代稱、商品名稱、售價及各規格庫存。";
+        return "I couldn’t generate a preview. Check the collection name or slug, product name, price, and stock for each variant.";
       } catch {
-        return "暫時無法連線至 OSU，尚未送出建立操作。";
+        return "I couldn’t reach OSU. The creation request hasn’t been submitted.";
       }
     },
     async confirm(actor, p, cardId) {
-      if (Date.now() >= p.expiresAt) return "預覽已逾期。請 @我 重新整理商品資料。";
+      if (Date.now() >= p.expiresAt) return "The preview expired. Mention me to refresh the product details.";
       try {
         const data = await send(actor, {
           op: "confirm",
@@ -171,12 +171,12 @@ export function productClient(
         });
         if (data.state === "executed" && label(data.productId))
           return (
-            "✅ 已建立「" + p.draft.name + "」，目前停用，尚未上架。商品 ID　" + data.productId
+            "✅ Created “" + p.draft.name + "” as inactive. Product ID: " + data.productId
           );
-        if (data.state === "forbidden") return "OSU 未授權建立操作，請找管理員核對權限。";
+        if (data.state === "forbidden") return "OSU refused the creation request. Ask an administrator to check your permissions.";
         if (data.state === "conflict" || data.state === "invalid")
-          return "資料已變更或操作已送出。請先核對 OSU 紀錄。";
-        if (data.state === "failed") return "建立操作失敗。請核對 OSU 操作紀錄。";
+          return "The product details changed or creation was already submitted. Check the OSU action log first.";
+        if (data.state === "failed") return "Product creation failed. Check the OSU action log.";
       } catch {
         /* A missing receipt is not a rejection. */
       }

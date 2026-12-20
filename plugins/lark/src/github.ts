@@ -15,6 +15,15 @@ import {
 } from "@caffeine/messaging/github";
 
 export type Send = (root: string, event: string, text: string, card?: IntakeCard) => Receipt | Promise<Receipt>;
+
+export function previousIssueLink(event: string, text: string) {
+  if (!event.startsWith("github-link-")) return;
+  const filed = "GitHub issue filed: ";
+  const linked = "GitHub issue: ";
+  if (text.startsWith(filed)) return "GitHub Issue 已建立：" + text.slice(filed.length);
+  if (text.startsWith(linked)) return "GitHub Issue：" + text.slice(linked.length)
+    .replace("\nBrief confirmed. Preparing to queue delivery.", "\n已確認需求，準備排入實作佇列。");
+}
 export type Message = {
   id: string;
   author: { userId: string };
@@ -327,7 +336,7 @@ export function createIssueFlow(
         db.prepare("UPDATE github_attachment_comments SET url=? WHERE root=? AND part=?").run(found, root, comment.part);
       }
       const receipt = yield* operation(() =>
-        send(root, "github-link-" + event, "GitHub Issue 已建立：" + url),
+        send(root, "github-link-" + event, "GitHub issue filed: " + url),
       );
       return { ...receipt, url };
     }).pipe(Effect.catchDefect((cause) => Effect.fail(failure(cause))));
@@ -350,8 +359,8 @@ export function createIssueFlow(
           task.repo !== tracker!.repo) return;
       if (!existing(root)) return yield* publish(root, event);
       const receipt = yield* operation(() =>
-        send(root, "github-link-" + event, "GitHub Issue：" + task.url +
-          (event.startsWith("manual:") ? "\n已確認需求，準備排入實作佇列。" : "")),
+        send(root, "github-link-" + event, "GitHub issue: " + task.url +
+          (event.startsWith("manual:") ? "\nBrief confirmed. Preparing to queue delivery." : "")),
       );
       return { ...receipt, url: task.url };
     });
@@ -364,7 +373,7 @@ export function createIssueFlow(
       }
       if ((isCombinedConfirmation(text) || isIssueConfirmation(text)) && withdrawn(root, task.summary_key)) {
         db.prepare("INSERT OR IGNORE INTO github_early_confirmations VALUES(?,?)").run(root, msg.id);
-        return yield* operation(() => send(root, "github-withdrawn-" + msg.id, "請先核對新的需求摘要。"));
+        return yield* operation(() => send(root, "github-withdrawn-" + msg.id, "Review the updated brief first."));
       }
       if (isCombinedConfirmation(text)) {
         const intent = intentFor(root);
@@ -379,7 +388,7 @@ export function createIssueFlow(
             (intent.event !== msg.id && (task.confirmed || intent.event))) {
           db.prepare("INSERT OR IGNORE INTO github_early_confirmations VALUES(?,?)").run(root, msg.id);
           return yield* operation(() => send(root, "combined-invalid-" + msg.id,
-            "請核對最新摘要，並使用其中提供的確認方式。"));
+            "Review the latest brief and use one of its confirmation options."));
         }
         if (!intent.event) {
           yield* transaction(db, Effect.sync(() => {
@@ -401,7 +410,7 @@ export function createIssueFlow(
           send(
             root,
             "existing-already-linked-" + msg.id,
-            "此討論串已連結 GitHub Issue。請回「確認需求」儲存摘要，或回「開始實作」。",
+            "This thread is linked to a GitHub issue. Reply “confirm brief” to save the brief or “start delivery” to begin work.",
           ),
         );
       }
@@ -427,7 +436,7 @@ export function createIssueFlow(
               send(
                 root,
                 "github-time-missing-" + msg.id,
-                "無法核對先前摘要的發送時間。請重新回覆驗收條件；收到新的摘要後，再回「確認，只建 Issue」。",
+                "I couldn’t verify when the previous brief was sent. Reply with the acceptance criteria again, then reply “issue only” after the new brief arrives.",
               ),
             );
           }
@@ -435,7 +444,7 @@ export function createIssueFlow(
             send(
               root,
               "github-missing-" + msg.id,
-              "請先告訴我你希望看到什麼結果，再核對我貼出的 GitHub Issue 摘要。",
+              "Tell me what outcome you expect, then review the GitHub issue brief I post here.",
             ),
           );
         }
@@ -448,7 +457,7 @@ export function createIssueFlow(
             send(
               root,
               "github-summary-id-missing-" + msg.id,
-              "無法核對先前摘要的訊息。請重新回覆驗收條件，收到新的摘要後再確認。",
+              "I couldn’t verify the previous brief. Reply with the acceptance criteria again and confirm after the new brief arrives.",
             ),
           );
         }
@@ -462,7 +471,7 @@ export function createIssueFlow(
             send(
               root,
               "github-wrong-parent-" + msg.id,
-              "這則確認引用的不是最新摘要。請直接回覆最新摘要，或在原討論串不引用其他訊息回「確認，只建 Issue」。",
+              "This confirmation references an older brief. Reply directly to the latest brief or send “issue only” in the original thread without quoting another message.",
             ),
           );
         }
@@ -478,7 +487,7 @@ export function createIssueFlow(
             send(
               root,
               "github-unverified-" + msg.id,
-              "暫時無法核對 GitHub Issue 連結。再次確認時，我會先查找這筆需求。",
+              "I couldn’t verify the GitHub issue link. When you confirm again, I’ll look for the existing issue first.",
             ),
           );
           return yield* Effect.fail(publication.error);
@@ -489,7 +498,7 @@ export function createIssueFlow(
             send(
               root,
               "github-pending-" + msg.id,
-              "GitHub 開單結果待核對。再次確認會找回同一張 Issue。",
+              "The GitHub filing result is pending verification. Confirm again to recover the same issue.",
             ),
           );
         }
@@ -533,20 +542,20 @@ export function createIssueFlow(
           root,
           key,
           linked
-            ? "GitHub Issue：" +
+            ? "GitHub issue: " +
                 task.url +
-                "\n需求摘要：\n" +
+                "\nBrief:\n" +
                 text +
-                "\n請在這裡 @我 回「確認需求」儲存摘要，或回「開始實作」。" + (offered ? " 也可回「確認並開始」或「confirm and start」確認並開始實作。" : "")
-            : "準備在 " +
+                "\nMention me here and reply “confirm brief” to save it or “start delivery” to begin work." + (offered ? " You can also reply “confirm and start” to approve the brief and begin work." : "")
+            : "Ready to file a GitHub issue in " +
                 tracker!.repo +
-                " 建立 GitHub Issue。\n需求：" +
+                ".\nRequest: " +
                 task.request +
-                "\n驗收條件：" +
+                "\nAcceptance: " +
                 text +
                 (offered
-                  ? "\n@我回「確認並開始」或「confirm and start」建立 Issue 並開始實作。只開單請回「確認，只建 Issue」。也可以直接修改驗收條件。"
-                  : "\n如果正確，請在這裡 @我 回「確認，只建 Issue」。要修改就直接回覆新的驗收條件。"),
+                  ? "\nMention me and reply “confirm and start” to file the issue and start delivery. Reply “issue only” to file it, or send revised acceptance criteria."
+                  : "\nIf this looks right, mention me and reply “issue only”. To make changes, reply with updated acceptance criteria."),
           { kind: linked ? "linked" : "github", turn: msg.id, brief: linked ? task.url + "\n" + text : text, ...(offered ? { delivery: true } : {}) },
         ),
       );

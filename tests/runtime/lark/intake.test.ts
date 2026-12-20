@@ -28,14 +28,14 @@ test("demo choices require confirmation and create one mock issue", async () => 
   try {
     const intake = createIntake(f.db, f.send, f.issues);
     await intake.ask("root", "owner", "install-demo", "request");
-    expect(f.sent.at(-1)?.text).toContain("新手能照 README 完成安裝");
+    expect(f.sent.at(-1)?.text).toContain("A new user can follow the README");
     await intake.answer("root", message("wrong", "B", 200, "other"));
     expect(f.sent).toHaveLength(1);
     await intake.answer("root", message("choice", "選 B", 200));
-    expect(f.sent.at(-1)?.text).toContain("並用一個指令驗證成功");
+    expect(f.sent.at(-1)?.text).toContain("verify the installation with one command");
     await intake.answer("root", message("confirmation", "確認，只建 Issue", 201));
     await intake.answer("root", message("confirmation-again", "確認，只建 Issue", 202));
-    expect(f.sent.at(-1)?.text).toContain("模擬 Issue TEST-1 已建好");
+    expect(f.sent.at(-1)?.text).toContain("Mock issue TEST-1 created");
     expect(f.db.prepare("SELECT count(*) AS count FROM intake_mock_issues").get()?.count).toBe(1);
     expect(f.creates()).toBe(0);
   } finally { f.db.close(); }
@@ -59,7 +59,7 @@ test("grill revision failure invalidates the earlier approval and preserves retr
     expect(f.sent.at(-1)?.text).toContain("First brief");
     const old = f.sent.at(-1)!.messageId;
     await intake.answer("root", message("revision-failed", "revision", 30));
-    expect(f.sent.at(-1)?.text).toContain("重試");
+    expect(f.sent.at(-1)?.text).toContain("retry");
     await intake.answer("root", message("old-approval", "確認，只建 Issue", 300, "owner", old));
     expect(f.creates()).toBe(0);
     await intake.answer("root", message("revision-retry", "revision", 40));
@@ -82,11 +82,11 @@ test("Board-only grill requires a current summary and the original requester", a
     await intake.answer("root", message("owner", "確認需求", 200, "owner", summary));
     expect(f.sent).toHaveLength(1);
     await intake.answer("root", message("early", "確認需求", 50, "teammate", summary));
-    expect(f.sent.at(-1)?.text).toContain("請先回答問題");
+    expect(f.sent.at(-1)?.text).toContain("Answer the questions first");
     await intake.answer("root", message("valid", "確認需求", 200, "teammate", summary));
-    expect(f.sent.at(-1)?.text).toContain("需求已確認");
+    expect(f.sent.at(-1)?.text).toContain("Brief confirmed");
     await intake.answer("root", message("issue", "確認，只建 Issue", 201, "teammate"));
-    expect(f.sent.at(-1)?.text).toContain("僅在 Board 收件");
+    expect(f.sent.at(-1)?.text).toContain("stays on Board");
     expect(f.creates()).toBe(0);
   } finally { f.db.close(); }
 });

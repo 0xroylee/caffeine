@@ -4,6 +4,7 @@ import { createDeliveryQueue } from "./delivery-queue.ts";
 import {
   isCombinedConfirmation,
   isIssueConfirmation,
+  isStartDelivery,
   issueReference,
   issueTitle,
   type Tracker,
@@ -51,7 +52,6 @@ const digest = (...items: unknown[]) =>
   createHash("sha256").update(JSON.stringify(items)).digest("hex");
 class ChangedTicket extends Error {}
 const confirm = (text: string) => /^confirm[.。!！]?$/iu.test(text) || isIssueConfirmation(text);
-const start = (text: string) => /^(?:start delivery|開始實作)[.。!！]?$/iu.test(text);
 const closed = (t: Ticket) =>
   /^(?:closed|canceled|cancelled|done|completed)$/i.test(t.state) ||
   /^(?:canceled|cancelled|completed)$/i.test(t.stateType ?? "");
@@ -154,7 +154,7 @@ export function createPluginFlow(options: {
       const readiness = presented.enabled
         ? ` “confirm” also authorizes automatic delivery at states ${JSON.stringify(presented.lists[0])} or labels ${JSON.stringify(presented.lists[1])}.`
         : " “confirm” files the ticket without starting delivery.";
-      return `Brief: ${r.request}\nAcceptance: ${acceptance}\nReply “confirm and start” or “確認並開始” to file the ${tracker.kind} ticket and start delivery.${readiness} Reply “issue only” or “確認，只建 Issue” to file only.`;
+      return `Brief: ${r.request}\nAcceptance: ${acceptance}\nReply “confirm and start” to file the ${tracker.kind} ticket and start delivery.${readiness} Reply “issue only” to file only.`;
     }
     const readiness = presented.enabled
       ? ` The team preapproved starting at states ${JSON.stringify(presented.lists[0])} or labels ${JSON.stringify(presented.lists[1])}.`
@@ -569,7 +569,7 @@ export function createPluginFlow(options: {
         !text ||
         confirm(text) ||
         isCombinedConfirmation(text) ||
-        start(text) ||
+        isStartDelivery(text) ||
         statusCommand(text)
       ) {
         db.prepare("UPDATE plugin_events SET done=1 WHERE id=?").run(msg.id);
@@ -655,7 +655,7 @@ export function createPluginFlow(options: {
             ? `Ticket: ${r.ticket_url}; delivery has not started.`
             : "No ticket has been filed yet.",
       );
-    } else if (start(text)) {
+    } else if (isStartDelivery(text)) {
       if (
         r.confirmed &&
         r.guide_at &&

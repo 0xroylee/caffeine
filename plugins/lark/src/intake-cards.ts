@@ -1,3 +1,4 @@
+import { isCombinedConfirmation } from "@caffeine/messaging/github";
 import { confirmProduct } from "./product-action.ts";
 import { guideView, type Guide } from "./store-guide.ts";
 import type { CardActionEvent } from "@larksuite/channel";
@@ -36,20 +37,20 @@ function choices(card: IntakeCard) {
     }));
   if (card.kind !== "question")
     return [
-      { label: "✅ 確認需求", answer: "確認需求", primary: !card.delivery },
-      { label: "✏️ 我要修改", answer: "我要修改", primary: false },
-      ...(card.kind !== "board" && card.delivery ? [{ label: "確認並開始", answer: "確認並開始", primary: true }] : []),
+      { label: "✅ Confirm brief", answer: "confirm brief", primary: !card.delivery },
+      { label: "✏️ Request changes", answer: "request changes", primary: false },
+      ...(card.kind !== "board" && card.delivery ? [{ label: "Confirm and start", answer: "confirm and start", primary: true }] : []),
     ];
   const q = card.question;
   const options = q.options.map((option, i) => ({
     label:
       (q.recommended === i ? "⭐ " : "") +
-      (Array.from(title(option)).length > 12 ? "選 " + String.fromCharCode(65 + i) : title(option)),
+      (Array.from(title(option)).length > 12 ? "Choice " + String.fromCharCode(65 + i) : title(option)),
     answer: optionLine(q, i),
     primary: q.recommended === i,
   }));
   if (q.delegable)
-    options.push({ label: "🤝 交給你決定", answer: "這一題的設計選擇交給你決定", primary: false });
+    options.push({ label: "🤝 You decide", answer: "You can make this design choice", primary: false });
   return options;
 }
 
@@ -59,7 +60,7 @@ export function renderCard(card: IntakeCard, footer?: string) {
   const question = card.kind === "question" ? card.question : undefined;
   const view = card.kind === "guide" ? guideView(card.guide) : undefined;
   const heading =
-    view?.heading ?? (question ? "💬 " + question.question : "✅ 我整理好了，看看有沒有理解錯。");
+    view?.heading ?? (question ? "💬 " + question.question : "✅ Review the brief");
   const elements: object[] =
     card.kind === "question"
       ? card.question.options.map((_, i) => paragraph(optionLine(card.question, i)))
@@ -109,19 +110,19 @@ export function renderCard(card: IntakeCard, footer?: string) {
     }
     if (view && card.kind === "guide") {
       if (card.guide.intent !== "product" || view.actions.length === 1)
-        elements.push(paragraph("在討論串 @我 就能繼續補充。"));
+        elements.push(paragraph("Mention me in this thread to add details."));
     } else
       elements.push(
         paragraph(
           card.kind === "github" && card.delivery
-            ? "按「確認並開始」建立 Issue 並開始實作；也可以回「確認，只建 Issue」。"
+            ? "Tap “Confirm and start” to file the issue and start delivery. Reply “issue only” to file the issue separately."
             : card.kind === "linked" && card.delivery
-              ? "按「確認並開始」確認摘要並開始實作。"
+              ? "Tap “Confirm and start” to approve the brief and start delivery."
           : card.kind === "github"
-            ? "按確認只會儲存摘要。建立 GitHub Issue 請在討論串 @我 回「確認，只建 Issue」。"
+            ? "Tapping “Confirm brief” saves the brief. To file a GitHub issue, mention me in this thread and reply “issue only”."
             : question
-              ? "也可以在討論串 @我 回選項字母或補充想法。"
-              : "也可以在討論串 @我 回「確認需求」或補充修改。",
+              ? "You can also mention me in this thread with a choice letter or more details."
+              : "You can also mention me in this thread and reply “confirm brief” or describe a change.",
         ),
       );
   }
@@ -242,7 +243,7 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
           markClosed(row.id, "failed");
           return [];
         }
-        const footer = label ? "✅ 已選：" + label : "已關閉 · 請查看最新回覆";
+        const footer = label ? "✅ Selected: " + label : "Closed · See the latest reply";
         return [{ id: row.id, receipt: row.receipt, content: renderCard(card, footer) }];
       });
     },
@@ -258,13 +259,13 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
         value?.actionId !== "coffee.intake" ||
         !Number.isInteger(value.index)
       )
-        return warning("無法辨識這個選項。");
+        return warning("This option is unavailable.");
       const row = db.prepare(rows + "d.receipt=?").get(evt.messageId) as Row | undefined;
-      if (!row || row.requester !== evt.operator.openId) return warning("只有原提問者可以回答。");
+      if (!row || row.requester !== evt.operator.openId) return warning("Only the original requester can answer.");
       const card = JSON.parse(row.spec) as IntakeCard;
       const option = choices(card)[value.index!];
       if (!option || !row.sent_at || row.state !== "open" || row.closed !== null || !current(row.root, card))
-        return warning("這張卡片已失效，請查看最新回覆。");
+        return warning("This card is no longer active. See the latest reply.");
       if (
         card.kind === "guide" &&
         card.guide.intent === "product" &&
@@ -272,7 +273,7 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
         option.answer === confirmProduct &&
         now() >= card.guide.proposal.expiresAt
       )
-        return warning("預覽已逾期，請 @我 重新整理商品資料。");
+        return warning("This preview has expired. Mention me to refresh the product details.");
       const stamp = Math.max(now(), row.sent_at + 1);
       if (
         !db
@@ -281,11 +282,11 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
           )
           .run(value.index!, stamp, row.id).changes
       )
-        return warning("已收到回答。");
+        return warning("Answer already received.");
       schedule(readClick({ ...row, choice: value.index!, stamp }));
       return {
-        toast: { type: "success", content: "已收到回答" },
-        card: { type: "raw", data: renderCard(card, "✅ 已選：" + option.label) },
+        toast: { type: "success", content: "Answer received" },
+        card: { type: "raw", data: renderCard(card, "✅ Selected: " + option.label) },
       };
     },
     pending: () =>
@@ -298,7 +299,7 @@ export function createCards(db: DatabaseSync, chatId: string, now: () => number)
         .get(click.root);
       if (last?.id === click.id) return true;
       if (last?.id !== click.card.turn) return false;
-      if (click.answer === "確認並開始") return !!db.prepare("SELECT 1 FROM github_combined_intents WHERE root=? AND event=?").get(click.root, click.id);
+      if (isCombinedConfirmation(click.answer)) return !!db.prepare("SELECT 1 FROM github_combined_intents WHERE root=? AND event=?").get(click.root, click.id);
       // Never undo a typed confirmation that was queued just before a click.
       if (click.edit) {
         const issue = db

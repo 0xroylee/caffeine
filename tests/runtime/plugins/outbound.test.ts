@@ -33,6 +33,27 @@ test("an uncertain Slack post is pending across restart and cannot be sent twice
   }
 });
 
+test("English delivery copy reuses the previous invitation receipt", async () => {
+  const db = new DatabaseSync(":memory:");
+  const posts: string[] = [];
+  const transport = durableTransport(db, async (_root, text) => {
+    posts.push(text);
+    return { id: "invitation", timestamp: 10 };
+  });
+  try {
+    const event = "implementation-guidance-v1";
+    const previous = "如需我實作、驗證並建立 PR，請在此討論串回「開始實作」。";
+    const current = "To request implementation, verification, and a PR, reply “start delivery” in this thread.";
+    await transport.send("thread", event, previous);
+    expect(await transport.send("thread", event, current)).toEqual({
+      state: "sent", messageId: "invitation", sentAt: 10,
+    });
+    expect(posts).toEqual([previous]);
+  } finally {
+    db.close();
+  }
+});
+
 test("only explicit HTTP 429 is retried after its delay, with a durable finite limit", async () => {
   const dir = mkdtempSync(join(tmpdir(), "plugin-rate-")),
     path = join(dir, "state.sqlite");

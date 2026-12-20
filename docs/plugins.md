@@ -8,16 +8,16 @@ The configured requester opens the thread, describes the change and checks the b
 
 | What you want | Reply in the same thread |
 | --- | --- |
-| File or link the ticket and start delivery now | `confirm and start` or `確認並開始` when offered |
-| File or link the ticket without authorizing a start | `issue only` or `確認，只建 Issue` |
+| File or link the ticket and start delivery now | `confirm and start` when offered |
+| File or link the ticket without authorizing a start | `issue only` |
 | Follow the shared plugin’s ready rules | `confirm` files the ticket. Delivery starts automatically only under the matching [preapproved policy](#preapproved-ready-tickets) displayed in the summary. |
-| Start an already filed ticket | After the invitation, send `start delivery` or `開始實作`. The standard Lark listener uses `開始實作`. |
+| Start an already filed ticket | After the invitation, send `start delivery`. |
 
 A combined confirmation grants the same authority as an explicit manual start. It requires no ready label. The bot checks the requester, the current summary, its delivery receipt and the ticket before dispatch. An old summary cannot gain the new option when the listener is upgraded. The standard Lark interview also supports a [delivery button](../runtime/lark/README.md#enable-interactive-intake-cards).
 
 For new tickets, Caffeine takes the first sentence of the request as the title and shortens long titles at a word or character boundary. The body keeps the full request. Existing ticket titles stay intact.
 
-The bot edits its ticket reply with the start and the verified PR link or a blocker. If an edit is explicitly refused, the bot can post a replacement. An uncertain response remains pending to avoid sending a duplicate. In the shared flow, send `status` or `進度` for an on-demand update.
+The bot edits its ticket reply with the start and the verified PR link or a blocker. If an edit is explicitly refused, the bot can post a replacement. An uncertain response remains pending to avoid sending a duplicate. In the shared flow, send `status` for an on-demand update.
 
 On Linear, a request containing one Linear issue URL or consisting of an identifier such as `ABC-1` binds that existing issue in the configured team and presents its current contents for review. A start rechecks the confirmed ticket, reuses a single matching GitHub issue link in the ticket or creates one in the configured repository, and records the GitHub link as a Linear comment before queueing. A linked GitHub issue must be open and match the confirmed title and acceptance. On GitHub, a request consisting of `#123`, or containing one issue URL in the configured repository, links that existing open issue and shows its current contents for review. Otherwise the bot creates a new issue. The queue uses the confirmed brief and the existing delivery Blueprint and review gates. If either ticket changes or closes before dispatch, the bot holds the start. When a start is interrupted before a run ID is saved, Caffeine checks the GitHub title and body again. For a queued Linear delivery from an older listener, Caffeine may have no record of an externally linked issue’s original contents. In that case, check both tickets and send a fresh `start delivery` in the original thread to authorize the current version.
 
@@ -86,7 +86,7 @@ Publication reads the binding independently of the linked runtime. If Caffeine c
 
 Before retrying a queued start with no run ID, Caffeine checks the open ticket, confirmed contents, linked GitHub issue and applicable ready policy again. If the ready label was removed, restore it or send `start delivery` on the unchanged open ticket. Switching Lark back to the default listener holds queued plugin starts until the plugin listener returns. After a run ID is saved, recovery follows that run.
 
-If Linear changes while Caffeine is linking GitHub and no job has been queued, reply in the original thread with the revised acceptance checks. Review the new ticket snapshot and confirm again. Caffeine retains the GitHub issue and link. Make sure the issue title and acceptance still match before delivery. In shared Lark mode, `釐清` followed by a Linear URL or identifier opens the configured tracker’s brief.
+If Linear changes while Caffeine is linking GitHub and no job has been queued, reply in the original thread with the revised acceptance checks. Review the new ticket snapshot and confirm again. Caffeine retains the GitHub issue and link. Make sure the issue title and acceptance still match before delivery. In shared Lark mode, `clarify` followed by a Linear URL or identifier opens the configured tracker’s brief.
 
 Ticket creation, GitHub issue creation and Linear linking use durable claims and markers. On an interrupted or ambiguous write, reconciliation searches for the marker; it does not repeat an uncertain external write when no match is visible. The thread remains pending until it can be reconciled. The Slack SDK's automatic retries are disabled. A proven HTTP 429 with an integer Retry-After of 1–86400 seconds is saved and retried after that delay, at most twice, including across restarts. Other delay values stay pending for operator review. Other lost Slack or Lark reply receipts remain pending rather than being sent twice, and a missing summary or ticket-link receipt prevents confirmation or start. Check the remote system and host state before resolving an uncertain operation.
 

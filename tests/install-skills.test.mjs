@@ -188,7 +188,7 @@ test('installed CLI uses the caller directory for board paths or offers checkpoi
   env.LARK_APP_ID = 'partial';
   const preview = run('caffeine', ['board', '--view', 'blueprint', '--snapshot']);
   assert.equal(preview.status, 0, preview.stderr);
-  assert.doesNotMatch(preview.stdout, /Lark|開始實作/);
+  assert.doesNotMatch(preview.stdout, /Lark|start delivery/);
   assert.match(preview.stdout, /Plan.*Build.*Checks.*Review.*Next checkpoint.*Build/s);
   const list = run('caffeine', ['job', 'list', '--json']);
   assert.equal(list.status, 0, list.stderr);

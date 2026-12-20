@@ -10,7 +10,7 @@ import { transaction } from "@caffeine/core/shared/sqlite";
 import { isIssueConfirmation } from "@caffeine/messaging/github";
 import type { Message, Send, createIssueFlow } from "./github.ts";
 
-const retry = "暫時無法整理需求。你的補充已保留。請在這個討論串 @我 回「重試」，或直接補充細節。";
+const retry = "I couldn’t prepare the brief. Your details were saved. Mention me in this thread and reply “retry” or add more details.";
 type Decision = { guide?: Guide; questions?: Question[]; brief?: string; runLength?: string; reply?: string };
 type Turn = {
   id: string;
@@ -44,7 +44,7 @@ function questionsText(questions: Question[]) {
         ...q.options.map((_, j) => optionLine(q, j)),
       ].join("\n"),
     ),
-    "請在本討論串 @我 回覆題號和選項，或用自己的話回答。",
+    "Mention me in this thread and reply with the question number and choice, or answer in your own words.",
   ].join("\n\n");
 }
 
@@ -169,8 +169,8 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
         const view = guideView(guide);
         const text = [view.heading, ...view.lines, view.link?.url,
           guide.intent === "product" && guide.proposal
-            ? "僅接受按鈕確認。若看不到按鈕，請 @我 重新整理。"
-            : "可在討論串 @我 補充，或回「" + view.actions.join("」、「") + "」。"].filter(Boolean).join("\n");
+            ? "Use the button to confirm. If it’s missing, mention me to refresh the preview."
+            : "Mention me in the thread with more details, or reply “" + view.actions.join("” or “") + "”."].filter(Boolean).join("\n");
         return yield* operation(() => send(root, event, text, {kind:"guide",turn:id,guide}));
       }
       // A plain reply answers a message that is not a request; it leaves no summary to confirm.
@@ -192,9 +192,9 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
           root,
           event,
           [
-            "需求摘要",
+            "Brief",
             decision!.brief,
-            "請在這個討論串 @我 回「確認需求」把摘要記在 Board，或回覆要修改的地方。此需求僅在 Board 收件。",
+            "Mention me in this thread and reply “confirm brief” to save this on Board, or tell me what to change. This request stays on Board.",
           ].join("\n"),
           { kind: "board", turn: id, brief: decision!.brief! },
         ),
@@ -216,7 +216,7 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
           send(
             root,
             "grill-instructions-" + msg.id,
-            "請核對最新摘要後，@我 回「確認，只建 Issue」以建立 GitHub Issue。",
+            "Review the latest brief, then mention me and reply “issue only” to file a GitHub issue.",
           ),
         );
       if (isIssueConfirmation(msg.text.trim().normalize("NFKC")))
@@ -224,7 +224,7 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
           send(
             root,
             "grill-board-only-" + msg.id,
-            "這項需求僅在 Board 收件。請核對最新摘要後回「確認需求」。",
+            "This request stays on Board. Review the latest brief, then reply “confirm brief”.",
           ),
         );
       const last = latest(root);
@@ -245,8 +245,8 @@ export function createGrillFlow(db: DatabaseSync, send: Send, issues: Issues, gr
           root,
           "grill-confirm-" + msg.id,
           confirmation.turn_id
-            ? "需求已確認，摘要已保存在 Board。"
-            : "請先回答問題，收到最新需求摘要後，再於原討論串回「確認需求」。",
+            ? "Brief confirmed and saved on Board."
+            : "Answer the questions first. When the latest brief arrives, reply “confirm brief” in the original thread.",
         ),
       );
     });

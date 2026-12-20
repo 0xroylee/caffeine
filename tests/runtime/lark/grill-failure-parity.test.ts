@@ -9,7 +9,7 @@ const cases = ["nonzero", "timeout", "missing", "selector", "selector-buffer",
   "selector-stderr-buffer", "selector-timeout", "selector-missing", "selector-signal",
   "selector-stderr-no-newline"] as const;
 type Failure = (typeof cases)[number];
-const retry = "暫時無法整理需求。你的補充已保留。請在這個討論串 @我 回「重試」，或直接補充細節。";
+const retry = "I couldn’t prepare the brief. Your details were saved. Mention me in this thread and reply “retry” or add more details.";
 const expectedState = {
   error: "Pi intake request failed.",
   returned: { state: "sent", sentAt: 10, messageId: "receipt" },

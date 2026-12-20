@@ -17,14 +17,14 @@ import { createLarkAdapter } from "@larksuite/vercel-chat-adapter";
 import { createLarkChannel, type CardActionEvent } from "@larksuite/channel";
 import { createAttachments } from "./attachments.ts";
 import { createIntake } from "./intake.ts";
-import { createIssueFlow } from "./github.ts";
-import { isCombinedConfirmation, issueReference, type Tracker } from "@caffeine/messaging/github";
+import { createIssueFlow, previousIssueLink } from "./github.ts";
+import { isCombinedConfirmation, isStartDelivery, issueReference, type Tracker } from "@caffeine/messaging/github";
 import { createDeliveryQueue } from "@caffeine/messaging/delivery-queue";
 import { createDeliveryBackend } from "@caffeine/messaging/host-delivery";
 import { createProgress, reportPeriod } from "./progress.ts";
 import { groupDirectory } from "./state-paths.ts";
 import { createPluginFlow } from "@caffeine/messaging/flow";
-import { deliveryReplies, rateLimitRetryAt } from "@caffeine/messaging/outbound";
+import { deliveryReplies, previousDeliveryNotice, rateLimitRetryAt } from "@caffeine/messaging/outbound";
 import type { ChatTransport, DeliveryBackend, PluginSettings, TicketTracker } from "@caffeine/messaging/contracts";
 
 type BridgeOptions = {
@@ -83,9 +83,10 @@ const digest = (...fields: unknown[]) =>
 const rejectedGroupSends = new Set([230001, 230002, 230006, 230013, 230020, 230035]);
 
 function classifyReadCommand(text: string) {
-  if (text === "工作清單") return { kind: "list" as const };
-  if (text === "日報" || text === "週報") return { kind: "report" as const, cadence: text === "日報" ? "daily" as const : "weekly" as const };
-  const query = /^進度(?:\s+(.+))?$/u.exec(text);
+  if (/^(?:work list|工作清單)$/iu.test(text)) return { kind: "list" as const };
+  if (/^(?:daily report|日報)$/iu.test(text)) return { kind: "report" as const, cadence: "daily" as const };
+  if (/^(?:weekly report|週報)$/iu.test(text)) return { kind: "report" as const, cadence: "weekly" as const };
+  const query = /^(?:status|進度)(?:\s+(.+))?$/iu.exec(text);
   return query ? { kind: "status" as const, query: query[1] } : undefined;
 }
 
@@ -93,9 +94,9 @@ type ReadCommandInput = Pick<Incoming["raw"], "rawContentType" | "mentionedBot">
 
 export function readCommandInput({ content, rawContentType, mentionedBot }: ReadCommandInput) {
   const text = rawContentType === "post" ? content
-    .replace(/!\[image\]\([^)]*\)/g, "[圖片]")
+    .replace(/!\[image\]\([^)]*\)/g, "[Image]")
     .replace(/<file\s+key="[^"]*"(?:\s+name="([^"]*)")?\s*\/>/g, (_match, name: string | undefined) =>
-      name ? `[附件：${name}]` : "[附件]",
+      name ? `[Attachment: ${name}]` : "[Attachment]",
     ) : content;
   const command = mentionedBot && (rawContentType === "text" || rawContentType === "post")
     ? classifyReadCommand(text.trim().normalize("NFKC")) : undefined;
@@ -227,7 +228,7 @@ export function openBridge({
         return cards!.accept(evt, scheduleClick);
       } catch {
         console.error("Could not record Lark card action:", evt.messageId);
-        return { toast: { type: "error" as const, content: "暫時無法處理，請在討論串 @我 回答。" } };
+        return { toast: { type: "error" as const, content: "I couldn’t process this. Mention me in the thread with your answer." } };
       } finally {
         db.exec("PRAGMA busy_timeout=5000");
       }
@@ -446,22 +447,22 @@ export function openBridge({
         if (proposal) {
           // Only a consumed native callback can cross this boundary. Never parse a chat command.
           const result = await cards!.productResult(id, async () => {
-            if (answer !== confirmProduct) return "請在討論串 @我 修改商品資料。舊預覽已失效。";
-            if (!products) return "建立功能已停用。";
+            if (answer !== confirmProduct) return "Mention me in the thread with your changes. The old preview has expired.";
+            if (!products) return "Product creation is disabled.";
             return products.confirm({ root, openId: requester }, proposal, receipt).catch(() => uncertain);
           });
           await status(root, "product-" + id, result);
         } else if (click.edit) {
           issues.invalidateSummary(root);
           db.prepare("UPDATE grill_turns SET receipt=NULL,sent_at=NULL WHERE root=? AND id=?").run(root,card.turn);
-          await status(root, "edit-" + id, "請在這個討論串 @我，告訴我想修改的地方。");
+          await status(root, "edit-" + id, "Mention me in this thread and tell me what to change.");
         } else if (isCombinedConfirmation(answer)) {
           await startCombined(root, msg);
         } else if (card.kind === "github") {
           // The original save button grants no delivery permission.
           db.prepare("INSERT OR IGNORE INTO grill_board_confirmations(root,event,turn_id) VALUES(?,?,?)")
             .run(root,id,card.turn);
-          await status(root,"saved-" + id,"已儲存需求摘要。若要建立 GitHub Issue，請 @我 回「確認，只建 Issue」。");
+          await status(root,"saved-" + id,"Brief saved. To file a GitHub issue, mention me and reply “issue only”.");
         } else if (card.kind === "linked") {
           await handleExistingReply(root,msg,answer);
         } else {
@@ -511,7 +512,7 @@ export function openBridge({
         ? [snapshot.title, snapshot.body].join("\n\n") !== task.request
         : !issues.matchesFiled(root, snapshot))) {
         await status(root, "implementation-held-" + (intent?.event ?? task.summary_key),
-          "Issue 已變更或關閉，暫停實作。請先恢復已確認的內容並重新開啟 Issue。");
+          "Delivery is on hold because the issue changed or closed. Restore the confirmed content and reopen the issue.");
         throw new Error("GitHub issue changed or closed.");
       }
     }
@@ -521,7 +522,7 @@ export function openBridge({
         // A previously authorized event stays recoverable if this listener is disabled.
         const approved = issues.intentFor(root);
         if (approved?.event !== msg.id) db.prepare("INSERT OR IGNORE INTO github_early_confirmations VALUES(?,?)").run(root, msg.id);
-        await commandReply(root, msg, "無法以這則訊息確認並開始，請核對目前的需求摘要和實作設定。");
+        await commandReply(root, msg, "This message can’t confirm and start delivery. Review the current brief and delivery settings.");
         return;
       }
       const result = await intake.answer(root, msg);
@@ -548,17 +549,17 @@ export function openBridge({
       }).catch((error) => console.error("Combined delivery recovery failed:", error.message))));
     }
     const alreadyTracked = (root: string, msg: Incoming, reference: string) =>
-      commandReply(root, msg, progress.status(root, reference) + "\n請在原討論串繼續。");
+      commandReply(root, msg, progress.status(root, reference) + "\nContinue in the original thread.");
     const preparing = new Map<string, Promise<void>>();
 
     async function prepareExisting(root: string, msg: Incoming, reference: string) {
       if (!issues.enabledFor(msg.author.userId)) {
-        await commandReply(root, msg, "只有指定的請求者可以釐清或啟動 GitHub Issue。");
+        await commandReply(root, msg, "Only the configured requester can clarify or start work on a GitHub issue.");
         return;
       }
       const ref = issueReference(deliveryRepo, reference);
       if (!ref) {
-        await commandReply(root, msg, "請提供設定的 GitHub repo 中的 Issue 編號或連結。");
+        await commandReply(root, msg, "Provide an issue number or link from the configured GitHub repository.");
         return;
       }
       const previous = preparing.get(ref.url);
@@ -577,8 +578,8 @@ export function openBridge({
               root,
               msg,
               snapshot
-                ? "此 GitHub Issue 已關閉：" + ref.url
-                : "暫時無法讀取 GitHub Issue：" + ref.url + "。請確認連結後再試。",
+                ? "This GitHub issue is closed: " + ref.url
+                : "I couldn’t read this GitHub issue: " + ref.url + ". Check the link and try again.",
             );
             return;
           }
@@ -620,15 +621,15 @@ export function openBridge({
           root,
           "kickoff-github-" + msg.id,
           snapshot
-            ? "此 GitHub Issue 已關閉：" + ref.url
-            : "暫時無法重新核對 GitHub Issue。請稍後回「開始實作」。",
+            ? "This GitHub issue is closed: " + ref.url
+            : "I couldn’t recheck the GitHub issue. Reply “start delivery” later.",
         );
         return false;
       }
       if (!linked && issues.matchesFiled(root, snapshot)) return true;
       if (!linked && issues.claimExisting(root, ref.url).root !== root) return false;
       if (!issues.setSnapshot(root, ref.url, snapshot)) return true;
-      await status(root, "kickoff-stale-" + msg.id, "GitHub Issue 已更新，請核對新的需求摘要。");
+      await status(root, "kickoff-stale-" + msg.id, "The GitHub issue changed. Review the updated brief.");
       await intake.ask(root, msg.author.userId, "github", issues.row(root)!.request, msg);
       return false;
     }
@@ -639,21 +640,21 @@ export function openBridge({
       if (!issues.existing(root)) return false;
       if (!issues.enabledFor(msg.author.userId)) return true;
       const url = issues.row(root)!.url!;
-      if (text === "開始實作" && queue && !queue.claimKickoff(msg.id)) return true;
+      const kickoff = isStartDelivery(text);
+      if (kickoff && queue && !queue.claimKickoff(msg.id)) return true;
       if (queue?.forIssue(url)) {
-        if (text === "開始實作") await commandReply(root, msg, progress.status(root));
+        if (kickoff) await commandReply(root, msg, progress.status(root));
         return true;
       }
-      const kickoff = text === "開始實作";
-      if (!kickoff && text !== "確認需求") return false;
+      if (!kickoff && !/^(?:confirm brief|確認需求)$/iu.test(text)) return false;
       if (kickoff && !queue) {
         rejectedKickoff.run(msg.id);
-        await commandReply(root, msg, "主機尚未啟用實作。可先回「確認需求」儲存摘要。");
+        await commandReply(root, msg, "Delivery is disabled on this host. Reply “confirm brief” to save the brief.");
         return true;
       }
       if (kickoff && !(await verifyIssue(root, msg, true))) return true;
       if (!issues.confirmExisting(root, msg, kickoff)) {
-        await commandReply(root, msg, "請先核對最新的需求摘要，再回「確認需求」或「開始實作」。");
+        await commandReply(root, msg, "Review the latest brief, then reply “confirm brief” or “start delivery”.");
         return true;
       }
       if (kickoff) {
@@ -665,7 +666,7 @@ export function openBridge({
         await status(
           root,
           "existing-confirm-" + msg.id,
-          "需求摘要已儲存。要開始實作時，請回「開始實作」。",
+          "Brief saved. Reply “start delivery” when you’re ready.",
         );
       }
       return true;
@@ -687,7 +688,7 @@ export function openBridge({
         await attachments.settle(root);
         for (const item of recorded) {
           const row = attachments.rows(root).find((r) => r.message_id === item.message_id && r.file_key === item.file_key);
-          if (row?.state === "ready") await status(root, `attachment-received-${msg.id}-${row.file_key}`, `已收到附件：${row.name}。下次回覆時我會一併參考。`);
+          if (row?.state === "ready") await status(root, `attachment-received-${msg.id}-${row.file_key}`, `Attachment received: ${row.name}. I’ll refer to it in my next reply.`);
         }
         return;
       }
@@ -701,11 +702,11 @@ export function openBridge({
         await commandReply(root, msg, response);
         return;
       }
-      const existing = /^(?:釐清|開始實作)\s+(.+)$/u.exec(text);
+      const existing = /^(clarify|釐清|start delivery|開始實作)\s+(.+)$/iu.exec(text);
       if (!pluginFlow && root === msg.id && msg.raw.mentionedBot && existing) {
-        if (!queue && /^開始實作\s/u.test(text))
+        if (!queue && isStartDelivery(existing[1]!))
           rejectedKickoff.run(msg.id);
-        await prepareExisting(root, msg, existing[1]!);
+        await prepareExisting(root, msg, existing[2]!);
         return;
       }
       const id = digest("message", appId, chatId, msg.id);
@@ -743,7 +744,7 @@ export function openBridge({
           if (pluginFlow) {
             if (type === "text" || type === "post") await pluginFlow.handle({
               id: msg.id, root, user: msg.author.userId,
-              text: root === msg.id && existing ? existing[1]! : msg.text,
+              text: root === msg.id && existing ? existing[2]! : msg.text,
               timestamp: Number(msg.raw.createTime), mention: msg.raw.mentionedBot === true,
               ...(msg.raw.replyToMessageId ? { parent: msg.raw.replyToMessageId } : {}),
             });
@@ -752,8 +753,8 @@ export function openBridge({
         } finally {
           if (firstTime && !decided()) {
             // A delivery command is not a supplement, even when it is rejected or replayed.
-            if ((outbound.get(root) ?? 0) === before && text !== "開始實作" &&
-                !isCombinedConfirmation(text) && !/^start delivery[.。!！]?$/iu.test(text)) await receive();
+            if ((outbound.get(root) ?? 0) === before && !isStartDelivery(text) &&
+                !isCombinedConfirmation(text)) await receive();
             db.prepare("INSERT OR IGNORE INTO reply_receipts VALUES(?)").run(msg.id);
           }
         }
@@ -768,7 +769,7 @@ export function openBridge({
         await intake.ask(root, msg.author.userId, kind, msg.text.trim(), msg);
       }
       async function reply() {
-        if (text === "開始實作" && intake.guiding(root)) {
+        if (isStartDelivery(text) && intake.guiding(root)) {
           rejectedKickoff.run(msg.id);
           await intake.answer(root, msg);
           return;
@@ -778,9 +779,9 @@ export function openBridge({
           return;
         }
         if (await handleExistingReply(root, msg, text)) return;
-        if (!queue && text === "開始實作") {
+        if (!queue && isStartDelivery(text)) {
           rejectedKickoff.run(msg.id);
-          await commandReply(root, msg, "主機尚未啟用實作。可先回「確認需求」儲存摘要。");
+          await commandReply(root, msg, "Delivery is disabled on this host. Reply “confirm brief” to save the brief.");
           return;
         }
         let verifiedStart: string | undefined;
@@ -818,8 +819,8 @@ export function openBridge({
       }
       const text =
         boardMessageId === boardRoot
-          ? "已收到，已在 Board 建立這項需求。"
-          : "已收到，已把補充加進原本的需求。";
+          ? "Request received and saved on Board."
+          : "Details added to the original request.";
       return deliver(root, digest("received", appId, chatId, root, boardMessageId), text, false);
     }
     async function status(root: string, event: string, text: string, card?: IntakeCard) {
@@ -885,8 +886,8 @@ export function openBridge({
           db
             .prepare("SELECT * FROM deliveries WHERE id=?")
             .get(id) as DeliveryRow;
-        function result(row: DeliveryRow) {
-          if (!freezeText && row.body_hash !== hash) {
+        function result(row: DeliveryRow, expectedHash = hash) {
+          if (!freezeText && row.body_hash !== expectedHash) {
             throw new Error("This event key already has different text.");
           }
           return row.receipt
@@ -898,7 +899,17 @@ export function openBridge({
           hash,
           freezeText ? text : null,
         );
-        const existing = read();
+        let existing = read();
+        if (!freezeText && event && existing.body_hash !== hash) {
+          const previous = previousDeliveryNotice(event, text) ?? previousIssueLink(event, text);
+          if (previous && digest(previous) === existing.body_hash) {
+            if (existing.claimed || existing.receipt) return result(existing, existing.body_hash);
+            db.prepare(
+              "UPDATE deliveries SET body_hash=? WHERE id=? AND body_hash=? AND claimed=0 AND receipt IS NULL",
+            ).run(hash, id, existing.body_hash);
+            existing = read();
+          }
+        }
         if ((!freezeText && existing.body_hash !== hash) || existing.claimed || existing.retry_at > now())
           return result(existing);
         const reply = root && event && !card ? replies?.(root, event, text) : undefined;
