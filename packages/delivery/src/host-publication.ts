@@ -40,7 +40,7 @@ function registeredRemote(checkout: string, repo: string, fixture: boolean) {
   const sameRepo = matchesGitHubRepo(fetch, repo) && matchesGitHubRepo(push, repo);
   const fixtureRepo = fixture && fetch === push && isAbsolute(push) && !/[\r\n]/.test(push);
   if (!matchesGitHubRepo(origin, repo) || !(sameRepo || fixtureRepo))
-    throw new Refused("The PR handoff repository does not match the checkout's push remote.");
+    throw new Refused("The PR handoff repository does not match the checkout's push remote. Herdr and Orca open same-repository pull requests. A fork pull request requires Paseo.");
   return push;
 }
 

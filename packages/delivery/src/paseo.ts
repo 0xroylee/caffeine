@@ -182,7 +182,7 @@ function create(settings: Settings, checkpoints: string[]): Workflow {
   return createWorkflow({
     blueprint: settings.blueprint,
     checkpoints,
-    runtime: "paseo",
+    runtime: deliveryRuntime(settings.runtime),
     target: settings.local ? "local" : "pr",
     requiredChecks: settings.required_checks,
     policy: settings.workflow_policy,

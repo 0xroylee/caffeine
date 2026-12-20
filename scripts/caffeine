@@ -58,12 +58,18 @@ case ${1:-} in
             exec node "$repo/runtime/workers/delivery.mjs" run "$@"
         fi
         if [ "$command_name" = workflow ]; then
-            if [ "${1:-}" != paseo ]; then
-                echo "Usage: caffeine workflow paseo init|current|advance|escalate [options]" >&2
-                exit 2
+            if [ "${1:-}" = paseo ]; then
+                shift
+            else
+                case ${1:-} in
+                    init|current|advance|escalate) ;;
+                    *)
+                        echo "Usage: caffeine workflow init|current|advance|escalate [options]" >&2
+                        exit 2
+                        ;;
+                esac
             fi
             command_name=paseo
-            shift
         fi
         exec node "$repo/runtime/workflow/$command_name.mjs" "$@"
         ;;
@@ -129,7 +135,7 @@ case ${1:-} in
         echo "       caffeine bench preview|run|compare [options] (see caffeine bench --help)"
         echo "       caffeine upgrade propose|compare|adopt|rollback|status [options] (see caffeine upgrade --help)"
         echo "       upgrade compare can auto-promote when the team policy enables it and checks pass"
-        echo "       caffeine workflow paseo init|current|advance|escalate [options]"
+        echo "       caffeine workflow init|current|advance|escalate [options]"
         echo "       caffeine runtime list | link | check (see caffeine runtime --help)"
         echo "       caffeine runtime list [--json]"
         echo "       caffeine runtime link [paseo|herdr|orca|later] [--json]"

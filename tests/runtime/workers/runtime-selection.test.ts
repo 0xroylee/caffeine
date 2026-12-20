@@ -7,11 +7,48 @@ import { join } from "node:path";
 import { test } from "bun:test";
 import { runtimeTools } from "../fixtures/runtime-tools.ts";
 import { checkAcceptance } from "@caffeine/core/intake-task/checkpoint-review";
+import { readPrHandoff } from "@caffeine/delivery/host-publication";
 import { createPaseoDelivery } from "@caffeine/messaging/paseo-delivery";
 
 const caffeine = join(import.meta.dirname, "../../../scripts/caffeine");
 
 const runtimeCli = join(import.meta.dirname, "../../../runtime/workers/runtime.mjs");
+
+test("runtime list shows coordinator support for the matching adapter", () => {
+  const home = mkdtempSync(join(tmpdir(), "caffeine-runtime-capabilities-"));
+  try {
+    runtimeTools(home, ["paseo", "herdr", "orca"]);
+    const result = spawnSync(caffeine, ["runtime", "list", "--json"], {
+      env: { HOME: home, XDG_CONFIG_HOME: home, PATH: home + ":" + process.env.PATH },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const { runtimes } = JSON.parse(result.stdout);
+    assert.deepEqual(runtimes.filter((item: { operations: string[] }) =>
+      item.operations.includes("coordinator"),
+    ).map((item: { runtime: string }) => item.runtime), ["paseo"]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+test("host PR handoff directs fork pull requests to Paseo", () => {
+  const checkout = mkdtempSync(join(tmpdir(), "caffeine-fork-handoff-"));
+  try {
+    const git = (...args: string[]) => execFileSync("/usr/bin/git", args, { cwd: checkout });
+    git("init", "-q", "--template=");
+    git("remote", "add", "origin", "https://github.com/dev/native.git");
+    const handoff = join(checkout, "handoff.json");
+    const target = { repo: "org/native", issueUrl: "https://github.com/org/native/issues/42", base: "main" };
+    writeFileSync(handoff, JSON.stringify({ ...target, permissions: { commit: true, push: true, publish: true } }));
+    assert.throws(() => readPrHandoff(handoff, checkout, false), {
+      message: "The PR handoff repository does not match the checkout's push remote. Herdr and Orca open same-repository pull requests. A fork pull request requires Paseo.",
+    });
+    git("remote", "set-url", "origin", "https://github.com/org/native.git");
+    assert.deepEqual(readPrHandoff(handoff, checkout, false), target);
+  } finally {
+    rmSync(checkout, { recursive: true, force: true });
+  }
+});
 
 test("one delivery command switches from Paseo to Orca with trusted host checks", () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-runtime-switch-")));

@@ -153,7 +153,8 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine upgrade status --repo .` | Inspect the project's active Blueprint version and rollback history |
 | `caffeine upgrade rollback --version DIGEST` | Select a saved Blueprint for future runs |
 | `caffeine board --repo . --snapshot` | Show the active upgrade and latest policy-bound benchmark on the terminal board |
-| `caffeine workflow paseo current --run <run-directory> --settings <settings-file>` | Inspect the current stage, [recovery guidance](model-performance.md#recover-a-failed-checkpoint) and remaining review budget |
+| `caffeine workflow current --run DIR --settings FILE` | Inspect the current stage, [recovery guidance](model-performance.md#recover-a-failed-checkpoint) and remaining review budget. The `workflow paseo` prefix is an alias. |
+| `caffeine workflow advance --run DIR --settings FILE --decision FILE` | Record a verified workflow decision. |
 | `caffeine heartbeat tick --run DIR` | Read the coordinator's status and permission wait once. See [Register a heartbeat](#register-a-heartbeat). |
 | `caffeine heartbeat run --run DIR --every 20m --expires-in 12h` | Repeat the tick until the run ends or the loop expires. A second loop exits immediately. |
 | `caffeine delivery status --run <run-directory>` | Inspect a local [Paseo or Herdr delivery](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) or [Orca delivery](orca.md), its checkpoint, stage and remaining budget |

@@ -110,7 +110,7 @@ test('README command names agree with caffeine help and the recovery script', ()
   for (const [, command] of commands) {
     assert.ok([...listed].some(entry => entry.split(' ')[0] === command), 'Missing command: ' + command);
   }
-  for (const [, group, actions] of help.matchAll(/^\s*caffeine (route|delivery|checkpoint|blueprint|runtime|bench|upgrade|performance|workflow paseo) (.+)$/gm)) {
+  for (const [, group, actions] of help.matchAll(/^\s*caffeine (route|delivery|checkpoint|blueprint|runtime|bench|upgrade|performance|workflow) (.+)$/gm)) {
     for (const action of actions.split(' [')[0].split(' | ').flatMap(part => part.split(' ')[0].split('|'))) {
       assert.ok(listed.has(group + ' ' + action), 'Missing action: ' + group + ' ' + action);
     }
@@ -133,7 +133,6 @@ test('README command names agree with caffeine help and the recovery script', ()
       const names = usage.split(' | ').flatMap(part => part.split(' ')[0].split('|'));
       assert.ok(names.includes(args[0]), `Check README subcommand: caffeine ${example}`);
       if (command === 'workflow') {
-        assert.ok(usage.split(' ')[1].split('|').includes(args[1]), `Check workflow action: caffeine ${example}`);
         for (const flag of ['--run', '--settings']) {
           assert.ok(args.includes(flag) || (listed.has(example) && catalog.includes(flag + ' ')), `Missing ${flag}: caffeine ${example}`);
         }

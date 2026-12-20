@@ -6,6 +6,8 @@ import {delimiter, join} from 'node:path';
 import test from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
+import {Effect} from 'effect';
+import {dispatchProgram} from '@caffeine/core/intake-task/dispatch-once';
 
 const cli = fileURLToPath(new URL('../../skills/intake-task/scripts/dispatch-once.mjs', import.meta.url));
 
@@ -51,6 +53,62 @@ async function until(predicate: () => boolean) {
     await sleep(10);
   }
 }
+
+test('the handoff uses injected coordinator actions for launch recovery and delivery', async t => {
+  const f = fixture(t);
+  const assignment = join(f.dir, 'brief');
+  writeFileSync(assignment, 'Implement the requested change.');
+  const calls: string[] = [];
+  let title: string;
+  let packet: string;
+  const program = dispatchProgram(runtime => {
+    assert.equal(runtime, 'paseo');
+    return {
+      launch: (request, host) => Effect.suspend(() => {
+        calls.push('launch');
+        assert.equal(host, 'fixture-host');
+        assert.equal(request.workspace, 'fixture-workspace');
+        title = request.title;
+        return Effect.fail(new Error('Lost launch reply'));
+      }),
+      find: (titles) => Effect.sync(() => {
+        calls.push('find');
+        assert.deepEqual(titles, [title, title.replace('caffeine/', 'coffee-bean/')]);
+        return [{ id: 'injected-agent', workspaceId: 'fixture-workspace' }];
+      }),
+      send: (id, file) => Effect.sync(() => {
+        calls.push('send');
+        assert.equal(id, 'injected-agent');
+        packet = readFileSync(file, 'utf8');
+      }),
+      activity: (id) => Effect.sync(() => {
+        calls.push('activity');
+        return { agentId: id, items: [{ type: 'user_message', text: packet, messageId: 'receipt' }] };
+      }),
+    };
+  });
+  const previous = process.argv;
+  const run = async (...extra: string[]) => {
+    process.argv = [previous[0]!, previous[1]!, '--repo', 'fixture/product', '--issue', '17',
+      '--revision', 'v1', '--route', 'implementation-to-pr', '--workspace', 'fixture-workspace',
+      '--model', 'fixture', '--effort', 'high', '--state', f.state, '--host', 'fixture-host', ...extra];
+    try { return await Effect.runPromise(program); }
+    finally { process.argv = previous; }
+  };
+  assert.equal((await run()).runId, 'injected-agent');
+  assert.equal((await run()).action, 'resume');
+  const args = ['--assignment', assignment, '--verified-run', 'injected-agent'];
+  const delivered = await run(...args);
+  assert.ok('messageId' in delivered && delivered.messageId === 'receipt');
+  assert.deepEqual(await run(...args), delivered);
+  assert.deepEqual(calls, ['launch', 'find', 'send', 'activity']);
+  assert.equal(existsSync(join(f.dir, 'launches')), false);
+  const hash = readdirSync(f.state).find(name => /^[a-f0-9]{64}\.json$/.test(name))?.slice(0, -5);
+  assert.ok(hash);
+  assert.deepEqual(readdirSync(f.state).sort(), [
+    `${hash}.assignment.txt`, `${hash}.delivered.json`, `${hash}.handoff.json`, `${hash}.json`, `${hash}.receipt.json`,
+  ]);
+});
 
 test('a conflicting delivery runtime never launches or reuses a coordinator', async t => {
   const f = fixture(t, ['--run-length', 'short']);

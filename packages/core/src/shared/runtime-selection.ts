@@ -1,8 +1,8 @@
 // An adapter can support local jobs without proving managed delivery or review.
 export const capabilities = {
-  paseo: { delivery: true, local: true, job: true },
-  herdr: { delivery: true, local: true, job: true },
-  orca: { delivery: true, local: true, job: true },
+  paseo: { delivery: true, local: true, job: true, coordinator: true },
+  herdr: { delivery: true, local: true, job: true, coordinator: false },
+  orca: { delivery: true, local: true, job: true, coordinator: false },
 } as const;
 
 export type RuntimeName = keyof typeof capabilities;
@@ -36,10 +36,10 @@ export function selectRuntime(value: unknown, purpose: keyof typeof capabilities
 // An omitted field in an existing managed pin always denotes the original Paseo route.
 export function deliveryRuntime(value: unknown = "paseo") {
   const name = runtimeName(value);
-  if (name === "herdr")
-    throw new IncompatibleRuntime("Herdr supports local Pi jobs and local delivery. PR delivery requires Paseo.");
-  if (name === "orca")
-    throw new IncompatibleRuntime("Orca supports local Pi work. PR delivery requires Paseo.");
+  if (!capabilities[name].coordinator)
+    throw new IncompatibleRuntime(name === "herdr"
+      ? "Herdr supports local Pi jobs and local delivery. PR delivery requires Paseo."
+      : "Orca supports local Pi work. PR delivery requires Paseo.");
   return name;
 }
 

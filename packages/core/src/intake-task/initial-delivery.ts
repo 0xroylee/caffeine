@@ -13,7 +13,7 @@ type ActivityItem = {
   callId?: string;
   agentMessage?: { event?: string; text?: string };
 };
-type Activity = {
+export type Activity = {
   agentId?: string;
   items?: ActivityItem[];
 };
@@ -58,16 +58,17 @@ type DeliveryOps = {
   read: (file: string) => Effect.Effect<Receipt | undefined, DeliveryError>;
   createOnce: (file: string, receipt: Receipt) => Effect.Effect<unknown, DeliveryError>;
   createTextOnce: (file: string, text: string) => Effect.Effect<boolean, DeliveryError>;
-  paseo: (args: string[]) => Effect.Effect<Activity, DeliveryError>;
+  send: (runId: string, packet: string) => Effect.Effect<unknown, DeliveryError>;
+  activity: (runId: string) => Effect.Effect<Activity, DeliveryError>;
 };
 type DeliveryConfig = Pick<
   InitialDeliveryOptions,
-  "mode" | "runId" | "token" | "title" | "prefix" | "hostArgs" | "waitMs" | "assignment"
+  "mode" | "runId" | "token" | "title" | "prefix" | "waitMs" | "assignment"
 >;
 
-// The packet is the send claim. Its creator alone can call Paseo send.
+// The packet is the send claim. Its creator alone can send the assignment.
 export function initialDeliveryProgram(config: DeliveryConfig, ops: DeliveryOps) {
-  const { mode, runId, token, title, prefix, hostArgs, waitMs, assignment } = config;
+  const { mode, runId, token, title, prefix, waitMs, assignment } = config;
   const base = { runId, title, token, action: "resume" };
   const body = Effect.gen(function* () {
     const packetFile = prefix + ".assignment.txt";
@@ -136,23 +137,13 @@ export function initialDeliveryProgram(config: DeliveryConfig, ops: DeliveryOps)
     if (owner) {
       // An uncertain enqueue is reconciled from activity below.
       yield* ops
-        .paseo([
-          "send",
-          runId,
-          "--behavior",
-          "queue",
-          "--prompt-file",
-          packetFile,
-          "--no-wait",
-          "--json",
-          ...hostArgs,
-        ])
+        .send(runId, packetFile)
         .pipe(Effect.catch(() => Effect.void));
     }
     const deadline = Date.now() + waitMs;
     do {
       const log = yield* ops
-        .paseo(["logs", runId, "--tail", "100", "--json", ...hostArgs])
+        .activity(runId)
         .pipe(
           Effect.catch(() => Effect.fail(new DeliveryPending({ reason: "activity-unavailable" }))),
         );
@@ -190,12 +181,16 @@ export function initialDeliveryProgram(config: DeliveryConfig, ops: DeliveryOps)
 
 export async function initialDelivery(options: InitialDeliveryOptions) {
   const attempt = <A>(f: () => A) => Effect.try({ try: f, catch: deliveryError });
+  const paseo = (args: string[]) =>
+    Effect.tryPromise({ try: async () => options.paseo(args), catch: deliveryError });
   const program = initialDeliveryProgram(options, {
     read: (file) => attempt(() => options.read(file)),
     createOnce: (file, receipt) => attempt(() => options.createOnce(file, receipt)),
     createTextOnce: (file, text) => attempt(() => options.createTextOnce(file, text)),
-    paseo: (args) =>
-      Effect.tryPromise({ try: async () => options.paseo(args), catch: deliveryError }),
+    send: (runId, packet) => paseo([
+      "send", runId, "--behavior", "queue", "--prompt-file", packet, "--no-wait", "--json", ...options.hostArgs,
+    ]),
+    activity: (runId) => paseo(["logs", runId, "--tail", "100", "--json", ...options.hostArgs]),
   });
   const result = await Effect.runPromise(
     program.pipe(

@@ -146,6 +146,8 @@ In scope: chat agents on the local machine. Terminal agents need the experimenta
 
 ### Item 6: hand off to a coordinator on any runtime
 
+Status for #246. Managed handoff and decision recording use the coordinator capability. Paseo supplies the adapter. Herdr and Orca support their existing local delivery paths.
+
 Intake starts the coordinator on the chosen runtime and the recorder accepts its decisions.
 
 - In [`dispatch-once.ts`](../packages/core/src/intake-task/dispatch-once.ts), replace the direct `paseo` calls with adapter actions that [`dispatch-once-main.ts`](../apps/cli/src/dispatch-once-main.ts) passes in. Lookup by title becomes `find`. The launch with a READY token becomes `launch`.
