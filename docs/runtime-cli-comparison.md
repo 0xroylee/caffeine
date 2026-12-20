@@ -27,13 +27,13 @@ The tested versions come from the [V1 support targets](runtime-adapter-plan.md#v
 | Wait for the turn to end | `paseo wait ID --timeout S`. Returns when the agent is idle | `herdr agent wait TARGET --until STATUS`. Herdr does not track turns | `orca agent wait REQUEST_ID --timeout S`. The prompt given at launch has no request ID, so it cannot be waited on |
 | Read the reply | `paseo logs ID --filter text --json`. Each message has an ID | `herdr agent read TARGET --lines N`. Terminal text | `orca agent read orca_session_id:ID --json`. The conversation. A queued message is missing until its turn starts |
 | Native session ID | Saved as `runtimeInfo.sessionId` in the agent file under `~/.paseo/agents`. `paseo import ID --provider P` adopts an existing session | `agent_session` in `herdr agent get`, after `herdr integration install KIND` | No command reports it. Orca passes `--session-id` to Claude Code, and the Codex thread ID is in the rollout file |
-| Retry key after a lost reply | None | None | `--retry-launch OPERATION_ID` accepts an ID the caller makes up. `--retry-request REQUEST_ID` only replays an ID that an earlier send returned |
+| Retry key after a lost reply | None | None | `--retry-launch OPERATION_ID` accepts an ID the caller makes up. `--retry-request REQUEST_ID` replays a stored send receipt using its request ID |
 | Answer a permission prompt | `paseo permit ls`, `paseo permit allow`, `paseo permit deny` | No command. The status shows blocked, and `herdr agent send-keys` presses keys | Nothing for an agent started with `agent launch`. `orca orchestration deny` covers experimental orchestration workers only |
 | Stop or remove | `paseo stop`, `paseo archive`, `paseo delete` | `herdr pane close` | `orca terminal close --terminal H` closes a terminal agent. `orca worktree rm` stops a chat by deleting its linked worktree. No command stops a chat in a repo's main checkout |
 | New worktree | `paseo run --new-workspace worktree --new-branch B` | `herdr worktree create` | `orca worktree create --name N --agent ID`. The worktree lands in `~/orca/workspaces/REPO/N` on branch `GITUSER/N` |
 | Parent to sub-agent link | Recorded as `ParentAgentId` | None. Agents group by workspace, tab and pane | `--parent-worktree` on the worktree |
 | Recurring prompt | `paseo heartbeat create --cron E --expires-in D`. It prompts the same agent | None | `orca automations create --trigger T`. Each run starts a fresh terminal unless `--reuse-session` is set |
-| Identity | Agent ID | Name plus pane ID. The name is free again after the agent exits, per the docs | `orca_session_id`. It survives an app restart. Orca never refuses an old one. After a send to a chat whose folder was removed, only `agent wait` returned a structured `refused` verdict. `agent read` showed the missing folder as an error entry. After a lost send reply, the caller has no request ID for `agent wait` and can see the error with `agent read` |
+| Identity | Agent ID | Name plus pane ID. The name is free again after the agent exits, per the docs | `orca_session_id`. It survives an app restart. Orca never refuses an old one. After a send to a chat whose folder was removed, only `agent wait` returned a structured `refused` verdict. `agent read` showed the missing folder as an error entry. The CLI source shows that a surviving client can receive the request ID in `error.data.orchestrationRequestId` after a lost send reply. If the client dies before printing the ID, the caller lacks it for `agent wait` and can see the error with `agent read` |
 | Must be running | Paseo daemon | Herdr server | Orca app, or `orca serve`. With the app closed, every agent command fails with `runtime_unavailable` and the harness process keeps running |
 
 ## What the differences mean
@@ -67,7 +67,7 @@ On 2026-12-20 the requester decided that Caffeine keeps setting the permission m
 
 An adapter built later also has to handle four other gaps the probe found.
 
-- A send has no retry key the caller can choose. After a lost reply the adapter has to read before it resends, and it must be the only sender to an idle agent.
+- A send has no retry key the caller can choose. If the adapter has the request ID, it can replay the exact command with `--retry-request`. If the client dies before printing the ID, the adapter has to read before it resends, and it must be the only sender to an idle agent.
 - `agent list` is not a full inventory, so the adapter cannot prove that no second agent exists by listing.
 - A chat in a repo's main checkout cannot be stopped from the CLI.
 - The native session ID has to be found from the harness process or its transcript.
