@@ -20,7 +20,7 @@ The tested versions come from the [V1 support targets](runtime-adapter-plan.md#v
 | Start | `paseo run --provider P --title T --label k=v --no-wait "PROMPT"` | `herdr pane split --current --cwd DIR`, then `herdr agent start NAME --kind KIND --pane ID` | `orca repo add --path DIR` once for a checkout Orca does not know, then `orca agent launch --agent ID --worktree path:DIR --surface chat --prompt "PROMPT" --json` |
 | Harnesses | `paseo provider ls`. Available on the machine used were claude, codex, opencode and pi | `--kind` takes 23 values, including claude, codex, opencode and pi | `orca agent installed --json`. On the machine used it listed 10, including claude, codex, opencode and pi |
 | Model and effort | `--model M --thinking T` | Harness flags after `--` | `--model M --effort L`. Effort needs a model |
-| Permission mode | `--mode`, with values set by each provider such as plan or auto | Harness flags after `--` | No launch flag. The Orca setting `agentPermissionDefault` decides, and it ships as full access. The probe saw `--dangerously-skip-permissions` for Claude Code and `danger-full-access` for Codex |
+| Permission mode | `--mode`, with values set by each provider such as plan or auto | Harness flags after `--` | No flag on `orca agent launch`. Orca uses the global `agentPermissionDefault`, which ships as full access, with optional per-agent `agentPermissionOverrides`. The probe saw full access for both harnesses (`--dangerously-skip-permissions` for Claude Code and `danger-full-access` for Codex) |
 | List | `paseo ls --label k=v --json` | `herdr agent list` | `orca agent list --json`. It leaves out a chat that has had no turn yet and a chat whose repo entry was removed |
 | Status | `paseo inspect ID --json`. Fields include `Status`, `Model`, `Thinking`, `Mode` and `PendingPermissions` | `herdr agent get TARGET`. The status is idle, working, blocked, done or unknown | `orca agent show orca_session_id:ID --json`. The state is working, done, waiting or blocked. The probe saw the first three |
 | Send a prompt | `paseo send ID --prompt-file F --behavior queue --no-wait` | `herdr agent prompt TARGET TEXT`. Herdr types the text into the terminal | `orca agent send orca_session_id:ID "TEXT" --json`. Chat agents only. It returns a request ID. A busy chat queues the message |
@@ -33,7 +33,7 @@ The tested versions come from the [V1 support targets](runtime-adapter-plan.md#v
 | New worktree | `paseo run --new-workspace worktree --new-branch B` | `herdr worktree create` | `orca worktree create --name N --agent ID`. The worktree lands in `~/orca/workspaces/REPO/N` on branch `GITUSER/N` |
 | Parent to sub-agent link | Recorded as `ParentAgentId` | None. Agents group by workspace, tab and pane | `--parent-worktree` on the worktree |
 | Recurring prompt | `paseo heartbeat create --cron E --expires-in D`. It prompts the same agent | None | `orca automations create --trigger T`. Each run starts a fresh terminal unless `--reuse-session` is set |
-| Identity | Agent ID | Name plus pane ID. The name is free again after the agent exits, per the docs | `orca_session_id`. It survives an app restart. Orca never refuses an old one, so only `agent wait` shows that a chat can no longer run |
+| Identity | Agent ID | Name plus pane ID. The name is free again after the agent exits, per the docs | `orca_session_id`. It survives an app restart. Orca never refuses an old one. After a send to a chat whose folder was removed, only `agent wait` returned a structured `refused` verdict. `agent read` showed the missing folder as an error entry. After a lost send reply, the caller has no request ID for `agent wait` and can see the error with `agent read` |
 | Must be running | Paseo daemon | Herdr server | Orca app, or `orca serve`. With the app closed, every agent command fails with `runtime_unavailable` and the harness process keeps running |
 
 ## What the differences mean
@@ -44,7 +44,7 @@ Paseo is the only one that records which agent started which. It is also the onl
 
 Herdr needs a pane before it can start an agent, and it needs the integration for a harness before it reports that harness's session ID. On the machine used, `herdr integration status` reported every integration as not installed.
 
-Paseo and Herdr let the caller choose the permission mode for each agent. Orca does not, so a builder and a reviewer started with `orca agent launch` get the same mode.
+Paseo and Herdr let the caller choose the permission mode for each agent. Orca applies its settings at launch, so modes can differ by harness and the caller has no flag to set the mode for one launch.
 
 ## Orca live probe
 
