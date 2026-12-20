@@ -70,6 +70,75 @@ test("new and modified runtime tests run together on one Ubuntu runner", () => {
   ]);
 });
 
+test("tour changes use README checks while released artwork still checks archive sizes", () => {
+  const tour = changed(
+    "brand/demo/motion.js",
+    "brand/demo/story.js",
+    "brand/demo/voice.mp3",
+    "brand/scripts/tour-voice/README.md",
+    "brand/scripts/tour-voice/generate.py",
+  );
+  assert.equal(tour.mode, "docs");
+  assert.deepEqual(tour.jobs, []);
+  assert.deepEqual(changed("brand/logo/lockup.svg").jobs, [{ suite: "parity" }]);
+});
+
+test("local factory settings select their schema check and include changed tests", () => {
+  const plan = changed(
+    ".caffeine/factory.yaml",
+    ".caffeine/workers/review/worker.md",
+    "tests/runtime/shared.test.ts",
+  );
+  assert.equal(plan.mode, "tests");
+  assert.deepEqual(plan.jobs, [{ suite: "focused" }]);
+  assert.deepEqual(plan.tests, [
+    "./tests/runtime/factory-spec-schema.test.ts",
+    "./tests/runtime/shared.test.ts",
+  ]);
+});
+
+test("skill prose and packaging get release checks without the full runtime job", () => {
+  for (const path of ["scripts/package-runtime.sh", "scripts/npm/pack.mjs", "scripts/release/smoke.sh"]) {
+    const plan = changed("README.md", path);
+    assert.equal(plan.mode, "source");
+    assert.deepEqual(plan.jobs, [{ suite: "parity" }]);
+    assert.deepEqual(plan.tests, []);
+  }
+  const skills = changed("skills/deliver-task/references/kickoff.md", "skills/intake-task/SKILL.md");
+  assert.deepEqual(skills.jobs, [{ suite: "parity" }]);
+  assert.ok(skills.tests.includes("./tests/runtime/skill-scope.test.ts"));
+  assert.ok(skills.tests.includes("./tests/runtime/lark/grill-model.test.ts"));
+  assert.ok(skills.tests.includes("./tests/runtime/workers/runtime-selection.test.ts"));
+});
+
+test("Lark PRs include the listener, saved state, and consumers alongside changed tests", () => {
+  const listener = changed(
+    "plugins/lark/src/bridge.ts",
+    "runtime/lark/blueprint.yaml",
+    "tests/runtime/lark/bridge.test.ts",
+    "tests/runtime/shared.test.ts",
+    "plugins/slack/src/slack.ts",
+  );
+  assert.equal(listener.mode, "source");
+  assert.deepEqual(listener.jobs, [{ suite: "parity" }]);
+  for (const test of [
+    "lark",
+    "old-state",
+    "route-listener-p2b.test.ts",
+    "routes-correction.test.ts",
+    "shared.test.ts",
+    "plugins/slack.test.ts",
+    "plugin-contract.test.ts",
+    "build-profiles.test.ts",
+  ]) {
+    assert.ok(listener.tests.includes("./tests/runtime/" + test), test);
+  }
+  assert.ok(!listener.tests.includes("./tests/runtime/lark/bridge.test.ts"));
+  assert.ok(!listener.tests.some((path) => path.includes("native-release")));
+  const selected = jobs.test.steps.find((step) => step.env?.TESTS);
+  assert.match(selected.if, /matrix.suite == 'parity' && needs.changes.outputs.tests != ''/);
+});
+
 test("Slack and reporting include their consumers and combine with changed tests", () => {
   const slack = "plugins/slack/src/slack.ts";
   const reporting = "packages/reporting/src/board-layout.ts";
@@ -107,13 +176,15 @@ test("Slack and reporting include their consumers and combine with changed tests
 test("any shared, unknown or unsafe path requires full CI even in a mixed PR", () => {
   for (const path of [
     "packages/core/src/index.ts",
-    "plugins/lark/src/bridge.ts",
+    "plugins/lark/package.json",
     "apps/cli/src/job-main.ts",
     "plugins/slack/package.json",
     "bun.lock",
     ".github/workflows/ci.yml",
     "scripts/build.ts",
-    "skills/intake-task/SKILL.md",
+    "skills/intake-task/scripts/new.mjs",
+    "skills/intake-task/references/routes.default.json",
+    ".caffeine/unknown.yml",
     "tests/runtime/fixtures/example.test.ts",
     "tests/runtime/lark/fixtures/helper.ts",
     "tests/runtime/odd\nname.test.ts",
@@ -125,6 +196,9 @@ test("any shared, unknown or unsafe path requires full CI even in a mixed PR", (
     "",
     "M\0README.md",
     "D\0tests/runtime/old.test.ts\0",
+    "D\0plugins/lark/src/bridge.ts\0",
+    "D\0skills/intake-task/SKILL.md\0",
+    "M\0plugins/lark/src/bridge.ts\0M\0scripts/build.ts\0",
     "D\0tests/runtime/old.test.ts\0A\0tests/runtime/new.test.ts\0",
     "D\0packages/core/src/main.ts\0A\0docs/main.md\0",
     "T\0README.md\0",

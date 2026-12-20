@@ -63,13 +63,17 @@ For a first-party integration, check its interfaces against [Plugin Contract v1]
 
 | Changed files | PR checks |
 | --- | --- |
-| Markdown in `docs/`, `examples/`, root and workspace guides (`README.md`, `AGENTS.md`, `CLAUDE.md`), `CONTRIBUTING.md` and the brand, Lark runtime and npm READMEs | README checks only. Example tests remain manual. |
+| Markdown in `docs/`, files in `examples/`, the standalone tour (`brand/demo/` and `brand/scripts/tour-voice/`), root and workspace guides (`README.md`, `AGENTS.md`, `CLAUDE.md`), `CONTRIBUTING.md` and the brand, Lark runtime and npm READMEs | README checks only. Example tests and tour playback remain manual. |
 | Added or modified `tests/readme.test.mjs` | README checks only. Other changed files still select their usual checks. |
 | Added or modified `*.test.ts` files under `tests/runtime/` | README, lint, types, import boundaries, build and the changed tests on Ubuntu |
-| TypeScript in `plugins/slack/src/` or `packages/reporting/src/` | The preceding checks plus bundle validation and comparison, build profiles, plugin contracts and core isolation. Slack adds listener and outbound tests. Reporting adds performance, board, checkpoint, delivery and workflow tests. |
-| Anything else, including shared code, fixtures, skills, dependencies, workflows, deleted or renamed tests and unreadable diffs | Full CI |
+| This repo’s `.caffeine/factory.yaml` or built-in worker profiles | Static checks, build and factory schema tests |
+| TypeScript in `plugins/slack/src/` or `packages/reporting/src/` | Static checks, build, bundle validation and comparison, build profiles, plugin contracts and core isolation. Slack adds listener and outbound tests. Reporting adds performance, board, checkpoint, delivery and workflow tests. |
+| Lark plugin TypeScript or `runtime/lark/blueprint.yaml` | Parity and core isolation plus Lark, saved state, listener routing, plugin contract and build profile tests |
+| Bundled `SKILL.md` files or Markdown under a skill’s `references/` directory | Parity and core isolation plus skill scope, portable resources, factory schema, interview and runtime selection tests |
+| Release and npm scripts, `scripts/package-runtime.sh`, logo and social SVGs | Parity and core isolation, including both archive size checks |
+| Anything else, including shared code, fixtures, skill scripts, dependencies, workflows, deleted or renamed code and tests, and unreadable diffs | Full CI |
 
-Focused tests run together in one Ubuntu job. **CI / required** checks that every selected job passed and only unselected jobs were skipped. To exercise the selector and gate locally after installing dependencies, run `node --test tests/ci-checks.test.mjs`.
+CI combines the tests for all changed areas. A single path requiring full CI selects the entire suite. Otherwise, selected runtime tests run together in one Ubuntu job, alongside parity checks when needed. **CI / required** checks that every selected job passed and only unselected jobs were skipped. To exercise the selector and gate locally after installing dependencies, run `node --test tests/ci-checks.test.mjs`.
 
 Every push to `main` runs full CI. One Ubuntu job runs the entire runtime suite with `bun run test:runtime`. The parity job runs lint, type checks, bundle checks, runtime parity, repository tests and archive size checks. The PR summary compares [bundle bytes and direct dependencies](scripts/bundle-report.mjs) against the base using the same Bun version. Both jobs and core isolation must pass. Only [release preview](#preview-a-release) runs the installer tests and macOS checks in Actions.
 

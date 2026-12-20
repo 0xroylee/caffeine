@@ -11,6 +11,8 @@ function isGuide(path) {
   return (
     path === "CONTRIBUTING.md" ||
     path.startsWith("examples/") ||
+    path.startsWith("brand/demo/") ||
+    path.startsWith("brand/scripts/tour-voice/") ||
     (path.startsWith("docs/") && path.endsWith(".md")) ||
     /^((apps|packages|plugins)\/[^/]+\/)?(README|AGENTS|CLAUDE)\.md$/.test(path) ||
     /^(brand(\/sources)?|runtime\/lark|scripts\/npm)\/README\.md$/.test(path)
@@ -24,16 +26,39 @@ export function selectChecks(diff) {
   const reasons = new Set();
   let slack = false;
   let reporting = false;
+  let lark = false;
+  let parity = false;
   for (let i = 0; i < fields.length; i += 2) {
     const status = fields[i];
     const path = fields[i + 1];
     if (!path || !["A", "M", "D"].includes(status)) return full("Unexpected diff record");
     if (isGuide(path)) {
-      reasons.add("documentation or examples");
+      reasons.add("documentation, examples or tour");
     } else if (status === "D") {
       return full("Deleted or renamed code or test");
     } else if (path === "tests/readme.test.mjs") {
       reasons.add("README tests");
+    } else if (
+      path === ".caffeine/factory.yaml" ||
+      /^\.caffeine\/workers\/(build|coordinator-long|plan|review)\/worker\.md$/.test(path)
+    ) {
+      reasons.add("project factory settings");
+      tests.add("./tests/runtime/factory-spec-schema.test.ts");
+    } else if (/^skills\/[\w-]+\/(SKILL|references\/[\w-]+)\.md$/.test(path)) {
+      reasons.add("bundled skill instructions");
+      parity = true;
+      tests.add("./tests/runtime/skill-scope.test.ts");
+      tests.add("./tests/runtime/runtime-resources.test.ts");
+      tests.add("./tests/runtime/factory-spec-schema.test.ts");
+      tests.add("./tests/runtime/lark/grill-model.test.ts");
+      tests.add("./tests/runtime/workers/runtime-selection.test.ts");
+    } else if (
+      path === "scripts/package-runtime.sh" ||
+      /^scripts\/(npm|release)\/[\w-]+\.(mjs|sh)$/.test(path) ||
+      /^brand\/(logo|social)\/[\w-]+\.svg$/.test(path)
+    ) {
+      reasons.add("release tooling or artwork");
+      parity = true;
     } else if (/^tests\/runtime\/(?!.*\bfixtures\/)[\w/-]+\.test\.ts$/.test(path)) {
       // Only simple, space-free paths are passed to Bun through the job output.
       reasons.add("changed runtime tests");
@@ -41,6 +66,10 @@ export function selectChecks(diff) {
     } else if (/^plugins\/slack\/src\/[\w/-]+\.ts$/.test(path)) {
       reasons.add("Slack source");
       slack = true;
+    } else if (/^plugins\/lark\/src\/[\w/-]+\.ts$/.test(path) || path === "runtime/lark/blueprint.yaml") {
+      reasons.add("Lark source or board blueprint");
+      lark = true;
+      parity = true;
     } else if (/^packages\/reporting\/src\/[\w/-]+\.ts$/.test(path)) {
       reasons.add("reporting source");
       reporting = true;
@@ -49,9 +78,15 @@ export function selectChecks(diff) {
     }
   }
 
-  if (slack || reporting) {
+  if (slack || reporting || lark) {
     tests.add("./tests/runtime/plugin-contract.test.ts");
     tests.add("./tests/runtime/build-profiles.test.ts");
+  }
+  if (lark) {
+    tests.add("./tests/runtime/lark");
+    tests.add("./tests/runtime/old-state");
+    tests.add("./tests/runtime/route-listener-p2b.test.ts");
+    tests.add("./tests/runtime/routes-correction.test.ts");
   }
   if (slack) {
     tests.add("./tests/runtime/plugins/slack.test.ts");
@@ -60,6 +95,9 @@ export function selectChecks(diff) {
   if (reporting) {
     tests.add("./tests/runtime/performance");
     tests.add("./tests/runtime/lark/board.test.ts");
+    tests.add("./tests/runtime/lark/board-cards.test.ts");
+    tests.add("./tests/runtime/lark/board-design.test.ts");
+    tests.add("./tests/runtime/lark/board-pages.test.ts");
     tests.add("./tests/runtime/lark/board-graph.test.ts");
     tests.add("./tests/runtime/lark/board-herdr.test.ts");
     tests.add("./tests/runtime/lark/board-layout.test.ts");
@@ -69,11 +107,11 @@ export function selectChecks(diff) {
     tests.add("./tests/runtime/workflow/cli.test.ts");
     tests.add("./tests/runtime/workflow/engine.test.ts");
   }
-  const mode = slack || reporting ? "source" : tests.size ? "tests" : "docs";
+  const mode = slack || reporting || parity ? "source" : tests.size ? "tests" : "docs";
   return {
     mode,
-    jobs: mode === "docs" ? [] : [{ suite: "focused" }],
-    tests: [...tests],
+    jobs: mode === "docs" ? [] : [{ suite: parity ? "parity" : "focused" }],
+    tests: [...tests].filter((path) => !tests.has(path.slice(0, path.lastIndexOf("/")))),
     reason: [...reasons].join(", "),
   };
 }
@@ -97,7 +135,9 @@ if (import.meta.main) {
   const checks = {
     docs: "README checks",
     tests: "Lint, types, import boundaries, build and changed tests",
-    source: "Static checks, build, bundles, focused tests and core isolation",
+    source: jobs[0]?.suite === "parity"
+      ? "Parity, repository and archive checks, core isolation and any selected runtime tests"
+      : "Static checks, build, bundles, focused tests and core isolation",
     full: "Runtime tests, parity and core isolation",
   };
   const summary = [

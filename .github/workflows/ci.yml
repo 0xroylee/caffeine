@@ -81,7 +81,7 @@ jobs:
       - if: matrix.suite == 'parity' || needs.changes.outputs.mode == 'source'
         run: bun run check:bundles
       - name: Run selected runtime tests
-        if: matrix.suite == 'focused'
+        if: matrix.suite == 'focused' || (matrix.suite == 'parity' && needs.changes.outputs.tests != '')
         env:
           TESTS: ${{ needs.changes.outputs.tests }}
         run: |
