@@ -47,7 +47,7 @@ Use `caffeine runtime check` before starting work. It reads settings locally, wi
 
 | Runtime | Lark and PR delivery | Local review | Local job |
 | --- | --- | --- | --- |
-| Paseo | Default | Existing workflow | Default |
+| Paseo | Default | Existing workflow | Claude or Pi |
 | Herdr | Confirmed handoff, fresh same-repo branch. Tested live with a local Git remote and a file-based publication plugin. GitHub PRs tested with a controlled double. | Claude Code, Codex or Pi in separate sessions | Pi 1.7.0, opt in via `workers.yaml` |
 | Orca | Confirmed handoff, fresh same-repo branch (fixture) | [Claude Code, Codex or Pi](orca.md) · fixture | Opt-in Pi only |
 
@@ -60,9 +60,9 @@ caffeine runtime check --for local --runtime herdr
 caffeine runtime check --for job --runtime herdr
 ```
 
-Without `--repo` or `--pin`, the delivery check tests a runtime name and defaults to Paseo. With `--repo`, the task file or explicit `--runtime` takes priority over the committed [factory runtime](../skills/intake-task/references/repo-config.md#runtime-selection). Use one override at a time. The check ignores uncommitted edits. On resume use the saved route or required-checks file. An older pin without a runtime continues on Paseo. The runtime check reads the runtime and rejects a delivery target that conflicts with the requested operation. The normal route, receipt and publication checks still apply.
+Without `--repo` or `--pin`, the delivery check uses `--runtime`, the linked machine default or the sole installed runtime, in that order. With no choice and multiple installed runtimes, it exits 3, lists the runtimes and points to `caffeine runtime link NAME`. With none installed it exits 3 and reports that none were found. An installed runtime must be on PATH and return a version successfully. With `--repo`, the task file or explicit `--runtime` takes priority over the committed [factory runtime](../skills/intake-task/references/repo-config.md#runtime-selection). Use one override at a time. The check ignores uncommitted edits. On resume use the saved route or required-checks file. An older pin without a runtime continues on Paseo. The runtime check reads the runtime and rejects a delivery target that conflicts with the requested operation. The normal route, receipt and publication checks still apply.
 
-For local jobs the check uses the requested runtime or the host’s `defaultBackend` in `workers.yaml`. Changing that default leaves managed delivery and existing jobs alone. Exit 0 means compatible, 3 means incompatible or disabled, and 1 indicates invalid arguments or a settings error. Add `--json` for machine-readable output. A refusal never starts a different runtime.
+For a new local job, the runtime comes from the command line, the host’s `defaultBackend` in `workers.yaml`, the machine default set by `caffeine runtime link NAME`, or the sole installed runtime, in that order. With no choice and zero or multiple installed runtimes, the command exits 3. A replayed start key uses its saved runtime when the backend is omitted. Exit 0 means compatible, 3 means incompatible or disabled, and 1 indicates invalid arguments or a settings error. Add `--json` for machine-readable output. A refusal never starts a different runtime.
 
 ## Local delivery on Paseo and Herdr
 
@@ -95,7 +95,7 @@ For either runtime, add `--checkpoints FILE` with an ordered JSON array of goals
 
 Use one clean, dedicated Git checkout for the run. Choose a trusted project and approved check commands. They execute on the host with the operator's permissions and can run project code. Keep the external run folder and worker state private. Run the CLI outside Herdr.
 
-Install Herdr's Pi integration with `herdr integration install pi`. Configure the host in `~/.config/caffeine/workers.yaml`. Replace the example provider and model with the authorized Pi route. The default backend for standalone jobs can remain Paseo.
+Install Herdr's Pi integration with `herdr integration install pi`. Configure the host in `~/.config/caffeine/workers.yaml`. Replace the example provider and model with the authorized Pi route. To choose Paseo for standalone jobs, set `defaultBackend: paseo` in that file.
 
 ```yaml
 schemaVersion: 1

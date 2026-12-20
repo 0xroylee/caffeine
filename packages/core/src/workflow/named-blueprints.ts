@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { roleIds, resolveRoutes, validateOverride, type RoleId, type RouteLayer, type RouteSettings } from "../routes/resolve.ts";
 import { hostPath } from "../shared/paths.ts";
-import { runtimeName, type RuntimeName } from "../shared/runtime-selection.ts";
+import { runtimeName, type MachineDefault, type RuntimeName } from "../shared/runtime-selection.ts";
 import { presets, type Preset } from "./presets.ts";
 
 type Definition = Pick<RouteSettings, "routes"> & {
@@ -127,12 +127,13 @@ export function effectiveRuntime(input: {
   explicit?: RuntimeName | undefined;
   blueprint?: RuntimeName | undefined;
   repo?: RuntimeName | undefined;
-  linked?: (() => RuntimeName | undefined) | undefined;
+  linked?: MachineDefault | undefined;
 }) {
   if (input.pin) return { name: input.pin.runtime ?? "paseo", source: "pin" } as const;
   if (input.explicit !== undefined) return { name: input.explicit, source: "explicit" } as const;
   if (input.blueprint !== undefined) return { name: input.blueprint, source: "blueprint" } as const;
   if (input.repo !== undefined) return { name: input.repo, source: "repo" } as const;
   const linked = input.linked?.();
-  return linked ? { name: linked, source: "linked" } as const : { name: "paseo", source: "legacy" } as const;
+  if (typeof linked === "string") return { name: linked, source: "linked" } as const;
+  return linked ?? { name: "paseo", source: "legacy" } as const;
 }

@@ -104,7 +104,7 @@ Coffee Bean Factory is now Caffeine. For a Git installation, run `bean update` o
 
 On a fresh interactive install, choose Paseo, Herdr, Orca or Set up later. Set `CAFFEINE_RUNTIME` to `paseo`, `herdr`, `orca` or `later` to answer in an unattended install. Without an answer or terminal, setup is deferred until you link a runtime. Updates preserve your choice.
 
-A new delivery uses an explicit runtime, then the selected Blueprint, the committed repository preference, the linked machine default, and Paseo. Saved runs use their original pin. Paseo handles existing managed handoffs and forks. Herdr and Orca accept a [confirmed handoff](#authorize-a-host-pr) for a fresh same-repository branch.
+A new delivery started with `caffeine blueprint run delivery` checks the command line first, followed by the task, selected Blueprint, committed repository preference, linked machine default and sole installed runtime. With multiple runtimes installed and no choice, the command exits 3, lists them and points to `caffeine runtime link NAME`. With none installed and no choice, it exits 3 and reports that none were found. Saved runs use their original pin. Paseo handles existing managed handoffs and forks. Herdr and Orca accept a [confirmed handoff](#authorize-a-host-pr) for a fresh same-repository branch.
 
 Use `CAFFEINE_HOME` and `CAFFEINE_REPO` to customize the installer. The old `COFFEE_BEAN_HOME` and `COFFEE_BEAN_REPO` still work. For runtime settings, replace the `COFFEE_` prefix with `CAFFEINE_`. The new names take precedence.
 
@@ -163,7 +163,7 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine board --run <run-directory> --snapshot` | Plain text progress, blockers, and decisions for one run |
 | `caffeine runtime list` | Show detected tools and versions, the linked default and supported operations |
 | `caffeine runtime link NAME` | Set the machine default in `~/.config/caffeine/host.json`. Use `later` to defer or omit the name for an interactive prompt. |
-| `caffeine runtime check --for local` | Check compatibility with reviewed local delivery using the linked default. Use `--repo DIR` to include the repository preference. |
+| `caffeine runtime check --for local` | Check compatibility with reviewed local delivery using the linked default or the sole installed runtime. Use `--repo DIR` to include the repository preference. |
 | `caffeine runtime check --repo .` | Whether the committed runtime supports managed delivery. This reads settings without contacting a daemon. |
 | `caffeine route ls --repo .` | Each role's agent, model, effort, and source of each setting |
 | `caffeine route ls --repo . --check` | Local Paseo's provider and model availability for each role. This cannot prove a login works or a worker will launch. |

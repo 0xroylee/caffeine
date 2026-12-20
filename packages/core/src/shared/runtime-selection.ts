@@ -6,7 +6,19 @@ export const capabilities = {
 } as const;
 
 export type RuntimeName = keyof typeof capabilities;
+export type MachineChoice = RuntimeName | { name: RuntimeName; source: "installed" } | undefined;
+export type MachineDefault = () => MachineChoice;
 export class IncompatibleRuntime extends Error {}
+
+export function machineRuntime(linked: () => RuntimeName | undefined, installed: () => RuntimeName[]): Exclude<MachineChoice, undefined> {
+  const choice = linked();
+  if (choice !== undefined) return choice;
+  const names = installed();
+  if (names.length === 1) return { name: names[0]!, source: "installed" };
+  if (names.length === 0)
+    throw new IncompatibleRuntime("No runtime is selected and none of paseo, herdr or orca is installed.");
+  throw new IncompatibleRuntime(`No runtime is selected. Installed: ${names.join(", ")}. Run caffeine runtime link NAME.`);
+}
 
 export function runtimeName(value: unknown): RuntimeName {
   if (typeof value !== "string" || !Object.hasOwn(capabilities, value))

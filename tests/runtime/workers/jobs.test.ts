@@ -11,6 +11,7 @@ import {
   operationSubmitted,
 } from "@caffeine/core/jobs/store";
 import type { Binding, Runtime } from "@caffeine/core/jobs/runtime";
+import { runtimeTools } from "../fixtures/runtime-tools.ts";
 import { nativeFixture } from "./native-harness-fixture.ts";
 
 const paseo: Runtime = { backend: "paseo", enabled: true, host: null, provider: "pi" };
@@ -255,7 +256,7 @@ test("a disabled backend cannot strand a new operation after refusing a send", (
   }
 });
 
-test("job start with no worker default still uses Paseo when Herdr is linked", () => {
+test("job start with no worker default follows the linked runtime", () => {
   const home = mkdtempSync(join(tmpdir(), "caffeine-job-linked-"));
   const state = join(home, "jobs");
   try {
@@ -267,21 +268,54 @@ test("job start with no worker default still uses Paseo when Herdr is linked", (
     writeFileSync(brief, "Check standalone backend choice");
     writeFileSync(workers, `schemaVersion: 1
 backends:
-  paseo: { enabled: false }
-  herdr: { enabled: true, provider: test, model: fixture }
+  paseo: { enabled: true }
+  herdr: { enabled: false }
 `);
-    const result = spawnSync("node", [
+    const tools = join(home, "bin");
+    runtimeTools(tools, ["paseo"]);
+    const result = spawnSync(process.execPath, [
       join(import.meta.dirname, "../../../runtime/workers/job.mjs"),
       "start", "--key", "linked-default", "--brief", brief, "--checkout", home, "--json",
     ], {
-      env: { HOME: home, PATH: process.env.PATH, XDG_CONFIG_HOME: home,
+      env: { HOME: home, PATH: tools, XDG_CONFIG_HOME: home,
         CAFFEINE_WORKER_CONFIG: workers, CAFFEINE_WORKER_STATE: state },
       encoding: "utf8", timeout: 5000,
     });
     expect(result.status).toBe(3);
     const output = JSON.parse(result.stdout);
-    expect(output.error).toMatch(/paseo.*disabled/i);
+    expect(output.error).toMatch(/herdr.*disabled/i);
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("a replayed start key reuses the saved runtime when the machine default cannot be resolved", () => {
+  const f = nativeFixture();
+  try {
+    const start = (key: string, ...args: string[]) => f.run("job", "start", "--checkout", f.repo,
+      "--key", key, "--brief", f.brief, "--json", ...args);
+    const completed = start("completed", "--backend", "paseo");
+    expect(completed.status, completed.stdout + completed.stderr).toBe(0);
+
+    const store = openJobs(f.env.CAFFEINE_WORKER_STATE);
+    let pending: string;
+    try {
+      const job = store.start({ checkout: f.repo, key: "pending", content: readFileSync(f.brief, "utf8"),
+        runtime: { ...paseo, provider: "claude" }, explicitBackend: "paseo", pane: undefined });
+      pending = job.id;
+    } finally { store.close(); }
+
+    const fresh = start("fresh");
+    expect(fresh.status, fresh.stdout + fresh.stderr).toBe(3);
+    expect(JSON.parse(fresh.stdout).error).toMatch(/Installed: .*herdr, orca/);
+    const replay = start("completed");
+    expect(replay.status, replay.stdout + replay.stderr).toBe(0);
+    expect(JSON.parse(replay.stdout)).toEqual(JSON.parse(completed.stdout));
+    const resumed = start("pending");
+    expect(resumed.status, resumed.stdout + resumed.stderr).toBe(0);
+    expect(JSON.parse(resumed.stdout)).toMatchObject({ id: pending, owner: "paseo", operation: { state: "completed" } });
+    expect(JSON.parse(start("pending").stdout)).toEqual(JSON.parse(resumed.stdout));
+    expect(readJobs(f.env.CAFFEINE_WORKER_STATE).jobs.map(row => row.id).sort())
+      .toEqual([pending, JSON.parse(completed.stdout).id].sort());
+  } finally { f.close(); }
 });
 
 test.each([

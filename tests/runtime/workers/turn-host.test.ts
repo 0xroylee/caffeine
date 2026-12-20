@@ -368,6 +368,8 @@ test("recovery case: accepted READY retries and review interruptions stop at the
 test("native-only configuration leaves standalone Paseo start and runtime check available", () => {
   const f = nativeFixture();
   try {
+    const workers = f.env.CAFFEINE_WORKER_CONFIG;
+    writeFileSync(workers, readFileSync(workers, "utf8").replace("schemaVersion: 1", "schemaVersion: 1\ndefaultBackend: paseo"));
     const check = f.run("runtime", "check", "--for", "job", "--json");
     expect(check.status).toBe(0);
     expect(JSON.parse(check.stdout).runtime).toBe("paseo");

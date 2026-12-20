@@ -281,6 +281,8 @@ export function openJobs(state: string) {
     if (!row) throw new Refused("Job not found.");
     return decodeJob(row);
   };
+  const rowByKey = (checkout: string, key: string) =>
+    db.prepare("SELECT * FROM jobs WHERE checkout=? AND request_key=?").get(checkout, key);
   function operation(id: string, seq: number) {
     return operationRow(
       db.prepare("SELECT * FROM operations WHERE job_id=? AND seq=?").get(id, seq),
@@ -349,6 +351,10 @@ export function openJobs(state: string) {
   return {
     close: () => db.close(),
     byId,
+    byKey(checkout: string, key: string) {
+      const row = rowByKey(checkout, key);
+      return row && decodeJob(row);
+    },
     all: () => db.prepare("SELECT * FROM jobs").all().map(decodeJob),
     latest: (id: string) => latest(db, id),
     operation,
@@ -419,9 +425,7 @@ export function openJobs(state: string) {
       return transaction(() => {
         assertDispatchOpen({ checkout: input.checkout, runtime: input.runtime });
         const hash = createHash("sha256").update(input.content).digest("hex");
-        const row = db
-          .prepare("SELECT * FROM jobs WHERE checkout=? AND request_key=?")
-          .get(input.checkout, input.key);
+        const row = rowByKey(input.checkout, input.key);
         if (row) {
           const existing = decodeJob(row);
           if (

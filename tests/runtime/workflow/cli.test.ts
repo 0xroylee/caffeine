@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { test, expect } from "bun:test";
+import { runtimeTools } from "../fixtures/runtime-tools.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { checkAcceptance } from "@caffeine/core/intake-task/checkpoint-review";
@@ -53,6 +54,10 @@ test("ticket-ready preview uses managed validation and confirmed acceptance", ()
     git("init", "--quiet", "--template=");
     const task = join(scratch, "task.json");
     writeFileSync(task, JSON.stringify({ runtime: "paseo", requiredChecks: [] }));
+    const tools = join(scratch, "bin");
+    runtimeTools(tools, ["paseo"]);
+    const env = { ...process.env, HOME: scratch, XDG_CONFIG_HOME: join(scratch, "config"),
+      PATH: `${tools}:${process.env.PATH}` };
     const preview = (trigger: string, withTask: boolean) =>
       spawnSync(
         caffeine,
@@ -67,7 +72,7 @@ test("ticket-ready preview uses managed validation and confirmed acceptance", ()
           ...(withTask ? ["--task", task] : []),
           "--json",
         ],
-        { cwd: repo, encoding: "utf8" },
+        { cwd: repo, env, encoding: "utf8" },
       );
     commit(
       fixture.replace(
@@ -174,7 +179,10 @@ function exercise(target: "pr" | "local") {
     const baseline = git("rev-parse", "HEAD");
     json(task, { runtime: "paseo", requiredChecks: [] });
     const local = target === "local";
-    const env = { ...process.env, HOME: scratch, XDG_CONFIG_HOME: join(scratch, "config") };
+    const tools = join(scratch, "bin");
+    runtimeTools(tools, ["paseo"]);
+    const env = { ...process.env, HOME: scratch, XDG_CONFIG_HOME: join(scratch, "config"),
+      PATH: `${tools}:${process.env.PATH}` };
     const host = join(env.XDG_CONFIG_HOME, "caffeine", "host.json");
     const delivery = (cmd: string, args: string[] = [], expected = 2) => {
       const out = spawnSync(caffeine, ["delivery", cmd, "--run", run, "--json", ...args], {

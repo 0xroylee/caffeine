@@ -1,3 +1,4 @@
+import { runtimeTools } from "./fixtures/runtime-tools.ts";
 import { test, expect } from "bun:test";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -24,6 +25,7 @@ function fixture() {
   const state = join(home, ".local", "state", "caffeine", "pr-publication");
   const records = join(state, "test-file-publication");
   for (const dir of [home, checkout, bin, join(config, "caffeine")]) mkdirSync(dir, { recursive: true });
+  runtimeTools(bin, ["paseo"]);
   writeFileSync(join(bin, "gh"), "#!/bin/sh\nprintf '%s\\n' 'Unexpected GitHub call' >&2\nexit 99\n", { mode: 0o700 });
   const env = { PATH: bin + ":" + process.env.PATH, HOME: home, XDG_CONFIG_HOME: config, XDG_STATE_HOME: join(root, "state") };
   const write = (name: string, value: string) => {

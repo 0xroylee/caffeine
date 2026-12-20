@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { listJobs, resumeJob, sendJob, startJob, statusJob } from "@caffeine/delivery/jobs";
 import { Refused } from "@caffeine/core/jobs/runtime";
 import type { JobView } from "@caffeine/core/jobs/store";
+import { machineName } from "./machine-runtime.ts";
 
 const usage = `Usage:
   caffeine job start --key KEY --brief FILE [--checkout DIR] [--backend paseo|herdr|orca] [--pane ID]
@@ -89,6 +90,7 @@ try {
         const selected = backend === undefined ? undefined : selectRuntime(backend, "job");
         view = await startJob({
           key,
+          defaultBackend: machineName,
           content: readFileSync(brief, "utf8"),
           checkout: value("checkout") ?? process.cwd(),
           ...(selected ? { backend: selected } : {}),

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { linkedRuntime, readHost } from "@caffeine/core/host/settings";
+import { readHost } from "@caffeine/core/host/settings";
+import { machine } from "./machine-runtime.ts";
 import { runtimeName } from "@caffeine/core/shared/runtime-selection";
 import { workerSettings } from "@caffeine/core/jobs/runtime";
 import { normalSpeed } from "@caffeine/core/routes/resolve";
@@ -192,7 +193,7 @@ async function run(args: string[]) {
       const entry = triggeredRun(name, { ...triggerOptions, blueprintId: named && `${named.pin.origin}:${named.pin.name}` }, now);
       if (!entry) return notDue();
       return present(await hostedAdvisory({ ...baseline, ...entry, name, brief: v.brief, requestHash },
-        requested, taskSettings(v.task, v.runtime, rawTask), named));
+        requested, taskSettings(v.task, v.runtime, rawTask), named, undefined, machine));
     }
   }
   if (baseline && requestHash) {
@@ -300,12 +301,12 @@ try {
       (named || options.runtime || options.hosted || (host?.status === "ok" && host.value.runtime?.default));
     if (hosted || named || options.runtime !== undefined || options.check || options.model !== undefined || options.direct) {
       const task = taskSettings(options.task, options.runtime);
-      const hostedPreview = hosted ? resolveHostedAdvisory(repo, base, task, named, linkedRuntime) : undefined;
+      const hostedPreview = hosted ? resolveHostedAdvisory(repo, base, task, named, machine) : undefined;
       const advisory = preset === "delivery" || hostedPreview ? undefined
         : resolveAdvisoryBlueprint(repo, base, task, named, options.model, named ? directLinkedRuntime : undefined);
       const { pin, choice, routes } = hostedPreview ?? advisory ?? previewBlueprint(repo, base,
         selection.trigger === "ticket.ready" ? ticketTask(task) : task,
-        { named, managed: selection.trigger === "ticket.ready", linked: selection.trigger === "ticket.ready" ? undefined : linkedRuntime });
+        { named, managed: selection.trigger === "ticket.ready", linked: selection.trigger === "ticket.ready" ? undefined : machine });
       const graph = preset === "delivery" ? pin.blueprint ?? defaultBlueprint
         : { start: "judge", stages: { judge: { action: preset, worker: "review" } } };
       const warnings: string[] = [];
@@ -419,7 +420,7 @@ try {
       const pin =
         selection.trigger === "ticket.ready"
           ? resolveConfig(repo, base, ticketTask(task))
-          : resolveLocalConfig(repo, base, task, undefined, linkedRuntime);
+          : resolveLocalConfig(repo, base, task, undefined, machine);
       const blueprint = pin.blueprint ?? defaultBlueprint;
       const publication = previewPublication(repo, pin.publication);
       if (options.json)

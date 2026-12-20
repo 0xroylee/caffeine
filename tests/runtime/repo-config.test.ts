@@ -1,3 +1,4 @@
+import { runtimeTools } from "./fixtures/runtime-tools.ts";
 import assert from "node:assert/strict";
 import { CST, Lexer } from "yaml";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
@@ -135,6 +136,17 @@ for (const runtime of runtimes) {
     const original = readFileSync(path, "utf8");
     const configure = (name: string) =>
       writeFileSync(path, original.replace("requiredChecks:", "runtime: " + name + ", requiredChecks:"));
+    const tools = join(f.dir, "bin");
+    runtimeTools(tools, ["paseo"]);
+    f.commit();
+    const check = [join(dirname(cli), "../../../runtime/workers/runtime.mjs"), "check", "--repo", f.repo, "--task", f.task];
+    const env = { ...process.env, HOME: f.dir, XDG_CONFIG_HOME: join(f.dir, "config"),
+      PATH: `${tools}:${process.env.PATH}` };
+    const checkRuntime = (...args: string[]) => spawnSync(runtime, [...check, ...args], { env, encoding: "utf8" });
+    const installed = checkRuntime("--json");
+    assert.equal(installed.status, 0, installed.stdout + installed.stderr);
+    assert.equal(JSON.parse(installed.stdout).runtime, "paseo");
+
     configure("herdr");
     const base = f.commit();
     configure("paseo");
@@ -143,8 +155,7 @@ for (const runtime of runtimes) {
       f.args(base),
       [join(dirname(cli), "routes.mjs"), "pin", "--repo", f.repo, "--base", base, "--task", f.task, "--out", routes],
     ];
-    const check = [join(dirname(cli), "../../../runtime/workers/runtime.mjs"), "check", "--repo", f.repo, "--task", f.task];
-    const capability = f.run(...check, "--base", base);
+    const capability = checkRuntime("--base", base);
     assert.equal(capability.status, 0);
     assert.match(capability.stdout, /herdr supports same-repository PR delivery/);
     for (const args of commands) {
@@ -154,7 +165,7 @@ for (const runtime of runtimes) {
       assert.equal(existsSync(args.at(-1)!), false);
     }
     f.json(f.task, {requiredChecks: [], runtime: "paseo"});
-    assert.equal(f.run(...check).status, 0);
+    assert.equal(checkRuntime().status, 0);
     for (const args of commands) {
       const first = f.run(...args);
       assert.equal(first.status, 0, first.stderr);

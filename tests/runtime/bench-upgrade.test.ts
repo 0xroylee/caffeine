@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createWorkflow } from "@caffeine/core/workflow/engine";
 import { defaultBlueprint } from "@caffeine/core/workflow/blueprint";
+import { runtimeTools } from "./fixtures/runtime-tools.ts";
 
 test("policy-gated trial promotion, pinned control, retry recovery, rollback and stale evidence", async () => {
   const root = mkdtempSync(join(tmpdir(), "caffeine-upgrade-"));
@@ -22,8 +23,10 @@ test("policy-gated trial promotion, pinned control, retry recovery, rollback and
       dir = join(repo, ".caffeine/benchmarks/work"),
       suite = join(dir, "suite.yaml");
     mkdirSync(join(dir, "tasks"), { recursive: true });
+    const tools = join(root, "bin");
+    runtimeTools(tools, ["paseo"]);
     const env = {
-      PATH: process.env.PATH!,
+      PATH: `${tools}:${process.env.PATH}`,
       XDG_STATE_HOME: state,
       HOME: root,
       GIT_CONFIG_NOSYSTEM: "1",
@@ -421,8 +424,10 @@ test("committed custom graphs accept only policy-approved committed workers and 
       dir = join(repo, ".caffeine"),
       bench = join(dir, "benchmarks/work");
     mkdirSync(join(bench, "tasks"), { recursive: true });
+    const tools = join(root, "bin");
+    runtimeTools(tools, ["paseo"]);
     const env = {
-      PATH: process.env.PATH!,
+      PATH: `${tools}:${process.env.PATH}`,
       XDG_STATE_HOME: state,
       HOME: root,
       GIT_CONFIG_NOSYSTEM: "1",

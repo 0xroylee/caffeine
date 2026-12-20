@@ -139,14 +139,16 @@ test("switching profiles in place removes stale commands and preserves saved che
     const original = readFileSync(asset);
     writeFileSync(asset, Buffer.alloc(1024 * 1024));
     rejected("full runtime is");
-    writeFileSync(asset, original);
     // Both the board and the performance CLI import this reader. Its shared
     // code must count towards the CLI budget even when the entry stays tiny.
     const report = join(pkg, "packages/reporting/src/report.ts");
     const reader = readFileSync(report, "utf8");
-    writeFileSync(report, reader + '\nconsole.log("' + "x".repeat(25 * 1024) + '");\n');
+    // Isolate the performance limit from the full runtime limit tested above.
+    writeFileSync(asset, "// The performance command does not use this asset.\n");
+    writeFileSync(report, reader + '\nconsole.log("' + "x".repeat(14 * 1024) + '");\n');
     rejected("Performance CLI is");
     writeFileSync(report, reader);
+    writeFileSync(asset, original);
     build("--check");
     const run = join(dir, "run");
     mkdirSync(run);

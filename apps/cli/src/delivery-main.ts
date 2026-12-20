@@ -25,7 +25,8 @@ import { claimNativeRun, hostRoutePin, nativeRoute, persistHostRoutes, pickHostR
 import { readEvents, selection as routeSelection } from "@caffeine/core/routes/pick";
 import { jobsWriterTimeoutMs, openJobs } from "@caffeine/core/jobs/store";
 import { buildGuidance, planningGuidance } from "@caffeine/core/workflow/blueprint";
-import { linkedRuntime, trustedRepo } from "@caffeine/core/host/settings";
+import { trustedRepo } from "@caffeine/core/host/settings";
+import { machine } from "./machine-runtime.ts";
 import type { NamedBlueprint } from "@caffeine/core/workflow/named-blueprints";
 import { checkTarget, runtimeName } from "@caffeine/core/shared/runtime-selection";
 import { initPaseo, localPaseoStatus, showPaseo, type Settings } from "@caffeine/delivery/paseo";
@@ -86,11 +87,11 @@ async function start(
     repo,
     base,
     taskSettings,
-    linkedRuntime,
+    machine,
     context?.named,
     options["pr-handoff"] !== undefined,
   );
-  const runtime = settings.runtime ?? "paseo";
+  const runtime = runtimeName(settings.runtime);
   const target = options["pr-handoff"] ? "pr" : "local";
   checkTarget(target === "pr" ? "delivery" : "local", settings.workflow_policy?.delivery?.target);
   if (target === "pr" && runtime === "paseo")

@@ -1,12 +1,12 @@
 # Runtime-neutral delivery plan
 
-**Build plan, agreed on 2026-12-20. Nothing here is built yet.** Each item is one brief and one pull request through the [default delivery path](../README.md#default-delivery-path), and each starts when the requester says so.
+**Build plan, agreed on 2026-12-20. Item 1 is built.** Each item is one brief and one pull request through the [default delivery path](../README.md#default-delivery-path), and each starts when the requester says so.
 
 ## Goal
 
 A team that already runs its agents on Paseo, Herdr or Orca adds Caffeine and keeps that runtime. The coordinator is a session on the runtime they use. It creates its sub-agents there, and the Blueprint decides what each one does and when the work may advance.
 
-Today that is true only on Paseo. On Herdr and Orca, Claude Code and Codex run as one headless process per prompt, and the runtime only supplies a terminal. Paseo is also the fallback whenever no runtime is chosen.
+Today that is true only on Paseo. On Herdr and Orca, Claude Code and Codex run as one headless process per prompt, and the runtime only supplies a terminal.
 
 ## What the code does today
 
@@ -19,7 +19,7 @@ Today that is true only on Paseo. On Herdr and Orca, Claude Code and Codex run a
 | Coordinator handoff | Calls `paseo ls` and `paseo run` directly | [`dispatch-once.ts`](../packages/core/src/intake-task/dispatch-once.ts) |
 | Managed delivery gate | Refuses Herdr and Orca with "PR delivery requires Paseo" | [`runtime-selection.ts`](../packages/core/src/shared/runtime-selection.ts) |
 | Decision recorder | Host-neutral logic that only accepts the name `paseo` | [`paseo.ts`](../packages/delivery/src/paseo.ts) |
-| Runtime with nothing chosen | Falls back to Paseo in five lines | See item 1 |
+| Runtime with nothing chosen | Uses the linked default or the sole installed runtime for local delivery and standalone jobs | See item 1 |
 | Coordinator watcher | A Paseo heartbeat | [`paseo.md`](../skills/deliver-task/references/paseo.md) |
 
 The [runtime CLI comparison](runtime-cli-comparison.md) lists the agent commands of the three runtimes and the versions read.
@@ -69,7 +69,9 @@ Items 1 and 2 can run side by side. Items 4 and 5 are independent of each other.
 
 ### Item 1: choose a runtime without assuming Paseo
 
-A new run resolves its runtime in this order: command line, task, named Blueprint, repository setting, linked machine default, then the only installed runtime. With more than one installed and none chosen, the command exits 3, lists what it found and names `caffeine runtime link NAME`.
+**Status:** Built.
+
+A new run resolves its runtime in this order: command line, task, named Blueprint, repository setting, linked machine default, then the only installed runtime. With more than one installed and none chosen, the command exits 3, lists what it found and names `caffeine runtime link NAME`. With none installed and none chosen, it exits 3 and reports that none were found.
 
 - Change `effectiveRuntime` in [`named-blueprints.ts`](../packages/core/src/workflow/named-blueprints.ts). Its last line returns Paseo with the source `legacy`.
 - Change the four other fallbacks: [`runtime-main.ts`](../apps/cli/src/runtime-main.ts) lines 195 and 198, [`delivery-main.ts`](../apps/cli/src/delivery-main.ts) line 93 and [`jobs/runtime.ts`](../packages/core/src/jobs/runtime.ts) line 161.
