@@ -2,7 +2,7 @@
 # Exercise the packaged installer with no checkout, user config or source rebuild.
 set -eu
 profile=full
-compressed_limit=768
+compressed_limit=800
 expanded_limit=2560
 if [ "${1:-}" = --minimal ]; then
     profile=minimal

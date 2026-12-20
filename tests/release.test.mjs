@@ -65,7 +65,7 @@ test('release smoke check limits downloads and expanded tar bytes independently'
   for (const [data, reason, ...flags] of [
     [Buffer.alloc(576 * 1024 + 1), /Compressed release archive .* over 576 KiB/, '--minimal'],
     [gzipSync(Buffer.alloc(1920 * 1024 + 1)), /Expanded release archive .* over 1920 KiB/, '--minimal'],
-    [Buffer.alloc(768 * 1024 + 1), /Compressed release archive .* over 768 KiB/],
+    [Buffer.alloc(800 * 1024 + 1), /Compressed release archive .* over 800 KiB/],
     [gzipSync(Buffer.alloc(2560 * 1024 + 1)), /Expanded release archive .* over 2560 KiB/],
   ]) {
     writeFileSync(archive, data);

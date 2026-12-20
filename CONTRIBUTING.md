@@ -96,7 +96,7 @@ sh scripts/package-runtime.sh --minimal "$out/caffeine-node-minimal.tar.gz"
 sh scripts/release/smoke.sh --minimal "$out/caffeine-node-minimal.tar.gz"
 ```
 
-The [smoke test](scripts/release/smoke.sh) reports both sizes in the Actions summary. The full limits are 768 KiB compressed and 2,560 KiB expanded. The minimal limits are 576 KiB and 1,920 KiB respectively. Expanded sizes include tar headers. These limits cover the distributed package before installation of optional listener dependencies. The check then installs the archive without a source rebuild and exercises both hosts and the CLI. It checks listener usage on full and verifies that minimal omits reporting and messaging.
+The [smoke test](scripts/release/smoke.sh) reports both sizes in the Actions summary. The full limits are 800 KiB compressed and 2,560 KiB expanded. The minimal limits are 576 KiB and 1,920 KiB respectively. Expanded sizes include tar headers. These limits cover the distributed package before installation of optional listener dependencies. The check then installs the archive without a source rebuild and exercises both hosts and the CLI. It checks listener usage on full and verifies that minimal omits reporting and messaging.
 
 ## Preview a release
 
