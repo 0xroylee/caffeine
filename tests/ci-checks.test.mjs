@@ -14,6 +14,24 @@ const workflow = (name) =>
 const { jobs } = workflow("ci");
 const changed = (...paths) => selectChecks(paths.map((path) => "M\0" + path + "\0").join(""));
 
+test("main only accepts the repository's own develop branch before starting CI", () => {
+  // The main-only check must never be reported by a feature PR to develop.
+  assert.equal(jobs.changes.name, "${{ github.base_ref == 'main' && 'develop-to-main' || 'changes' }}");
+  const gate = jobs.changes.steps[0];
+  assert.equal(gate.if, "github.base_ref == 'main'");
+  assert.equal(gate.env.HEAD_REPOSITORY_ID, "${{ github.event.pull_request.head.repo.id }}");
+  const run = (head, repoId) => spawnSync("bash", ["-ec", gate.run], {
+    env: { GITHUB_HEAD_REF: head, HEAD_REPOSITORY_ID: repoId, GITHUB_REPOSITORY_ID: "123" },
+    encoding: "utf8",
+  });
+  assert.equal(run("develop", "123").status, 0);
+  for (const [head, repoId] of [["feature", "123"], ["Develop", "123"], ["develop", "456"], ["develop", ""]]) {
+    const result = run(head, repoId);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout, /target develop/);
+  }
+});
+
 test("the contributor guides in PR #203 and existing docs paths only need README checks", () => {
   const guides = [
     "packages/core",

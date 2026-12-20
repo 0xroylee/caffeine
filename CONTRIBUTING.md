@@ -2,6 +2,14 @@
 
 Agents working in this repo should start from [AGENTS.md](AGENTS.md). This page covers the maintainer tasks that don't belong in the user README.
 
+## Branch workflow
+
+Start changes from `develop` and open each pull request against `develop` with `gh pr create --base develop`. GitHub defaults to `main`, so select `develop` explicitly in the web UI. If you retarget a PR, push a new commit or reopen it to run checks against the new base.
+
+To promote the integrated changes, open a PR from this repository’s `develop` branch to `main`. Use a merge commit to preserve the shared history. Afterward, sync `main` back into `develop` through a PR so the next promotion includes the latest merge commit. Releases use `main`.
+
+Both branches require an up-to-date PR and the `required` GitHub Actions check, including for admins. On `main`, also require `develop-to-main`. That check verifies the source repository and branch before CI checks out the code.
+
 ## Build from source
 
 Run `./install` in a checkout to build and link the commands. The installer uses your installed Bun, or runs the pinned Bun version through npm for the build. When a listener is running, develop in a separate checkout.
@@ -115,8 +123,6 @@ Review the summary and download `caffeine-preview` within seven days. It contain
 Run [Publish release](.github/workflows/release-publish.yml) on `main` only after reviewing the preview. Copy its numeric run ID, proposed version including `v` and full commit SHA into the three fields. Submitting the run approves publication. The workflow checks the preview’s origin, digest, version and current CI, uploads the exact tested files to a draft, verifies the downloads and publishes it with its tag. Check the release link in the summary. Pushing a tag alone does not publish.
 
 If a transfer fails, rerun with the same inputs while the preview is current. The controller resumes a matching draft and verifies a matching published release without replacing its files. If main or the previous release changes, start a fresh preview. Inspect any conflicting draft or orphan tag before retrying. Remove an obsolete unpublished draft only after confirming its contents and owner. Leave published versions intact and ship corrections as a new patch. See [installation and rollback](docs/cli-reference.md#install-options).
-
-To configure `main` after a successful PR, require pull requests, select the GitHub Actions check named `required` under CI, and require branches to be up to date. The workflow itself does not edit branch protection.
 
 ## Publish the npm package
 

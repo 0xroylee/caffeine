@@ -29,6 +29,8 @@ Before editing an app, package or plugin, read the `AGENTS.md` beside its `packa
 
 For new delivery work, use the [default delivery path](README.md#default-delivery-path). Bring the same confirmed issue brief into Paseo kickoff.
 
+For changes to Caffeine, branch from `develop` and target `develop` in the PR. Only a [promotion from this repository’s `develop` branch](CONTRIBUTING.md#branch-workflow) can target `main`.
+
 When publishing a PR to Caffeine, use [label-pr-by-area](skills/label-pr-by-area/SKILL.md). Use `module:skills` for the bundled skill collection and `module:caffeine` for the runtime workspaces when each is affected. Use `feature:<id>` for a changed capability in the feature map. Create missing labels in these namespaces as needed for the PR.
 
 ## Make the change
