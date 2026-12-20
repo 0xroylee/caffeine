@@ -67,7 +67,7 @@ Run `node --test tests/readme.test.mjs` from the repository root with Node.js 24
 
 For a first-party integration, check its interfaces against [Plugin Contract v1](docs/plugin-contract.md). Run `bun run typecheck` from the root to check the declarations, then exercise the affected adapter through its existing tests. Run `bun test ./tests/runtime/import-boundaries.test.ts` from the repository root to check binding ownership and optional imports. Required CI runs this test with development dependencies.
 
-[CI](.github/workflows/ci.yml) compares the complete PR merge result with its base. The [selector](scripts/ci-checks.mjs) combines the checks below and explains the selection in the run summary. A new commit cancels the previous run for that PR.
+[CI](.github/workflows/ci.yml) compares the complete PR merge result with `develop`. The [selector](scripts/ci-checks.mjs) combines the checks below for feature PRs and explains the selection in the run summary. A new commit cancels the previous run for that PR.
 
 | Changed files | PR checks |
 | --- | --- |
@@ -77,13 +77,14 @@ For a first-party integration, check its interfaces against [Plugin Contract v1]
 | This repo’s `.caffeine/factory.yaml` or built-in worker profiles | Static checks, build and factory schema tests |
 | TypeScript in `plugins/slack/src/` or `packages/reporting/src/` | Static checks, build, bundle validation and comparison, build profiles, plugin contracts and core isolation. Slack adds listener and outbound tests. Reporting adds performance, board, checkpoint, delivery and workflow tests. |
 | Lark plugin TypeScript or `runtime/lark/blueprint.yaml` | Parity and core isolation plus Lark, saved state, listener routing, plugin contract and build profile tests |
+| Shared messaging source | Lark checks plus the shared plugin suite |
 | Bundled `SKILL.md` files or Markdown under a skill’s `references/` directory | Parity and core isolation plus skill scope, portable resources, factory schema, interview and runtime selection tests |
 | Release and npm scripts, `scripts/package-runtime.sh`, logo and social SVGs | Parity and core isolation, including both archive size checks |
-| Anything else, including shared code, fixtures, skill scripts, dependencies, workflows, deleted or renamed code and tests, and unreadable diffs | Full CI |
+| Other code, fixtures, dependencies, workflows, deletions or file type changes | Parity, core isolation and smoke tests for shared utilities, the workflow engine, plugin contracts and build profiles |
 
-CI combines the tests for all changed areas. A single path requiring full CI selects the entire suite. Otherwise, selected runtime tests run together in one Ubuntu job, alongside parity checks when needed. **CI / required** checks that every selected job passed and only unselected jobs were skipped. To exercise the selector and gate locally after installing dependencies, run `node --test tests/ci-checks.test.mjs`.
+Selected runtime tests run together in one Ubuntu job, alongside parity checks when needed. If CI cannot read the diff against `develop`, selection fails. **CI / required** checks that every selected job passed and only unselected jobs were skipped. To exercise the selector and gate locally after installing dependencies, run `node --test tests/ci-checks.test.mjs`.
 
-Every push to `main` runs full CI. One Ubuntu job runs the entire runtime suite with `bun run test:runtime`. The parity job runs lint, type checks, bundle checks, runtime parity, repository tests and archive size checks. The PR summary compares [bundle bytes and direct dependencies](scripts/bundle-report.mjs) against the base using the same Bun version. Both jobs and core isolation must pass. Only [release preview](#preview-a-release) runs the installer tests and macOS checks in Actions.
+Every promotion PR from `develop` to `main` and every push to `main` runs full CI. One Ubuntu job runs the entire runtime suite with `bun run test:runtime`. The parity job runs lint, type checks, bundle checks, runtime parity, repository tests and archive size checks. The PR summary compares [bundle bytes and direct dependencies](scripts/bundle-report.mjs) against the base using the same Bun version. Both jobs and core isolation must pass. Only [release preview](#preview-a-release) runs the installer tests and macOS checks in Actions.
 
 Run the commands in each workspace’s `AGENTS.md` from the repository root. Edit the TypeScript sources and run `bun run build` before testing generated Node commands. The Lark, GitHub and Paseo fixtures use temporary files and need no credentials.
 

@@ -1,9 +1,9 @@
 import "./state.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -67,11 +67,11 @@ test("README test edits run with the docs checks and preserve other files' requi
   assert.deepEqual(pr.jobs, []);
   assert.equal(changed(readmeTest).mode, "docs");
   assert.equal(selectChecks("A\0" + readmeTest + "\0").mode, "docs");
-  assert.equal(selectChecks("D\0" + readmeTest + "\0").mode, "full");
+  assert.equal(selectChecks("D\0" + readmeTest + "\0").mode, "source");
   assert.equal(changed(readmeTest, "tests/runtime/workflow/cli.test.ts").mode, "tests");
   assert.equal(changed(readmeTest, "packages/reporting/src/board-layout.ts").mode, "source");
-  assert.equal(changed(readmeTest, "tests/ci-checks.test.mjs").mode, "full");
-  assert.equal(changed(readmeTest, "scripts/ci-checks.mjs").mode, "full");
+  assert.equal(changed(readmeTest, "tests/ci-checks.test.mjs").mode, "source");
+  assert.equal(changed(readmeTest, "scripts/ci-checks.mjs").mode, "source");
   const step = jobs.changes.steps.find(({ run }) => run === "node --test " + readmeTest);
   assert.equal(step.if, "steps.paths.outputs.mode != 'full'");
 });
@@ -191,7 +191,7 @@ test("Slack and reporting include their consumers and combine with changed tests
   }
 });
 
-test("any shared, unknown or unsafe path requires full CI even in a mixed PR", () => {
+test("shared and unknown paths add smoke tests without dropping focused coverage on develop", () => {
   for (const path of [
     "packages/core/src/index.ts",
     "plugins/lark/package.json",
@@ -208,11 +208,15 @@ test("any shared, unknown or unsafe path requires full CI even in a mixed PR", (
     "tests/runtime/odd\nname.test.ts",
     "unknown",
   ]) {
-    assert.equal(changed("docs/guide.md", "plugins/slack/src/slack.ts", path).mode, "full", path);
+    const plan = changed("docs/guide.md", path, "plugins/slack/src/slack.ts");
+    assert.equal(plan.mode, "source", path);
+    assert.deepEqual(plan.jobs, [{ suite: "parity" }]);
+    assert.ok(plan.tests.includes("./tests/runtime/shared.test.ts"));
+    assert.ok(plan.tests.includes("./tests/runtime/plugins/slack.test.ts"));
+    assert.ok(plan.tests.every((test) => !/\s/.test(test)));
   }
   for (const diff of [
     "",
-    "M\0README.md",
     "D\0tests/runtime/old.test.ts\0",
     "D\0plugins/lark/src/bridge.ts\0",
     "D\0skills/intake-task/SKILL.md\0",
@@ -221,19 +225,71 @@ test("any shared, unknown or unsafe path requires full CI even in a mixed PR", (
     "D\0packages/core/src/main.ts\0A\0docs/main.md\0",
     "T\0README.md\0",
   ]) {
-    assert.equal(selectChecks(diff).mode, "full", diff);
+    const plan = selectChecks(diff);
+    assert.deepEqual(plan.jobs, [{ suite: "parity" }], diff);
+    assert.ok(!plan.tests.includes("./tests/runtime/old.test.ts"));
   }
+  assert.throws(() => selectChecks("M\0README.md"), /incomplete/i);
+  assert.throws(() => selectChecks("M\0"), /incomplete/i);
 });
 
-test("full CI runs the entire runtime suite once alongside parity", () => {
-  const full = changed(".github/workflows/ci.yml");
-  assert.deepEqual(full.jobs, [{ suite: "runtime" }, { suite: "parity" }]);
+test("the same mixed PR runs selected tests on develop and the full suite on main", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "ci-branches-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("../scripts/ci-checks.mjs", import.meta.url));
+  const run = (base) => {
+    const output = join(cwd, base);
+    execFileSync(process.execPath, [script], {
+      cwd,
+      stdio: "pipe",
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_EVENT_NAME: "pull_request",
+        GITHUB_BASE_REF: base,
+        GITHUB_OUTPUT: output,
+      },
+    });
+    return readFileSync(output, "utf8");
+  };
+  const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
+  const commit = (message) =>
+    git("-c", "user.name=fixture", "-c", "user.email=test@example.org", "commit", "--no-gpg-sign", "-m", message);
+  git("init", "-q");
+  writeFileSync(join(cwd, "README.md"), "Base");
+  git("add", "README.md");
+  commit("base");
+  assert.throws(() => run("develop"), /HEAD\^1/);
+  for (const path of [
+    ".github/workflows/ci.yml",
+    "plugins/lark/src/bridge.ts",
+    "packages/messaging/src/flow.ts",
+    "tests/runtime/old-state/worker-resume.ts",
+    "tests/runtime/shared.test.ts",
+    "scripts/build.ts",
+  ]) {
+    mkdirSync(join(cwd, dirname(path)), { recursive: true });
+    writeFileSync(join(cwd, path), "fixture");
+  }
+  git("add", ".");
+  commit("mixed PR");
+  const develop = run("develop");
+  assert.match(develop, /^mode=source$/m);
+  assert.doesNotMatch(develop, /"suite":"runtime"/);
+  assert.match(develop, /tests\/runtime\/lark\b/);
+  assert.match(develop, /tests\/runtime\/plugins\b/);
+  assert.match(develop, /tests\/runtime\/build-profiles.test.ts/);
+  assert.match(run("main"), /^mode=full$/m);
+  writeFileSync(join(cwd, "README.md"), "Updated");
+  git("add", "README.md");
+  commit("docs only");
+  assert.match(run("develop"), /^mode=docs$/m);
+  assert.match(run("main"), /^mode=full$/m);
   const runtime = jobs.test.steps.filter((step) => step.if === "matrix.suite == 'runtime'");
   assert.deepEqual(runtime.map((step) => step.run), ["bun run test:runtime"]);
   assert.ok(jobs.test.steps.some((step) => step.if === "matrix.suite == 'parity'" && step.run === "bun run parity"));
 });
 
-test("main and unavailable PR history both select the complete matrix", (t) => {
+test("main pushes and PRs without a known base select the complete matrix", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "ci-checks-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const script = fileURLToPath(new URL("../scripts/ci-checks.mjs", import.meta.url));
@@ -253,9 +309,9 @@ test("main and unavailable PR history both select the complete matrix", (t) => {
     const lines = readFileSync(output, "utf8").split("\n");
     assert.ok(lines.includes("mode=full"));
     const matrix = JSON.parse(lines.find((line) => line.startsWith("jobs=")).slice(5));
-    assert.deepEqual(matrix, changed(".github/workflows/ci.yml").jobs);
+    assert.deepEqual(matrix, [{ suite: "runtime" }, { suite: "parity" }]);
     assert.equal(jobs.test["runs-on"], "ubuntu-latest");
-    assert.match(readFileSync(summary, "utf8"), event === "push" ? /main/ : /diff/);
+    assert.match(readFileSync(summary, "utf8"), event === "push" ? /main/ : /base/);
   }
 });
 
