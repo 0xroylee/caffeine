@@ -32,8 +32,6 @@ const attempt = <A>(path: string, f: () => A) =>
   Effect.try({ try: f, catch: (cause) => error(path, cause) });
 export const exclusiveCreate = (path: string, text: string) =>
   attempt(path, () => writeFileSync(path, text, { flag: "wx", mode: 0o600 }));
-export const hardLinkPin = (source: string, path: string) =>
-  attempt(path, () => linkSync(source, path));
 export const claimPublicationSync = (path: string) =>
   attempt(path, () => closeSync(openSync(path, "wx", 0o600)));
 export const createTextOnce = (path: string, text: string) =>

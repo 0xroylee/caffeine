@@ -36,6 +36,7 @@ When publishing a PR to Caffeine, use [label-pr-by-area](skills/label-pr-by-area
 - Derive setup, acceptance checks and evidence from the target project. Keep stack-specific helpers conditional. Verify reusable workflow changes against a different kind of project before treating them as general defaults.
 
 - State the observable outcome. Edit the skill or stage reference that owns the decision. Keep the entry point short and link shared rules from their owner.
+- Put new guidance in the existing page that owns the topic. Add a Markdown file only when it serves a distinct reader task, is loaded by a tool or workflow, or preserves evidence used for verification. Make its use discoverable through a link, a documented loading convention, or the consuming code. When retiring a feature or workflow, remove Markdown that has no remaining use.
 - Check the callers before changing a skill name, feature ID, verdict or worker contract. For worker changes, check both the [Codex profile](agents/codex/feature-map-sync.toml) and [Claude Code profile](agents/claude/feature-map-sync.md). For invocation changes, check the skill's metadata and [Claude settings](.claude/settings.json).
 - When a mapped outcome, entry point, check or relationship changes, follow the [map sync procedure](skills/deliver-task/references/implement.md#sync-an-existing-product-map) before freezing the candidate. Map review is read-only. An explicit sync owns only the assigned map pages.
 
