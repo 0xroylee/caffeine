@@ -2,13 +2,15 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
 import type { SavedJob } from "@caffeine/core/jobs/store";
 
 test("Paseo launches a pinned Codex role and rejects a label match with a different mode", async () => {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-paseo-role-")));
   const previousPath = process.env.PATH;
+  const placementKeys = ["PASEO_AGENT_ID", "PASEO_WORKSPACE_ID", "PASEO_AGENT_CWD"] as const;
+  const previousPlacement = placementKeys.map(key => [key, process.env[key]] as const);
   const calls = join(directory, "calls");
   const mode = join(directory, "mode");
   const legacy: SavedJob = {
@@ -38,13 +40,21 @@ else print({});
 `, { mode: 0o700 });
   try {
     process.env.PATH = directory + ":" + previousPath;
+    for (const key of placementKeys) delete process.env[key];
     await paseoRuntime.launch(legacy);
     await paseoRuntime.launch(job);
     writeFileSync(mode, "auto-review");
     expect((await paseoRuntime.find(job))?.target).toBe("agent");
     writeFileSync(mode, "auto");
     await expect(paseoRuntime.find(job)).rejects.toThrow("route differs");
-    const [plain, routed, lookup] = readFileSync(calls, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    process.env.PASEO_AGENT_ID = "invoker";
+    process.env.PASEO_WORKSPACE_ID = "workspace";
+    process.env.PASEO_AGENT_CWD = directory;
+    await paseoRuntime.launch(legacy);
+    process.env.PASEO_AGENT_CWD = dirname(directory);
+    await paseoRuntime.launch(legacy);
+    const recorded = readFileSync(calls, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    const [plain, routed, lookup] = recorded;
     const prefix = ["run", "--cwd", directory, "--title", "caffeine/j-role", "--provider"];
     const suffix = ["--no-wait", "Reply only READY j-role. Use no tools and wait for the next message.",
       "--host", "127.0.0.1:6767", "--json"];
@@ -52,7 +62,16 @@ else print({});
     expect(routed).toEqual([...prefix, "codex", "--model", "gpt-6.2-sol", "--thinking", "medium",
       "--mode", "auto-review", "--label", "caffeine.job=j-role", "--label", "caffeine.role=build", ...suffix]);
     expect(lookup).toEqual(["ls", "--global", "--all", "--label", "caffeine.job=j-role", "--host", "127.0.0.1:6767", "--json"]);
+    expect(recorded.slice(-2)).toEqual([
+      plain,
+      ["run", "--cwd", directory, "--new-workspace", "local", "--title", "caffeine/j-role",
+        "--provider", "claude", "--mode", "auto", ...suffix],
+    ]);
   } finally {
+    for (const [key, value] of previousPlacement) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     if (previousPath === undefined) delete process.env.PATH;
     else process.env.PATH = previousPath;
     rmSync(directory, { recursive: true, force: true });
