@@ -71,6 +71,7 @@ export type Binding = {
   generation: string | null;
   endpoint: string | null;
   processId?: number;
+  workspaceId?: string;
 };
 const adoptedJobPrefix = "j-adopt-";
 
@@ -229,11 +230,15 @@ export function workerSettings(native?: Backend, standalone?: Backend | "default
     throw new Error("Specify a valid Herdr session and timeout between 1000 and 60000 ms.");
   if (herdr.enabled && validatePi("herdr") && (!herdr.provider || !herdr.model))
     throw new Error("Set the Herdr Pi provider and model in workers.yaml.");
-  if (paseo.host && !/^(?:127\.0\.0\.1|localhost):[0-9]+$/.test(paseo.host))
+  if (paseo.host && !isPaseoLoopback(paseo.host))
     throw new Error("Paseo jobs require the local daemon or an explicit loopback endpoint.");
   // Check commands belong to the host. Only their resolved argv is saved on a
   // delivery, so changing the default file cannot redirect a resumed run.
   return { selected, paseo, herdr, orca, orcaChecksFile: orcaRaw.checksFile, configPath: path } as const;
+}
+
+export function isPaseoLoopback(host: string) {
+  return /^(?:127\.0\.0\.1|localhost):[0-9]+$/.test(host);
 }
 
 export type PaseoProfile = Extract<Runtime, { backend: "paseo" }>;

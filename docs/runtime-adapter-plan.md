@@ -155,6 +155,20 @@ Retrying the same start key returns the original job even if the default has cha
 
 **Proof of acceptance and completion.** For Paseo, find the unique matching input in the bound agent's timeline. Record `messageId` for a `user_message` or `callId` for a completed `agent_message` tool call. Check the text view first and the full timeline when the input is absent. Correlate the timeline and any native session evidence by the bound session and unique operation marker. Keep the Paseo and native message IDs in separate fields. A Paseo continuation received a different timeline ID from its Pi entry in the sandbox. For Herdr, read the Pi session file reported by the integration and match the user entry containing `[caffeine <jobId>/<op> <nonce>]`. Completion requires a result attributable to that entry and a fresh settled observation. Leave completion pending when intervening activity makes attribution ambiguous. Treat `prompt --wait` and terminal text as observations.
 
+### Retire a cross-checkout Paseo job
+
+Keep the worker available while you still need follow-ups. When its operations are complete, get the bound agent ID from `caffeine job status JOB --json`. Verify that you have the agent you intend to retire, then archive that agent with `paseo archive AGENT_ID` on the job's host. Add `--host HOST` when the job pins an explicit endpoint.
+
+Run `caffeine job status JOB --workspace-cleanup` for a standalone job. The flag requires complete receipts from the initial operation through the last follow-up. On the saved Paseo host, both agent listings must confirm the workspace launch label. Role launches must also have their original job and role labels. Ordinary launches omit those two labels. A second agent claiming the same job blocks cleanup even when it belongs to a different workspace. Inspect must agree on the bound agent's archived status, timestamp, route, and absolute checkout.
+
+The workspace must be active and local, and its path must match the saved checkout. A second local workspace at the same physical checkout blocks cleanup even when its path uses a symlink. Caffeine checks all agents and background workspaces, then reads `paseo terminal ls --all --json` to confirm the workspace has no terminals. Paseo stops workspace terminals during archival, including when the archive command omits `--force`.
+
+If the evidence agrees, Caffeine prints one `paseo workspace archive` command. With `--json`, it returns the command in `archiveCommand`. A refusal exits 3.
+
+Review the exact workspace and any work you need to keep before running the proposed command in the same Paseo host context. Rerun the check if agents or terminals may have changed. Caffeine performs no archival.
+
+Older jobs lack the launch label. To check a leftover manually, inspect the saved agent ID on its original host and list workspaces with `paseo workspace ls --background --json`. Check agent membership with `paseo ls --global --all --json` and terminal membership with `paseo terminal ls --all --json` on that same host. Confirm the exact workspace ID and checkout, preserve any remaining work, and archive only the workspace you can establish is safe to retire.
+
 ## History and older Paseo compatibility
 
 Lark rows in `implementation_jobs` are listed as `lark:<owner>/<repo>#<issue>`, owned by Paseo, with the identity `run_id`. They are read in place with no migration and no rewrite. Older agent records with no `persistence` or `workspaceId` keep the current board rules, and a missing field cannot establish ownership. Legacy handoffs with no `deliveryVersion` keep their existing refusal. Claims made before run-length routing keep their replay rule. Attribution across systems keeps the board's rule. A Paseo Pi session shows as "also open in Herdr" only when exactly one pane matches both the checkout and the session path and exactly one saved record claims that path. Work is never routed by checkout, title prefix or first match. [Saved-record rules](../plugins/lark/src/board-view.ts)

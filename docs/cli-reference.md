@@ -165,6 +165,7 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine job list` | Jobs on this host, with runtime and status. Excludes jobs adopted for heartbeat notifications. |
 | `caffeine job start --role ROLE --key KEY --brief FILE [--routes PIN]` | Start a Paseo job from a pinned or resolved worker route. See [Run local jobs](runtime-adapter-plan.md#run-local-jobs). |
 | `caffeine job status JOB` | Show the job's status and the saved provider, model, effort, and mode for a role-based start |
+| `caffeine job status JOB --workspace-cleanup` | Propose one native archive command for an eligible [retired Paseo job](runtime-adapter-plan.md#retire-a-cross-checkout-paseo-job) |
 | `caffeine board --run <run-directory> --snapshot` | Plain text progress, blockers, and decisions for one run |
 | `caffeine runtime list` | Show detected tools and versions, the linked default and supported operations |
 | `caffeine runtime link NAME` | Set the machine default in `~/.config/caffeine/host.json`. Use `later` to defer or omit the name for an interactive prompt. |

@@ -111,7 +111,7 @@ test("heartbeat pins the run runtime and reports status and permission changes o
   expect(readJobs(f.jobs).jobs[0]?.operation?.state).toBe("completed");
 });
 
-test("job list hides the heartbeat receiving job and keeps ordinary jobs visible", () => {
+test("job list and Workers snapshots hide heartbeat receivers and keep ordinary jobs visible", () => {
   const f = fixture();
   f.baseline();
   const { job } = f.get("run/heartbeat.json");
@@ -153,7 +153,14 @@ test("job list hides the heartbeat receiving job and keeps ordinary jobs visible
 
   const status = f.cli("job", "status", job, "--json");
   expect(status.status, status.stderr).toBe(0);
-  expect(JSON.parse(status.stdout).id).toBe(job);
+  expect(JSON.parse(status.stdout)).toMatchObject({ id: job, operation: { state: "completed", input: "input-0" } });
+  expect(readJobs(f.jobs).jobs.map(row => row.id).sort()).toEqual([job, ordinaryId].sort());
+
+  const snapshot = f.cli("board", "--view", "workers", "--snapshot");
+  expect(snapshot.status, snapshot.stderr).toBe(0);
+  expect(snapshot.stdout).toContain(ordinaryId);
+  expect(snapshot.stdout).not.toContain(job);
+  expect(snapshot.stdout).not.toContain("receipt input-0");
 });
 
 test("registration uses required checks or an explicit runtime and refuses unsupported adapters", () => {

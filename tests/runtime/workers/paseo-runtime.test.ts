@@ -64,7 +64,7 @@ else print({});
     expect(lookup).toEqual(["ls", "--global", "--all", "--label", "caffeine.job=j-role", "--host", "127.0.0.1:6767", "--json"]);
     expect(recorded.slice(-2)).toEqual([
       plain,
-      ["run", "--cwd", directory, "--new-workspace", "local", "--title", "caffeine/j-role",
+      ["run", "--cwd", directory, "--new-workspace", "local", "--label", "caffeine.local-workspace=j-role", "--title", "caffeine/j-role",
         "--provider", "claude", "--mode", "auto", ...suffix],
     ]);
   } finally {
@@ -186,6 +186,7 @@ test("Paseo finds a checkout listed relative to HOME", () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-paseo-home-")));
   const checkout = join(home, "project");
   const listedCwd = join(home, "listed-cwd");
+  const inspectedCwd = join(home, "inspected-cwd");
   mkdirSync(checkout);
   const job = {
     id: "j-home", checkout, pane: null,
@@ -198,18 +199,20 @@ if (action === "ls") {
   console.log(JSON.stringify([{ id: "agent", name: "caffeine/j-home",
     cwd: fs.readFileSync(${JSON.stringify(listedCwd)}, "utf8"), archivedAt: null }]));
 } else if (action === "inspect") {
-  console.log(JSON.stringify({ Cwd: process.cwd(), Provider: "pi", Status: "idle" }));
+  console.log(JSON.stringify({ Cwd: fs.readFileSync(${JSON.stringify(inspectedCwd)}, "utf8"), Provider: "pi", Status: "idle" }));
 } else {
   console.log(JSON.stringify({ items: [{ type: "assistant_message", text: "READY j-home" }] }));
 }
 `, { mode: 0o700 });
   // Bun caches its home directory, so start the fixture with HOME already set.
-  const find = (cwd: string) => {
+  const find = (cwd: string, expected = checkout, inspected = expected) => {
     writeFileSync(listedCwd, cwd);
+    writeFileSync(inspectedCwd, inspected);
     const result = spawnSync(process.execPath, ["-e", `
-import { paseoReply, paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
-console.log(JSON.stringify(await paseoRuntime.find(JSON.parse(process.argv[1]))));
-`, JSON.stringify(job)], {
+import { paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
+try { console.log(JSON.stringify(await paseoRuntime.find(JSON.parse(process.argv[1])))); }
+catch (error) { console.log(JSON.stringify({ error: error.message })); }
+`, JSON.stringify({ ...job, checkout: expected })], {
       cwd: import.meta.dirname,
       env: { ...process.env, HOME: home, PATH: home + ":" + process.env.PATH },
       encoding: "utf8",
@@ -220,6 +223,13 @@ console.log(JSON.stringify(await paseoRuntime.find(JSON.parse(process.argv[1])))
   try {
     expect(find("~/project")?.target).toBe("agent");
     expect(find("~/other")).toBeNull();
+    expect(find("~")).toBeNull();
+    expect(find("~other", home)).toBeNull();
+    expect(find("project")).toBeNull();
+    expect(find("~", home)).toMatchObject({ target: "agent" });
+    expect(find("~", home, checkout)).toMatchObject({ error: expect.stringContaining("route differs") });
+    expect(find("~", home, "~")).toMatchObject({ error: expect.stringContaining("route differs") });
+    expect(find("~", home)).toMatchObject({ target: "agent" });
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
