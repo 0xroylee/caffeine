@@ -52,7 +52,7 @@ caffeine blueprint preview project:fast-ship --repo . --json
 caffeine blueprint run project:fast-ship --repo . --runtime paseo --task /path/to/task.json --brief /path/to/confirmed-brief.txt --run /path/to/new-run
 ```
 
-`--runtime` wins over task settings. Task settings win over the Blueprint, followed by the committed repository preference, linked machine default and Paseo. Role settings layer host, repository, Blueprint and task in that order. The run saves its effective choices for resume. Use `caffeine route ls --blueprint project:fast-ship --repo .` to inspect the route layers before pinning them.
+`--runtime` wins over task settings, the named Blueprint, the committed repository preference, the machine default set by `caffeine runtime link NAME`, and the sole installed runtime, in that order. If no preference applies and zero or multiple runtimes are installed, a new run exits 3. Role settings layer host, repository, Blueprint and task in that order. The run saves its effective choices for resume. Older pins without a runtime field resume on Paseo. Use `caffeine route ls --blueprint project:fast-ship --repo .` to inspect the route layers before pinning them.
 
 Preview shows the requested route and effective settings. On Paseo, add `--check` to compare the model and effort with the local catalog. Effort stays strict unless a role opts in with `effortDowngrade: true`. If fast mode is unavailable, the role uses normal speed and records a warning when picked. API-billed routes require approval. Herdr and Orca use per-role Claude Code, Codex or Pi settings when explicitly selected. Legacy local Pi profiles still work. Named or linked review and triage use the selected runtime. `--direct` selects the direct Claude judge.
 

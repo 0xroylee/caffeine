@@ -10,7 +10,7 @@ A runtime owns the worker session. Caffeine owns the delivery rules. Check the r
 
 ## New delivery
 
-Use the explicit task runtime first, then the selected Blueprint, committed repository preference, linked default, and Paseo. Treat “deliver this with Herdr” as a runtime request. A language version, model or request to view a terminal does not select the runtime. Put a requested runtime in the [task settings](../../intake-task/references/repo-config.md#runtime-selection). For a confirmed local change follow [local delivery](#local-delivery). Otherwise check the same baseline and task file you will pin.
+Use the explicit task runtime first, then the selected Blueprint, committed repository preference, linked default, and the sole installed runtime. When several runtimes are installed and none are selected, use `caffeine runtime link NAME` or choose one for the task. When no runtime is installed and none is selected, the check exits 3. Treat “deliver this with Herdr” as a runtime request. A language version, model or request to view a terminal does not select the runtime. Put a requested runtime in the [task settings](../../intake-task/references/repo-config.md#runtime-selection). For a confirmed local change follow [local delivery](#local-delivery). Otherwise check the same baseline and task file you will pin.
 
 ```sh
 caffeine runtime check --repo "$product_repo" --base "$baseline_sha" --task "$task_settings"

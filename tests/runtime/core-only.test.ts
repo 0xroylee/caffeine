@@ -1,5 +1,6 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
+import { runtimeTools } from "./fixtures/runtime-tools.ts";
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
@@ -112,15 +113,12 @@ for (const profile of ["minimal", "core-only"]) {
       assert.ok(manifest.split("\n").includes("runtime/workers/herdr-submit.ts"));
       assert.equal(existsSync(join(dir, "runtime/lark")), false);
       const tools = join(dir, "bin");
-      mkdirSync(tools);
-      for (const runtime of ["herdr", "orca"]) {
-        writeFileSync(join(tools, runtime), '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho "fixture 1.0"\n', { mode: 0o755 });
-      }
+      runtimeTools(tools, ["paseo"]);
       const run = (...args: string[]) =>
         execFileSync("node", args, {
           cwd: dir,
           encoding: "utf8",
-          env: { PATH: `${tools}:${process.env.PATH}`, HOME: dir },
+          env: { PATH: `${tools}:${process.env.PATH}`, HOME: dir, XDG_CONFIG_HOME: join(dir, "config") },
         });
       for (const path of [
         "runtime/workers/job.mjs",
@@ -151,6 +149,7 @@ for (const profile of ["minimal", "core-only"]) {
         join(dir, ".config/caffeine/workers.yaml"),
         JSON.stringify({ schemaVersion: 1, backends: { herdr: pi, orca } }),
       );
+      runtimeTools(tools, ["paseo", "herdr", "orca"]);
       for (const name of ["paseo", "herdr", "orca"]) {
         const result = run(
           "runtime/workers/runtime.mjs",

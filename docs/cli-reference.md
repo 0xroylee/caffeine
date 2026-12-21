@@ -104,7 +104,7 @@ Coffee Bean Factory is now Caffeine. For a Git installation, run `bean update` o
 
 On a fresh interactive install, choose Paseo, Herdr, Orca or Set up later. Set `CAFFEINE_RUNTIME` to `paseo`, `herdr`, `orca` or `later` to answer in an unattended install. Without an answer or terminal, setup is deferred until you link a runtime. Updates preserve your choice.
 
-A new delivery uses an explicit runtime, then the selected Blueprint, the committed repository preference, the linked machine default, and Paseo. Saved runs use their original pin. Paseo handles existing managed handoffs and forks. Herdr and Orca accept a [confirmed handoff](#authorize-a-host-pr) for a fresh same-repository branch.
+A new delivery started with `caffeine blueprint run delivery` checks the command line first, followed by the task, selected Blueprint, committed repository preference, linked machine default and sole installed runtime. With multiple runtimes installed and no choice, the command exits 3, lists them and points to `caffeine runtime link NAME`. With none installed and no choice, it exits 3 and reports that none were found. Saved runs use their original pin. Paseo handles existing managed handoffs and forks. Herdr and Orca accept a [confirmed handoff](#authorize-a-host-pr) for a fresh same-repository branch.
 
 Use `CAFFEINE_HOME` and `CAFFEINE_REPO` to customize the installer. The old `COFFEE_BEAN_HOME` and `COFFEE_BEAN_REPO` still work. For runtime settings, replace the `COFFEE_` prefix with `CAFFEINE_`. The new names take precedence.
 
@@ -154,19 +154,31 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine upgrade rollback --version DIGEST` | Select a saved Blueprint for future runs |
 | `caffeine board --repo . --snapshot` | Show the active upgrade and latest policy-bound benchmark on the terminal board |
 | `caffeine workflow paseo current --run <run-directory> --settings <settings-file>` | Inspect the current stage, [recovery guidance](model-performance.md#recover-a-failed-checkpoint) and remaining review budget |
+| `caffeine heartbeat tick --run DIR` | Read the coordinator's status and permission wait once. See [Register a heartbeat](#register-a-heartbeat). |
+| `caffeine heartbeat run --run DIR --every 20m --expires-in 12h` | Repeat the tick until the run ends or the loop expires. A second loop exits immediately. |
 | `caffeine delivery status --run <run-directory>` | Inspect a local [Paseo or Herdr delivery](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) or [Orca delivery](orca.md), its checkpoint, stage and remaining budget |
 | `caffeine board --run <run-directory> --view blueprint --snapshot` | Show the checkpoint, active stage and next steps for a saved run |
 | `caffeine board --view performance` | Compare delivery and coding trial outcomes by model. [Metrics and opt-in adaptive routing](model-performance.md) |
 | `caffeine performance import FILE` / `caffeine performance report` | Import a matched trial or read the saved results without changing model defaults |
 | `caffeine board` | Terminal view of the workflow, active workers, and local jobs |
 | `caffeine job list` | Jobs on this host, with the runtime and status of each one |
+| `caffeine job start --role ROLE --key KEY --brief FILE [--routes PIN]` | Start a Paseo job from a pinned or resolved worker route. See [Run local jobs](runtime-adapter-plan.md#run-local-jobs). |
+| `caffeine job status JOB` | Show the job's status and the saved provider, model, effort, and mode for a role-based start |
 | `caffeine board --run <run-directory> --snapshot` | Plain text progress, blockers, and decisions for one run |
 | `caffeine runtime list` | Show detected tools and versions, the linked default and supported operations |
 | `caffeine runtime link NAME` | Set the machine default in `~/.config/caffeine/host.json`. Use `later` to defer or omit the name for an interactive prompt. |
-| `caffeine runtime check --for local` | Check compatibility with reviewed local delivery using the linked default. Use `--repo DIR` to include the repository preference. |
+| `caffeine runtime check --for local` | Check compatibility with reviewed local delivery using the linked default or the sole installed runtime. Use `--repo DIR` to include the repository preference. |
 | `caffeine runtime check --repo .` | Whether the committed runtime supports managed delivery. This reads settings without contacting a daemon. |
 | `caffeine route ls --repo .` | Each role's agent, model, effort, and source of each setting |
 | `caffeine route ls --repo . --check` | Local Paseo's provider and model availability for each role. This cannot prove a login works or a worker will launch. |
+
+### Register a heartbeat
+
+On the first call, add `--coordinator ID --notify ID` with the Paseo coordinator and the session that started the run. If the run has no recorded runtime, add `--runtime paseo`. Later calls use the same sessions. Herdr and Orca need session adoption support before they can register.
+
+Each tick prints a JSON line such as `{"status":"idle","waiting":false}`. The first tick records the baseline. When the status or permission wait changes, the heartbeat sends a prompt through the job store. A busy receiving session can receive the latest pending change on a later tick. A second loop prints `{"status":"already-running"}` and exits.
+
+Use intervals between 1 and 60 minutes and a positive expiry of at most 24 hours. The loop skips missed ticks.
 
 ## FAQ
 

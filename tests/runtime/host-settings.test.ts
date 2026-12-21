@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { runtimeTools } from "./fixtures/runtime-tools.ts";
 import { test } from "bun:test";
 
 const cli = join(import.meta.dirname, "../../runtime/workers/runtime.mjs");
@@ -42,6 +43,18 @@ test("runtime link gets detected versions without contacting a host", () => {
       runtime: "herdr", linked: true, operations: ["delivery", "local", "job"], detected: true, version: "herdr 0.9.0",
     });
     assert.match(output.runtimes[2].reason, /orca.*PATH/);
+  } finally { f.cleanup(); }
+});
+
+test("deferring the machine default still allows the sole installed runtime", () => {
+  const f = fixture();
+  try {
+    runtimeTools(f.home, ["paseo"]);
+    assert.equal(f.run("link", "later").status, 0);
+    assert.deepEqual(f.read().runtime, { default: null, decided: true });
+    assert.deepEqual(f.run("check"), {
+      status: 0, output: { compatible: true, purpose: "delivery", runtime: "paseo" },
+    });
   } finally { f.cleanup(); }
 });
 

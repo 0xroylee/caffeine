@@ -1,4 +1,7 @@
 import { test, expect } from "bun:test";
+import { machineRuntime } from "@caffeine/core/shared/runtime-selection";
+import { effectiveRuntime } from "@caffeine/core/workflow/named-blueprints";
+import { runtimeTools } from "../fixtures/runtime-tools.ts";
 import { triggeredRun } from "@caffeine/core/workflow/trigger";
 import { escalate } from "@caffeine/core/routes/pick";
 import { advise } from "@caffeine/core/workflow/advisory";
@@ -21,7 +24,8 @@ function fixture() {
   mkdirSync(workerState);
   const env: NodeJS.ProcessEnv = { HOME: root, XDG_CONFIG_HOME: xdg, PATH: `${bin}:${process.env.PATH}`, TMPDIR: root,
     CAFFEINE_WORKER_STATE: workerState };
-  for (const path of [bin, host, config]) mkdirSync(path, { recursive: true });
+  runtimeTools(bin, ["paseo"]);
+  for (const path of [host, config]) mkdirSync(path, { recursive: true });
   for (const role of ["coordinator-long", "build", "plan", "review"]) {
     const dir = join(config, "workers", role);
     mkdirSync(dir, { recursive: true });
@@ -63,6 +67,29 @@ function json(result: SpawnSyncReturns<string>, status = 0) {
   expect([result.status, result.status === status ? "" : result.stderr + result.stdout]).toEqual([status, ""]);
   return JSON.parse(result.stdout);
 }
+
+const unexpectedMachineCall = () => { throw new Error("Unexpected machine selection"); };
+
+test("machine selection requires a link when installed runtimes are ambiguous", () => {
+  const check = (linked: Parameters<typeof machineRuntime>[0], installed: Parameters<typeof machineRuntime>[1]) =>
+    effectiveRuntime({ linked: () => machineRuntime(linked, installed) });
+  const unlinked = () => undefined;
+  expect(() => check(unlinked, () => [])).toThrow(/none of paseo, herdr or orca is installed/);
+  expect(check(unlinked, () => ["orca"])).toEqual({ name: "orca", source: "installed" });
+  expect(check(() => "herdr", unexpectedMachineCall)).toEqual({ name: "herdr", source: "linked" });
+  expect(() => check(unlinked, () => ["paseo", "herdr"]))
+    .toThrow("No runtime is selected. Installed: paseo, herdr. Run caffeine runtime link NAME.");
+});
+
+test("task, Blueprint, repository and saved pin choices bypass machine selection", () => {
+  const linked = unexpectedMachineCall;
+  expect(effectiveRuntime({ explicit: "orca", blueprint: "herdr", repo: "paseo", linked }))
+    .toEqual({ name: "orca", source: "explicit" });
+  expect(effectiveRuntime({ blueprint: "herdr", repo: "paseo", linked }))
+    .toEqual({ name: "herdr", source: "blueprint" });
+  expect(effectiveRuntime({ repo: "herdr", linked })).toEqual({ name: "herdr", source: "repo" });
+  expect(effectiveRuntime({ pin: {}, explicit: "orca", linked })).toEqual({ name: "paseo", source: "pin" });
+});
 
 test("named preview uses committed graph and layers task, Blueprint, repository and linked settings", () => {
   const f = fixture();
@@ -261,6 +288,7 @@ test("named delivery uses the linked default and named scheduled runs have indep
   const f = fixture();
   try {
     f.commit({ ship: delivery });
+    expect(json(f.preview("ship")).runtime).toEqual({ name: "paseo", source: "installed" });
     const host = join(f.host, "host.json");
     writeFileSync(host, '{"schemaVersion":1,"runtime":{"default":"herdr","decided":true}}');
     const refused = f.start("ship", join(f.root, "disabled"),

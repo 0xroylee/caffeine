@@ -67,7 +67,7 @@ case ${1:-} in
         fi
         exec node "$repo/runtime/workflow/$command_name.mjs" "$@"
         ;;
-    job|runtime|delivery)
+    job|runtime|delivery|heartbeat)
         command_name=$1
         shift
         if ! command -v node >/dev/null 2>&1; then
@@ -137,6 +137,7 @@ case ${1:-} in
         echo "       caffeine delivery start|resume|status|correct (see caffeine delivery --help)"
         echo "       caffeine delivery start [--pr-handoff FILE] [options]"
         echo "       caffeine job [command] (see caffeine job --help)"
+        echo "       caffeine heartbeat tick|run --run DIR (see caffeine heartbeat --help)"
         echo "       caffeine bench check|init|harvest [--repo DIR] (harvest: --pr N [options])"
         echo "       caffeine performance import FILE | report [--suite NAME] [--json]"
         echo "       caffeine score --pr N [--pr N ...] [options] | report [--repo DIR] [--json]"

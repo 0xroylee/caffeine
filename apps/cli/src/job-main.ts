@@ -3,11 +3,18 @@ import { IncompatibleRuntime, selectRuntime } from "@caffeine/core/shared/runtim
 import { larkViews } from "@caffeine/core/shared/lark-views";
 import { parseArgs } from "node:util";
 import { listJobs, resumeJob, sendJob, startJob, statusJob } from "@caffeine/delivery/jobs";
-import { Refused } from "@caffeine/core/jobs/runtime";
+import { Refused, workerSettings } from "@caffeine/core/jobs/runtime";
 import type { JobView } from "@caffeine/core/jobs/store";
+import { localPaseo } from "@caffeine/core/routes/catalog";
+import { loadHostRoutes } from "@caffeine/core/routes/host";
+import { pick } from "@caffeine/core/routes/pick";
+import { resolveRoutes, workerRoles, type RoleId } from "@caffeine/core/routes/resolve";
+import { paseoJobProfile, readRoutesPin } from "@caffeine/delivery/native-route";
+import { machineName } from "./machine-runtime.ts";
 
 const usage = `Usage:
   caffeine job start --key KEY --brief FILE [--checkout DIR] [--backend paseo|herdr|orca] [--pane ID]
+  caffeine job start --role ROLE --key KEY --brief FILE [--routes PIN] [--checkout DIR] [--backend paseo]
   caffeine job send JOB --key KEY PROMPT
   caffeine job status JOB
   caffeine job resume JOB
@@ -17,8 +24,11 @@ Add --json for structured output.`;
 
 function display(view: JobView) {
   const op = view.operation;
+  const route = view.route;
   return [
     `${view.id}  ${view.owner}  ${view.target ?? "unbound"}  ${view.status}`,
+    ...(route ? [[`route ${route.role}`, [route.provider, route.model].filter(Boolean).join(" "), route.effort, route.mode]
+      .filter(Boolean).join(" · ")] : []),
     ...(op ? [`operation ${op.seq} ${op.state}${op.input ? " · receipt " + op.input : ""}`] : []),
     ...(op?.failure || view.reason ? [op?.failure ?? view.reason] : []),
     ...(view.observedAt ? ["observed " + view.observedAt] : []),
@@ -29,13 +39,25 @@ function display(view: JobView) {
   ].join("\n");
 }
 
+function profileForRole(role: RoleId, pin?: string) {
+  const host = workerSettings(undefined, "paseo").paseo;
+  if (pin === undefined)
+    return paseoJobProfile(host, resolveRoutes({ host: loadHostRoutes() })[role].route, role);
+  const { routes, evaluate } = readRoutesPin(pin);
+  if (evaluate) throw new Refused("Paseo job roles require a Paseo routes pin.");
+  const selected = pick(pin, routes, { role }, localPaseo).roles[role];
+  if (selected?.status !== "selected" || !selected.route)
+    throw new Refused(selected?.reason ?? `No authorized route for ${role}. Use caffeine route pick to inspect the pin.`);
+  return paseoJobProfile(host, selected.route, role);
+}
+
 const [action, ...args] = process.argv.slice(2);
 const structured = args.includes("--json");
 try {
   if (!action || action === "--help" || action === "-h") console.log(usage);
   else {
     const allowed = {
-      start: ["key", "brief", "checkout", "backend", "pane"],
+      start: ["key", "brief", "checkout", "backend", "pane", "role", "routes"],
       send: ["key"],
       status: [],
       resume: [],
@@ -85,14 +107,23 @@ try {
         const brief = value("brief");
         const pane = value("pane");
         const backend = value("backend");
+        const role = value("role") as RoleId | undefined;
+        const routes = value("routes");
         if (id || !key || !brief) throw new Refused("Pass --key and --brief.");
         const selected = backend === undefined ? undefined : selectRuntime(backend, "job");
+        if (role !== undefined && !workerRoles.includes(role)) throw new Refused("Choose a worker role: " + workerRoles.join(", ") + ".");
+        if (role !== undefined && (pane !== undefined || (selected && selected !== "paseo")))
+          throw new Refused("--role uses Paseo and cannot be combined with --pane or a non-Paseo --backend.");
+        if (routes !== undefined && role === undefined) throw new Refused("--routes requires --role.");
+        const managed = role === undefined ? undefined : profileForRole(role, routes);
         view = await startJob({
           key,
+          defaultBackend: machineName,
           content: readFileSync(brief, "utf8"),
           checkout: value("checkout") ?? process.cwd(),
           ...(selected ? { backend: selected } : {}),
           ...(pane ? { pane } : {}),
+          ...(managed ? { managed } : {}),
         });
       } else if (action === "send") {
         const key = value("key");

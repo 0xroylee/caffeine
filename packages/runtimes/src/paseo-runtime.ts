@@ -3,15 +3,16 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Schema from "effect/Schema";
-import { json, Refused } from "@caffeine/core/jobs/runtime";
+import { adoptedJobId, decodeRuntime, json, Refused } from "@caffeine/core/jobs/runtime";
 import { isReadyReply } from "@caffeine/core/routes/verify/ready";
-import type { Binding, JobIdentity, RuntimeAdapter } from "@caffeine/core/jobs/runtime";
+import type { Binding, JobIdentity, PaseoProfile, RuntimeAdapter } from "@caffeine/core/jobs/runtime";
 
 const reply = Schema.decodeUnknownSync(
   Schema.Struct({
     Cwd: Schema.String,
     Provider: Schema.String,
     Status: Schema.String,
+    PendingPermissions: Schema.optionalKey(Schema.Unknown),
     Model: Schema.optionalKey(Schema.String),
     Thinking: Schema.optionalKey(Schema.String),
     Mode: Schema.optionalKey(Schema.String),
@@ -55,16 +56,27 @@ function call(job: JobIdentity, args: string[], timeout?: number) {
   );
 }
 
+function modeFor(runtime: PaseoProfile) {
+  if (runtime.provider === "pi") return undefined;
+  return runtime.mode ?? (runtime.provider === "claude" ? (runtime.advisory ? "plan" : "auto") :
+    "auto-review");
+}
+
 function inspect(job: JobIdentity, binding: Binding) {
   const info = reply(call(job, ["inspect", binding.target]));
   if (job.runtime.backend !== "paseo") throw new Error("Expected a Paseo job.");
+  if (job.id === adoptedJobId(job.runtime, binding)) {
+    if (info.Cwd !== job.checkout) throw new Refused("Paseo agent checkout differs from the adopted session's checkout.");
+    return info;
+  }
   const model = job.runtime.model;
+  const mode = modeFor(job.runtime);
   if (
     info.Cwd !== job.checkout ||
     info.Provider !== job.runtime.provider ||
     (model && info.Model !== model) ||
     (job.runtime.thinking && info.Thinking !== job.runtime.thinking) ||
-    (job.runtime.provider === "claude" && info.Mode !== (job.runtime.advisory ? "plan" : "auto"))
+    (mode !== undefined && info.Mode !== mode)
   )
     throw new Refused("Paseo agent route differs from the job's pinned route.");
   return info;
@@ -76,9 +88,31 @@ function log(job: JobIdentity, binding: Binding, preflight = false) {
   ).items;
 }
 export const paseoRuntime: RuntimeAdapter = {
+  async adopt(target, host) {
+    const job: JobIdentity = {
+      id: target,
+      checkout: process.cwd(),
+      runtime: { backend: "paseo", enabled: true, host, provider: "claude" },
+      pane: null,
+    };
+    const info = reply(call(job, ["inspect", target]));
+    const runtime = decodeRuntime({
+      ...job.runtime,
+      provider: info.Provider,
+      ...(info.Model ? { model: info.Model } : {}),
+      ...(info.Thinking ? { thinking: info.Thinking } : {}),
+      ...(info.Mode ? { mode: info.Mode } : {}),
+    });
+    return {
+      checkout: info.Cwd,
+      runtime,
+      binding: { target, session: null, generation: null, endpoint: null },
+    };
+  },
   async launch(job) {
     if (job.runtime.backend !== "paseo") throw new Error("Expected a Paseo job.");
     const { model, thinking, provider } = job.runtime;
+    const mode = modeFor(job.runtime);
     call(job, [
       "run",
       "--cwd",
@@ -89,14 +123,16 @@ export const paseoRuntime: RuntimeAdapter = {
       provider,
       ...(model ? ["--model", model] : []),
       ...(thinking ? ["--thinking", thinking] : []),
-      ...(provider === "claude" ? ["--mode", job.runtime.advisory ? "plan" : "auto"] : []),
+      ...(mode === undefined ? [] : ["--mode", mode]),
+      ...(job.runtime.role ? ["--label", "caffeine.job=" + job.id, "--label", "caffeine.role=" + job.runtime.role] : []),
       "--no-wait",
       `Reply only ${ready(job)}. Use no tools and wait for the next message.`,
     ]);
   },
   async find(job) {
-    const hits = namedAgents(call(job, ["ls", "--global", "--all"])).filter(
-      (agent) => (agent.name === title(job) || agent.name === "coffee-bean/" + job.id) && agent.cwd === job.checkout,
+    const role = job.runtime.backend === "paseo" && job.runtime.role;
+    const hits = namedAgents(call(job, ["ls", "--global", "--all", ...(role ? ["--label", "caffeine.job=" + job.id] : [])])).filter(
+      (agent) => agent.cwd === job.checkout && (role || agent.name === title(job) || agent.name === "coffee-bean/" + job.id),
     );
     if (hits.length !== 1 || !hits[0] || hits[0].archivedAt != null) return null;
     const binding = { target: hits[0].id, session: null, generation: null, endpoint: null };
@@ -110,8 +146,14 @@ export const paseoRuntime: RuntimeAdapter = {
     return binding;
   },
   async observe(job, binding) {
-    const status = inspect(job, binding).Status;
-    return { status, at: new Date().toISOString(), send: status === "idle" };
+    const { Status: status, PendingPermissions: pending } = inspect(job, binding);
+    const waiting = Array.isArray(pending) ? pending.length > 0 : !!pending;
+    return {
+      status,
+      at: new Date().toISOString(),
+      send: status === "idle" && !waiting,
+      ...(waiting ? { waiting: "permission" } : {}),
+    };
   },
   async submit(job, binding, prompt) {
     if (inspect(job, binding).Status !== "idle") throw new Refused("Paseo worker is busy.");
