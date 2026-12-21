@@ -1,22 +1,25 @@
 import { setting } from "../shared/environment.ts";
 import { hostPath, packageRoot } from "../shared/paths.ts";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import * as Schema from "effect/Schema";
 import { parse } from "yaml";
-import { selectRuntime } from "../shared/runtime-selection.ts";
+import { selectRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
 import type { SavedJob } from "./store.ts";
 
 const Paseo = Schema.Struct({
   backend: Schema.Literal("paseo"),
   enabled: Schema.Boolean,
   host: Schema.NullOr(Schema.String),
-  provider: Schema.Literals(["claude", "pi"]),
+  provider: Schema.Literals(["claude", "codex", "pi"]),
   advisory: Schema.optionalKey(Schema.Literal(true)),
   model: Schema.optionalKey(Schema.String),
   thinking: Schema.optionalKey(Schema.String),
+  mode: Schema.optionalKey(Schema.String),
+  role: Schema.optionalKey(Schema.String),
 });
 const delivery = Schema.optionalKey(
   Schema.Struct({
@@ -68,16 +71,22 @@ export type Binding = {
   endpoint: string | null;
   processId?: number;
 };
+export function adoptedJobId(runtime: Runtime, binding: Binding) {
+  const endpoint = runtime.backend === "paseo" ? runtime.host : binding.endpoint;
+  return "j-adopt-" + createHash("sha256").update(JSON.stringify([runtime.backend, endpoint, binding.target])).digest("hex");
+}
 export type Observation = {
   status: string;
   at: string;
   send: boolean;
+  waiting?: "permission";
   lastStatus?: string;
   lastAt?: string;
 };
 export type Receipt = { input: string; output: string | null; interrupted?: true };
 export type NativeDispatch = { admit(publish: () => void): boolean; beforeSpawn?: () => void; resetAfterAbort?: () => void };
 export type RuntimeAdapter = {
+  adopt?(target: string, host: string | null): Promise<{ checkout: string; runtime: Runtime; binding: Binding }>;
   launch(job: SavedJob, dispatch?: NativeDispatch): Promise<void>;
   find(job: SavedJob, recover?: {
     maxAttempts: number;
@@ -145,7 +154,7 @@ function obj(value: unknown): Record<string, unknown> {
     throw new Error("Expected a mapping in workers.yaml.");
   return value as Record<string, unknown>;
 }
-export function workerSettings(native?: Backend, standalone?: Backend | "default") {
+export function workerSettings(native?: Backend, standalone?: Backend | "default", fallback?: () => RuntimeName) {
   const path =
     setting("WORKER_CONFIG") ?? hostPath(join(homedir(), ".config"), "workers.yaml");
   let raw: Record<string, unknown>;
@@ -158,12 +167,13 @@ export function workerSettings(native?: Backend, standalone?: Backend | "default
     raw = { schemaVersion: 1 };
   }
   if (raw.schemaVersion !== 1) throw new Error("Expected workers.yaml schemaVersion 1.");
-  const selected = selectRuntime(raw.defaultBackend ?? "paseo", "job");
+  const selected = selectRuntime(raw.defaultBackend ?? fallback?.() ?? "paseo", "job");
   const backends = obj(raw.backends ?? {});
   const paseoRaw = obj(backends.paseo ?? {});
   const herdrRaw = obj(backends.herdr ?? {});
   const orcaRaw = obj(backends.orca ?? {});
   if (paseoRaw.advisory !== undefined) throw new Error("Advisory profiles are assigned by caffeine blueprint.");
+  if (paseoRaw.role !== undefined) throw new Error("Paseo job roles are assigned by caffeine job start.");
   if (paseoRaw.mode !== undefined && paseoRaw.mode !== "auto")
     throw new Error("Paseo Claude jobs use auto mode.");
   if ([herdrRaw, orcaRaw].some(raw => raw.harness !== undefined || raw.effort !== undefined || raw.fast !== undefined))
@@ -172,11 +182,13 @@ export function workerSettings(native?: Backend, standalone?: Backend | "default
     throw new Error("Delivery identities are assigned by caffeine delivery.");
   if (herdrRaw.kinds !== undefined && JSON.stringify(herdrRaw.kinds) !== '["pi"]')
     throw new Error("The Herdr adapter supports Pi.");
+  const paseoOptions = { ...paseoRaw };
+  delete paseoOptions.mode;
   const paseo = Schema.decodeUnknownSync(Paseo)({
     enabled: true,
     host: null,
     provider: "claude",
-    ...paseoRaw,
+    ...paseoOptions,
     backend: "paseo",
   });
   const herdrOptions = { ...herdrRaw };
@@ -217,6 +229,7 @@ export function workerSettings(native?: Backend, standalone?: Backend | "default
   return { selected, paseo, herdr, orca, orcaChecksFile: orcaRaw.checksFile, configPath: path } as const;
 }
 
+export type PaseoProfile = Extract<Runtime, { backend: "paseo" }>;
 export type HerdrProfile = Extract<Runtime, { backend: "herdr" }>;
 export type PiProfile = Extract<Runtime, { backend: "herdr" | "orca" }>;
 export function nativeHarness(profile: Runtime) {

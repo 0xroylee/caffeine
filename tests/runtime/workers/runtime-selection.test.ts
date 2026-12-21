@@ -5,21 +5,58 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "bun:test";
+import { runtimeTools } from "../fixtures/runtime-tools.ts";
 import { checkAcceptance } from "@caffeine/core/intake-task/checkpoint-review";
+import { readPrHandoff } from "@caffeine/delivery/host-publication";
 import { createPaseoDelivery } from "@caffeine/messaging/paseo-delivery";
 
 const caffeine = join(import.meta.dirname, "../../../scripts/caffeine");
 
-function stubTools(directory: string, ...names: string[]) {
-  mkdirSync(directory, { recursive: true });
-  for (const name of names) {
-    writeFileSync(join(directory, name), '#!/bin/sh\n[ "$1" = --version ] || exit 1\nprintf "fixture 1.0\n"\n', { mode: 0o755 });
+const runtimeCli = join(import.meta.dirname, "../../../runtime/workers/runtime.mjs");
+
+test("runtime list shows coordinator support for the matching adapter", () => {
+  const home = mkdtempSync(join(tmpdir(), "caffeine-runtime-capabilities-"));
+  try {
+    runtimeTools(home, ["paseo", "herdr", "orca"]);
+    const result = spawnSync(caffeine, ["runtime", "list", "--json"], {
+      env: { HOME: home, XDG_CONFIG_HOME: home, PATH: home + ":" + process.env.PATH },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const { runtimes } = JSON.parse(result.stdout);
+    assert.deepEqual(runtimes.filter((item: { operations: string[] }) =>
+      item.operations.includes("coordinator"),
+    ).map((item: { runtime: string }) => item.runtime), ["paseo"]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
   }
-}
+});
+test("host PR handoff directs fork pull requests to Paseo", () => {
+  const checkout = mkdtempSync(join(tmpdir(), "caffeine-fork-handoff-"));
+  try {
+    const git = (...args: string[]) => execFileSync("/usr/bin/git", args, { cwd: checkout });
+    git("init", "-q", "--template=");
+    git("remote", "add", "origin", "https://github.com/dev/native.git");
+    const handoff = join(checkout, "handoff.json");
+    const target = { repo: "org/native", issueUrl: "https://github.com/org/native/issues/42", base: "main" };
+    writeFileSync(handoff, JSON.stringify({ ...target, permissions: { commit: true, push: true, publish: true } }));
+    assert.throws(() => readPrHandoff(handoff, checkout, false), {
+      message: "The PR handoff repository does not match the checkout's push remote. Herdr and Orca open same-repository pull requests. A fork pull request requires Paseo.",
+    });
+    git("remote", "set-url", "origin", "https://github.com/org/native.git");
+    assert.deepEqual(readPrHandoff(handoff, checkout, false), target);
+  } finally {
+    rmSync(checkout, { recursive: true, force: true });
+  }
+});
+
 test("one delivery command switches from Paseo to Orca with trusted host checks", () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "caffeine-runtime-switch-")));
   const repo = join(home, "project"), state = join(home, "state");
   const config = join(home, "workers.yaml"), task = join(home, "task.json");
+  const tools = join(home, "bin");
+  runtimeTools(tools, ["paseo", "orca"]);
+  const path = `${tools}:${process.env.PATH}`;
   const brief = join(home, "brief"), checks = join(home, "checks.json");
   const commands = { test: ["node", "--test"] };
   const orca = {
@@ -31,7 +68,7 @@ test("one delivery command switches from Paseo to Orca with trusted host checks"
   const start = (name: string, ...args: string[]) => {
     const result = spawnSync(caffeine, ["blueprint", "run", "delivery", "--repo", repo,
       "--task", task, "--brief", brief, "--run", join(home, name), "--json", ...args], {
-      cwd: repo, encoding: "utf8", env: { HOME: home, PATH: process.env.PATH,
+      cwd: repo, encoding: "utf8", env: { HOME: home, XDG_CONFIG_HOME: join(home, "config"), PATH: path,
         CAFFEINE_WORKER_CONFIG: config, CAFFEINE_WORKER_STATE: state },
     });
     return JSON.parse(result.stdout);
@@ -50,7 +87,7 @@ test("one delivery command switches from Paseo to Orca with trusted host checks"
     writeFileSync(task, JSON.stringify(request));
     assert.equal(start("paseo").runtime, "paseo");
     const link = spawnSync(caffeine, ["runtime", "link", "orca"], {
-      cwd: repo, env: { HOME: home, PATH: process.env.PATH }, encoding: "utf8",
+      cwd: repo, env: { HOME: home, XDG_CONFIG_HOME: join(home, "config"), PATH: path }, encoding: "utf8",
     });
     assert.equal(link.status, 0, link.stderr);
     writeFileSync(task, JSON.stringify({requiredChecks: request.requiredChecks}));
@@ -103,7 +140,7 @@ repositories: []
 workerDefaults: {model: auto}
 `;
     const tools = join(home, "bin");
-    stubTools(tools, "herdr", "orca");
+    runtimeTools(tools, ["paseo"]);
     const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], {
       env: { HOME: home, PATH: process.env.PATH }, stdio: "pipe",
     });
@@ -121,7 +158,7 @@ workerDefaults: {model: auto}
     const run = (...args: string[]) => {
       const result = spawnSync(caffeine, ["runtime", ...args, "--json"], {
         cwd: repo, encoding: "utf8",
-        env: { HOME: home, PATH: `${tools}:${process.env.PATH}`, CAFFEINE_WORKER_CONFIG: workers },
+        env: { HOME: home, XDG_CONFIG_HOME: join(home, "config"), PATH: `${tools}:${process.env.PATH}`, CAFFEINE_WORKER_CONFIG: workers },
       });
       return { status: result.status, output: JSON.parse(result.stdout) };
     };
@@ -131,6 +168,7 @@ workerDefaults: {model: auto}
     const previousPin = '{"required_checks":[]}\n';
     writeFileSync(pin, previousPin);
     assert.equal(run("check", "--repo", ".").output.runtime, "paseo");
+    runtimeTools(tools, ["paseo", "herdr", "orca"]);
     assert.equal(run("link", "herdr").status, 0);
     writeFileSync(workers, "schemaVersion: 1\n");
     const disabled = local();
@@ -167,14 +205,17 @@ workerDefaults: {model: auto}
 });
 
 test("runtime checks reflect local configuration without starting jobs or touching a host", () => {
-  const home = mkdtempSync(join(tmpdir(), "caffeine-runtimes-"));
+  const root = mkdtempSync(join(tmpdir(), "caffeine-runtimes-"));
+  const home = join(root, "home");
   try {
+    mkdirSync(home);
     const config = join(home, "workers.yaml");
-    const tools = join(home, "bin");
+    const tools = join(root, "bin");
+    runtimeTools(tools, ["paseo"]);
     const run = (...args: string[]) =>
       spawnSync(caffeine, ["runtime", "check", "--json", ...args], {
         encoding: "utf8",
-        env: { HOME: home, PATH: `${tools}:${process.env.PATH}`, CAFFEINE_WORKER_CONFIG: config },
+        env: { HOME: home, XDG_CONFIG_HOME: join(home, "config"), PATH: `${tools}:${process.env.PATH}`, CAFFEINE_WORKER_CONFIG: config },
       });
     assert.deepEqual(JSON.parse(run().stdout), {
       runtime: "paseo",
@@ -222,15 +263,104 @@ backends:
     assert.equal(run("--pin", pin).status, 3);
     assert.notEqual(spawnSync(caffeine, ["route", "ls", "--pin", pin]).status, 0);
     writeFileSync(config, `schemaVersion: 1\nbackends:\n  orca: {enabled: true, dedicated: true, userDataPath: ${home}, statusExtension: ${home}/status.ts, provider: test, model: fixture, tools: [read, edit]}\n`);
-    stubTools(tools, "orca");
+    runtimeTools(tools, ["paseo", "orca"]);
     assert.equal(JSON.parse(run("--for", "local", "--runtime", "orca").stdout).runtime, "orca");
     assert.equal(JSON.parse(run("--for", "job", "--runtime", "orca").stdout).runtime, "orca");
     assert.equal(run("--runtime", "orca").status, 0);
     writeFileSync(pin, "{}");
     assert.notEqual(run("--pin", pin).status, 0);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("runtime check detects only working binaries and preserves explicit and saved choices", () => {
+  const home = mkdtempSync(join(tmpdir(), "caffeine-machine-runtime-"));
+  const tools = join(home, "bin");
+  const env = { HOME: home, XDG_CONFIG_HOME: join(home, "config"), PATH: tools };
+  const run = (...args: string[]) => {
+    const result = spawnSync(process.execPath, [runtimeCli, ...args, "--json"], { env, encoding: "utf8" });
+    return { status: result.status, output: JSON.parse(result.stdout) };
+  };
+  try {
+    mkdirSync(tools);
+    assert.deepEqual(run("check"), { status: 3, output: {
+      compatible: false, error: "No runtime is selected and none of paseo, herdr or orca is installed.",
+    } });
+    runtimeTools(tools, ["paseo"]);
+    for (const purpose of ["delivery", "job"]) {
+      assert.deepEqual(run("check", "--for", purpose), {
+        status: 0, output: { runtime: "paseo", purpose, compatible: true },
+      });
+    }
+
+    runtimeTools(tools, ["paseo", "herdr"]);
+    for (const purpose of ["delivery", "job"]) {
+      assert.deepEqual(run("check", "--for", purpose), { status: 3, output: {
+        compatible: false, error: "No runtime is selected. Installed: paseo, herdr. Run caffeine runtime link NAME.",
+      } });
+    }
+    assert.deepEqual(run("check", "--runtime", "orca"), {
+      status: 0, output: { runtime: "orca", purpose: "delivery", compatible: true },
+    });
+    const pin = join(home, "pin.json");
+    writeFileSync(pin, '{"required_checks":[]}');
+    assert.deepEqual(run("check", "--pin", pin), {
+      status: 0, output: { runtime: "paseo", purpose: "delivery", compatible: true },
+    });
+
+    const brief = join(home, "brief");
+    writeFileSync(brief, "Check machine selection");
+    const repo = join(home, "repo");
+    mkdirSync(repo);
+    const git = (...args: string[]) => execFileSync("git", [
+      "-C", repo, "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+      "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args,
+    ], { env: { ...env, PATH: process.env.PATH } });
+    git("init", "-q", "--template=");
+    git("commit", "-qm", "fixture", "--allow-empty");
+    const directory = join(home, "run");
+    const task = join(home, "task.json");
+    writeFileSync(task, '{"requiredChecks":["unit"]}');
+    const blueprint = spawnSync(caffeine, [
+      "blueprint", "run", "delivery", "--repo", repo, "--brief", brief, "--task", task, "--run", directory, "--json",
+    ], { env: { ...env, PATH: `${tools}:${process.env.PATH}` }, encoding: "utf8" });
+    assert.equal(blueprint.status, 3, blueprint.stdout + blueprint.stderr);
+    assert.match(JSON.parse(blueprint.stdout).error, /Installed: paseo, herdr/);
+    assert.equal(existsSync(directory), false);
+
+    assert.equal(run("link", "herdr").status, 0);
+    assert.deepEqual(run("check"), {
+      status: 0, output: { runtime: "herdr", purpose: "delivery", compatible: true },
+    });
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("unusual machine configuration paths produce a JSON result without a stack trace", () => {
+  const root = mkdtempSync(join(tmpdir(), "caffeine-runtime-paths-"));
+  const tools = join(root, "bin");
+  try {
+    runtimeTools(tools, ["paseo"]);
+    mkdirSync(join(root, "target", "child"), { recursive: true });
+    symlinkSync(join(root, "target", "child"), join(root, "alias"), "dir");
+    for (const paths of [
+      { XDG_CONFIG_HOME: "relative", HOME: root },
+      { XDG_CONFIG_HOME: join(root, "alias") + "/..", HOME: root },
+      { XDG_CONFIG_HOME: join(root, "missing"), HOME: root },
+      { XDG_CONFIG_HOME: join(root, "missing") },
+      { HOME: "relative" },
+      { HOME: join(root, "alias") + "/.." },
+      { HOME: join(root, "missing") },
+    ]) {
+      const result = spawnSync(process.execPath, [runtimeCli, "check", "--json"], {
+        cwd: root, env: { ...paths, PATH: tools }, encoding: "utf8",
+      });
+      assert.ok(result.status === 0 || result.status === 3, result.stderr);
+      assert.equal(result.stderr, "");
+      assert.equal(result.stdout.trim().split("\n").length, 1);
+      assert.equal(JSON.parse(result.stdout).compatible, result.status === 0);
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test("Lark blocks unsupported or ambiguous delivery choices before provisioning", async () => {

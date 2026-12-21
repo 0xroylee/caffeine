@@ -1,5 +1,6 @@
 import { hostPath } from "../shared/paths.ts";
 import { deliveryRuntime } from "../shared/runtime-selection.ts";
+import type { RuntimeName } from "../shared/runtime-selection.ts";
 import { loadHostRoutes } from "../routes/host.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -8,10 +9,19 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { Data, Effect } from "effect";
 import { createTextOnce, readJson } from "../shared/files.ts";
-import { exec } from "../shared/process.ts";
 import { coordinatorModel } from "./coordinator-route.ts";
 import { resolveRoutes } from "../routes/resolve.ts";
 import { deliveryError, initialDeliveryProgram } from "./initial-delivery.ts";
+import type { Activity } from "./initial-delivery.ts";
+
+type CoordinatorMatch = { id?: unknown; agentId?: unknown; workspaceId?: string };
+type CoordinatorLaunch = { workspace: string; title: string; provider: string; model: string; effort: string; token: string };
+export type CoordinatorActions = {
+  find(titles: string[], host: string | null): Effect.Effect<CoordinatorMatch[], unknown>;
+  launch(request: CoordinatorLaunch, host: string | null): Effect.Effect<unknown, unknown>;
+  send(runId: string, packet: string, host: string | null): Effect.Effect<unknown, unknown>;
+  activity(runId: string, host: string | null): Effect.Effect<Activity, unknown>;
+};
 
 export class DispatchError extends Data.TaggedError("DispatchError")<{
   message: string;
@@ -35,17 +45,6 @@ function create(file: string, text: string) {
 }
 function createOnce(file: string, value: unknown) {
   return create(file, JSON.stringify(value) + "\n");
-}
-function paseo(args: string[]) {
-  return exec("paseo", args, { timeout: 30_000, maxBuffer: 32 * 1024 * 1024 }).pipe(
-    Effect.mapError((error) => failure(error.cause ?? error)),
-    Effect.flatMap((stdout) =>
-      Effect.try({
-        try: () => JSON.parse(stdout.replace(/^Using workspace [^\r\n]+\r?\n/, "")),
-        catch: failure,
-      }),
-    ),
-  );
 }
 function validId(value: unknown): string {
   if (typeof value !== "string" || !value.trim() || value !== value.trim())
@@ -104,7 +103,7 @@ function input() {
   return { v, runLength, sending, deliveryOnly: sending || v["check-delivery"], waitMs };
 }
 
-export const dispatchProgram = Effect.gen(function* () {
+export const dispatchProgram = (resolve: (runtime: RuntimeName) => CoordinatorActions) => Effect.gen(function* () {
   const { v, runLength, sending, deliveryOnly, waitMs } = yield* Effect.try({
     try: input,
     catch: failure,
@@ -169,14 +168,13 @@ export const dispatchProgram = Effect.gen(function* () {
   }
 
   const host = v.host || process.env.PASEO_HOST || null;
-  const hostArgs = host ? ["--host", host] : [];
   const expected = { key, workspace: v.workspace, host, model: v.model, effort: v.effort };
   const attempt = randomUUID();
   const fresh =
     !deliveryOnly && (yield* createOnce(claimFile, { ...expected, ...(pin?.runtime ? { runtime: pin.runtime } : {}), runLength, attempt }));
   const claim: any = yield* read(claimFile);
   if (!claim) return yield* fail("Missing coordinator claim.");
-  yield* Effect.try({ try: () => deliveryRuntime(claim.runtime), catch: failure });
+  const actions = yield* Effect.try({ try: () => resolve(deliveryRuntime(claim.runtime)), catch: failure });
   if (runLength !== undefined && claim.runLength !== runLength)
     return yield* fail("Handoff differs from the pinned run length.");
   for (const [field, value] of Object.entries(expected)) {
@@ -205,7 +203,7 @@ export const dispatchProgram = Effect.gen(function* () {
       if (marker.deliveryVersion !== 1)
         return yield* fail("Legacy handoff: reconcile the existing stage before sending.");
       return yield* initialDeliveryProgram(
-        { mode, runId, token, title, prefix, hostArgs, waitMs, assignment: v.assignment },
+        { mode, runId, token, title, prefix, waitMs, assignment: v.assignment },
         {
           read: (file) =>
             read(file).pipe(Effect.mapError((error) => deliveryError(error.cause))) as any,
@@ -213,7 +211,8 @@ export const dispatchProgram = Effect.gen(function* () {
             createOnce(file, receipt).pipe(Effect.mapError((error) => deliveryError(error.cause))),
           createTextOnce: (file, text) =>
             create(file, text).pipe(Effect.mapError((error) => deliveryError(error.cause))),
-          paseo: (args) => paseo(args).pipe(Effect.mapError((error) => deliveryError(error.cause))),
+          send: (runId, packet) => actions.send(runId, packet, host).pipe(Effect.mapError(deliveryError)),
+          activity: (runId) => actions.activity(runId, host).pipe(Effect.mapError(deliveryError)),
         },
       ).pipe(Effect.mapError((error) => failure(error.cause)));
     });
@@ -244,15 +243,12 @@ export const dispatchProgram = Effect.gen(function* () {
     });
   const lookup = () =>
     Effect.gen(function* () {
-      const agents: any = yield* paseo(["ls", "--all", "--global", "--json", ...hostArgs]);
-      const matches = yield* Effect.try({
-        try: () => agents.filter((agent: any) => [title, "coffee-bean/" + claim.attempt + "/coordinator/1"].includes(agent.title ?? agent.name)),
-        catch: failure,
-      });
+      const matches = yield* actions.find([title, "coffee-bean/" + claim.attempt + "/coordinator/1"], host)
+        .pipe(Effect.mapError(failure));
       if (matches.length > 1)
         return yield* fail("Multiple coordinators match this attempt. Inspect the handoff.");
-      if (matches.length) {
-        const agent = matches[0];
+      const agent = matches[0];
+      if (agent) {
         if (agent.workspaceId && agent.workspaceId !== claim.workspace)
           return yield* fail("Coordinator workspace mismatch.");
         return yield* save(agent.id ?? agent.agentId);
@@ -260,27 +256,14 @@ export const dispatchProgram = Effect.gen(function* () {
       return undefined;
     });
   if (fresh) {
-    const response: any = yield* paseo([
-      "run",
-      "--no-wait",
-      "--json",
-      ...hostArgs,
-      "--workspace",
-      claim.workspace,
-      "--title",
+    const id = yield* actions.launch({
+      workspace: claim.workspace,
       title,
-      "--provider",
-      resolveRoutes()[runLength === "long" ? "coordinator-long" : "coordinator-short"].route
-        .provider,
-      "--model",
-      claim.model,
-      ...(claim.effort === "none" ? [] : ["--thinking", claim.effort]),
-      "--mode",
-      "auto",
-      "Coordinator preflight. Reply exactly READY " +
-        token +
-        ". Use zero tools. Wait for the assignment.",
-    ]).pipe(
+      provider: resolveRoutes()[runLength === "long" ? "coordinator-long" : "coordinator-short"].route.provider,
+      model: claim.model,
+      effort: claim.effort,
+      token,
+    }, host).pipe(
       Effect.catch(() =>
         Effect.sync(() => {
           process.stderr.write("Paseo launch receipt unavailable; reconciling the same attempt.\n");
@@ -288,7 +271,7 @@ export const dispatchProgram = Effect.gen(function* () {
         }),
       ),
     );
-    if (response?.agentId) return yield* save(response.agentId);
+    if (id) return yield* save(id);
   }
   // A slow or dead owner may already have started the coordinator. Never launch on a lookup miss.
   const deadline = Date.now() + waitMs;

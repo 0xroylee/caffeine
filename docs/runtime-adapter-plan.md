@@ -47,7 +47,7 @@ Use `caffeine runtime check` before starting work. It reads settings locally, wi
 
 | Runtime | Lark and PR delivery | Local review | Local job |
 | --- | --- | --- | --- |
-| Paseo | Default | Existing workflow | Default |
+| Paseo | Default | Existing workflow | Claude or Pi |
 | Herdr | Confirmed handoff, fresh same-repo branch. Tested live with a local Git remote and a file-based publication plugin. GitHub PRs tested with a controlled double. | Claude Code, Codex or Pi in separate sessions | Pi 1.7.0, opt in via `workers.yaml` |
 | Orca | Confirmed handoff, fresh same-repo branch (fixture) | [Claude Code, Codex or Pi](orca.md) · fixture | Opt-in Pi only |
 
@@ -60,9 +60,9 @@ caffeine runtime check --for local --runtime herdr
 caffeine runtime check --for job --runtime herdr
 ```
 
-Without `--repo` or `--pin`, the delivery check tests a runtime name and defaults to Paseo. With `--repo`, the task file or explicit `--runtime` takes priority over the committed [factory runtime](../skills/intake-task/references/repo-config.md#runtime-selection). Use one override at a time. The check ignores uncommitted edits. On resume use the saved route or required-checks file. An older pin without a runtime continues on Paseo. The runtime check reads the runtime and rejects a delivery target that conflicts with the requested operation. The normal route, receipt and publication checks still apply.
+Without `--repo` or `--pin`, the delivery check uses `--runtime`, the linked machine default or the sole installed runtime, in that order. With no choice and multiple installed runtimes, it exits 3, lists the runtimes and points to `caffeine runtime link NAME`. With none installed it exits 3 and reports that none were found. An installed runtime must be on PATH and return a version successfully. With `--repo`, the task file or explicit `--runtime` takes priority over the committed [factory runtime](../skills/intake-task/references/repo-config.md#runtime-selection). Use one override at a time. The check ignores uncommitted edits. On resume use the saved route or required-checks file. An older pin without a runtime continues on Paseo. The runtime check reads the runtime and rejects a delivery target that conflicts with the requested operation. The normal route, receipt and publication checks still apply.
 
-For local jobs the check uses the requested runtime or the host’s `defaultBackend` in `workers.yaml`. Changing that default leaves managed delivery and existing jobs alone. Exit 0 means compatible, 3 means incompatible or disabled, and 1 indicates invalid arguments or a settings error. Add `--json` for machine-readable output. A refusal never starts a different runtime.
+For a new local job, the runtime comes from the command line, the host’s `defaultBackend` in `workers.yaml`, the machine default set by `caffeine runtime link NAME`, or the sole installed runtime, in that order. With no choice and zero or multiple installed runtimes, the command exits 3. A replayed start key uses its saved runtime when the backend is omitted. Exit 0 means compatible, 3 means incompatible or disabled, and 1 indicates invalid arguments or a settings error. Add `--json` for machine-readable output. A refusal never starts a different runtime.
 
 ## Local delivery on Paseo and Herdr
 
@@ -95,7 +95,7 @@ For either runtime, add `--checkpoints FILE` with an ordered JSON array of goals
 
 Use one clean, dedicated Git checkout for the run. Choose a trusted project and approved check commands. They execute on the host with the operator's permissions and can run project code. Keep the external run folder and worker state private. Run the CLI outside Herdr.
 
-Install Herdr's Pi integration with `herdr integration install pi`. Configure the host in `~/.config/caffeine/workers.yaml`. Replace the example provider and model with the authorized Pi route. The default backend for standalone jobs can remain Paseo.
+Install Herdr's Pi integration with `herdr integration install pi`. Configure the host in `~/.config/caffeine/workers.yaml`. Replace the example provider and model with the authorized Pi route. To choose Paseo for standalone jobs, set `defaultBackend: paseo` in that file.
 
 ```yaml
 schemaVersion: 1
@@ -139,6 +139,8 @@ Run the [opt-in end-to-end test](../tests/runtime/workers/herdr-delivery.py) fro
 
 Run `caffeine job --help` for syntax. The bundled CLI requires Node.js 24 or later. Set `CAFFEINE_WORKER_CONFIG` to your YAML file or use the default path shown below. The local job store uses SQLite in `CAFFEINE_WORKER_STATE`. Each job pins its checkout, backend, runtime options, worker binding and latest observation. Each operation stores its stable key, unique prompt marker, state and receipt. A transaction serializes request-key lookup and operation allocation. Conditional updates claim launch and send separately before the native calls.
 
+Use `caffeine job start --role build --key KEY --brief FILE` to launch the resolved Paseo worker route. Add `--routes PIN` to use a saved Paseo route and its recorded route approvals. Role starts support Claude, Codex, and Pi at standard speed. Set `fast: false` for a role such as the built-in `build` that defaults to fast mode. `caffeine job status JOB` shows the saved role, provider, model, effort, and mode. Paseo labels the agent with its job ID and role so a retry can find the same agent after a lost launch reply.
+
 ```
 Launch: new → attempted → bound | refused
         attempted + missing backend evidence → launch unknown
@@ -151,7 +153,7 @@ A disabled or unavailable worker refuses a new follow-up before saving it. Repla
 
 Retrying the same start key returns the original job even if the default has changed. New text under a saved key is refused. A job accepts one unresolved prompt at a time. Recovery reads evidence and never blindly replays a claimed effect. Unreadable data stays on disk. Herdr sends through a private Pi endpoint whose session ID and generation must match the binding saved for that operation. [Job store](../packages/core/src/jobs/store.ts) · [Pi endpoint](../runtime/workers/herdr-submit.ts)
 
-**Proof of acceptance and completion.** For Paseo, collect the unique matching `user_message` in the bound agent's timeline and record its `messageId`. Correlate the timeline and any native session evidence by the bound session and unique operation marker. Keep the Paseo and native message IDs in separate fields. A Paseo continuation received a different timeline ID from its Pi entry in the sandbox. For Herdr, read the Pi session file reported by the integration and match the user entry containing `[caffeine <jobId>/<op> <nonce>]`. Completion requires a result attributable to that entry and a fresh settled observation. Leave completion pending when intervening activity makes attribution ambiguous. Treat `prompt --wait` and terminal text as observations.
+**Proof of acceptance and completion.** For Paseo, find the unique matching input in the bound agent's timeline. Record `messageId` for a `user_message` or `callId` for a completed `agent_message` tool call. Check the text view first and the full timeline when the input is absent. Correlate the timeline and any native session evidence by the bound session and unique operation marker. Keep the Paseo and native message IDs in separate fields. A Paseo continuation received a different timeline ID from its Pi entry in the sandbox. For Herdr, read the Pi session file reported by the integration and match the user entry containing `[caffeine <jobId>/<op> <nonce>]`. Completion requires a result attributable to that entry and a fresh settled observation. Leave completion pending when intervening activity makes attribution ambiguous. Treat `prompt --wait` and terminal text as observations.
 
 ## History and older Paseo compatibility
 
@@ -263,7 +265,7 @@ The bundled CLI was exercised against Herdr 0.9.0, Paseo 0.20.3 and Pi 1.7.0 in 
 
 Paseo may strip trailing whitespace from a prompt file. The receipt check accepts the exact prompt or its right-trimmed form only when one user entry matches across both forms. It also covers a turn with 108 tool items and multiple assistant messages. It looks up the full text timeline and leaves completion pending if an intervening user message makes the result ambiguous. [Paseo receipt regression test](../tests/runtime/workers/paseo-runtime.test.ts)
 
-Baseline verification used Bun 1.4.4 and passed 10 existing tests for Herdr board attribution, Paseo delivery and worker interruption. [Herdr agent automation](https://herdr.dev/tui/docs/agent-automation/) · [Paseo CLI](https://paseo.sh/docs/cli)
+Baseline verification used Bun 1.4.4 and passed 10 existing tests for Herdr board attribution, Paseo delivery and worker interruption. [Herdr agent automation](https://herdr.dev/tui/docs/agent-automation/) · [Paseo CLI](https://paseo.sh/docs/cli) · [Runtime CLI comparison](runtime-cli-comparison.md)
 
 The saved Orca observations reproduced the hold decision in three trials.
 

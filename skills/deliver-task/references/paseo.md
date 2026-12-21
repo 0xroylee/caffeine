@@ -1,18 +1,24 @@
 # Paseo managed runtime
 
-Use this guide after [runtime selection](runtime.md) for managed delivery. `PASEO` denotes the executable resolved on the selected host. Keep its identity in the run record.
+Paseo hosts the coordinator and its sub-agents. Use this guide after [runtime selection](runtime.md). `PASEO` denotes the executable resolved on the selected host. Keep its identity in the run record.
 
-## Host and workspace
+## Setup
+
+### Host and workspace
 
 Resolve the Paseo CLI once: the execution host's configured CLI or `paseo` on PATH; on this Mac the bundled fallback is `/Applications/Paseo.app/Contents/Resources/bin/paseo`. Preserve the selected daemon (`--host` or `--home`, when applicable) across every command. Do not switch to a different daemon after a connection failure.
+
+Inside a Paseo agent, set `backends.paseo.host` in `workers.yaml` to the local daemon's `127.0.0.1:PORT` or `localhost:PORT`, with a numeric port and no URL scheme. The job adapter refuses to call Paseo without an explicit endpoint when `PASEO_HOST` or `PASEO_HOME` is set.
 
 Read installed `run`, `send`, `inspect`, `wait`, and workspace help. Run `PASEO provider diagnostic <provider> --json` and `PASEO provider models <provider> --thinking --json` for each selected provider. When Fast is selected, check the development model's Fast capability and verify the actual turn at launch. For Pi roles, also require `pi auth check --provider openai-codex --model <bare GPT model ID> --json` to report ready on the same host. If login is needed, ask the user to complete it without exposing credentials.
 
 Resolve the caller's workspace or match the requested directory with `PASEO workspace ls --json`. Pass the exact workspace ID at launch.
 
+Start each job from a coordinator whose Paseo workspace matches the job's checkout because `paseo run` defaults to the caller's workspace in an agent shell.
+
 Create a new worktree only under the [worktree reuse rules](kickoff.md#reuse-worktrees). Use `PASEO workspace create --isolation worktree --mode branch-off --base <ref> --new-branch <name>`.
 
-## Coordinator
+### Coordinator
 
 ```text
 PASEO run --no-wait --json --workspace <workspace_id> --title "<run>/coordinator/1" --provider claude --model <selected-coordinator-model> --thinking <selected-effort> --mode auto "<preflight prompt>"
@@ -22,9 +28,15 @@ Launch the coordinator in Paseo `auto` mode. In `default` mode, every first use 
 
 Record the Claude session ID from `runtimeInfo.sessionId` in `~/.paseo/agents/<slug>/<agent_id>.json`. Follow the [launch gate](launch-gate.md) before dispatch.
 
-A managed invoker watches the coordinator until the run ends with a Paseo heartbeat on its own agent using the `create_heartbeat` tool or `PASEO heartbeat create`, for example `--cron '*/20 * * * *' --expires-in 12h`. A background shell watcher stops after 2 hours in Claude Code, and a run usually lasts longer. Each heartbeat prompt checks the coordinator's status and pending permissions, answers the permissions under "Wait" in `launch-gate.md`, and reports changes to the user. A heartbeat that fires while the invoker is busy fails with "already has an active run" and does not run again. The next heartbeat runs normally. When the coordinator reports the end of the run, the invoker deletes the heartbeat with `delete_heartbeat`. The invoker records the heartbeat ID in the run record. An unmanaged invoker has no heartbeat. It tells the user that status checks occur when the user asks for them.
+A managed invoker registers the coordinator and its own receiving agent on the first tick.
 
-## Change effort or model
+```sh
+caffeine heartbeat tick --run "$run" --coordinator "$coordinator_agent_id" --notify "$invoker_agent_id"
+```
+
+Add `--runtime paseo` when the run has no recorded runtime. Schedule subsequent ticks with a Paseo heartbeat on the invoker using the prompt `caffeine heartbeat tick --run "$run"` with the saved run path. For a terminal loop, run `caffeine heartbeat run --run "$run" --every 20m --expires-in 12h`. A background shell watcher stops after 2 hours in Claude Code. The tick sends changes to the invoker, who answers permissions under [Wait](launch-gate.md#wait) and reports changes to the user. Record the Paseo heartbeat ID in the run record and use `delete_heartbeat` when the coordinator reports the end of the run. An unmanaged invoker has no heartbeat. It tells the user that status checks occur when the user asks for them.
+
+### Change effort or model
 
 For a managed owner, use Paseo `update_agent` on its recorded agent ID with `settings: {model: "claude-opus-5-5", thinkingOptionId: "high"}`, substituting any pinned overrides.
 
@@ -46,6 +58,6 @@ PASEO send <agent_id> --no-wait --json "/compact Preserve the objective, accepte
 PASEO wait <agent_id> --timeout 60 --json
 ```
 
-## Stop and archive
+### Stop and archive
 
 Stop only an owned agent with `PASEO stop <agent_id> --json`. Verify that its turn and commands have settled before running `PASEO archive <agent_id> --json`. Confirm the archive. Preserve unrelated agents and services.

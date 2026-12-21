@@ -1,6 +1,6 @@
-import { spawnSync } from "node:child_process";
+import { detect, machine, machineName, names } from "./machine-runtime.ts";
 import { createInterface } from "node:readline";
-import { linkedRuntime, readHost, writeHost } from "@caffeine/core/host/settings";
+import { readHost, writeHost } from "@caffeine/core/host/settings";
 import { resolveBaseline, resolveDeliveryCapability, resolveLocalConfig, resolveLocalDelivery, nativeDeliveryRoutes } from "@caffeine/core/intake-task/repo-config";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -12,7 +12,6 @@ import {
   IncompatibleRuntime,
   selectRuntime,
   runtimeName,
-  type RuntimeName,
 } from "@caffeine/core/shared/runtime-selection";
 import { workerSettings, localProfile, nativeWorkerProfile, Refused } from "@caffeine/core/jobs/runtime";
 
@@ -22,24 +21,10 @@ const usage = `Usage: caffeine runtime list [--json]
        caffeine runtime check --repo DIR [--base COMMIT] [--task FILE | --runtime NAME] [--json]
        caffeine runtime check --pin FILE [--json]
 Check Caffeine adapter support and local job settings without contacting a host.
-Use --for local for a reviewed local diff. Delivery defaults to Paseo when no runtime is selected.
+Use --for local for a reviewed local diff. New runs use the linked default or the sole installed runtime when no runtime is selected.
 Herdr and Orca support same-repository PR delivery with a confirmed handoff. Saved delivery pins take precedence on resume.`;
 
-const names = Object.keys(capabilities) as RuntimeName[];
 const hint = "Runtime not linked. Run caffeine runtime link.";
-
-function detect(runtime: RuntimeName) {
-  const options = { encoding: "utf8", timeout: 1000, killSignal: "SIGKILL", maxBuffer: 8192 } as const;
-  const found = spawnSync("/bin/sh", ["-c", 'command -v "$1"', "caffeine", runtime], options);
-  const binary = found.stdout?.trim();
-  if (found.status !== 0 || !binary)
-    return { detected: false, reason: `${runtime} was not found on PATH.` } as const;
-  const version = spawnSync(binary, ["--version"], options);
-  const output = (version.stdout?.trim() || version.stderr?.trim())?.split("\n")[0];
-  return version.status === 0 && output
-    ? { detected: true, version: output } as const
-    : { detected: false, reason: `${runtime} --version did not return a version.` } as const;
-}
 
 function list(json: boolean) {
   const host = readHost();
@@ -189,15 +174,17 @@ try {
             }
           : JSON.parse(readFileSync(values.task, "utf8"));
       const settings = purpose === "local"
-        ? resolveLocalConfig(repo, base, task, undefined, linkedRuntime)
-        : resolveDeliveryCapability(repo, base, task, linkedRuntime);
+        ? resolveLocalConfig(repo, base, task, undefined, machine)
+        : resolveDeliveryCapability(repo, base, task, machine);
       checkTarget(purpose, settings.workflow_policy?.delivery?.target);
-      runtime = selectRuntime(settings.runtime ?? "paseo", purpose);
-      native = purpose === "local" && runtime !== "paseo" && !!resolveLocalDelivery(repo, base, task, linkedRuntime).native;
+      runtime = selectRuntime(settings.runtime, purpose);
+      native = purpose === "local" && runtime !== "paseo" && !!resolveLocalDelivery(repo, base, task, machine).native;
     } else if (purpose !== "job") {
-      runtime = selectRuntime(values.runtime ?? linkedRuntime() ?? "paseo", purpose);
+      runtime = selectRuntime(values.runtime ?? machineName(), purpose);
     } else {
-      const settings = workerSettings(undefined, values.runtime === undefined ? "default" : selectRuntime(values.runtime, "job"));
+      const settings = values.runtime === undefined
+        ? workerSettings(undefined, "default", machineName)
+        : workerSettings(undefined, selectRuntime(values.runtime, "job"));
       runtime = selectRuntime(values.runtime ?? settings.selected, "job");
       if (!settings[runtime].enabled)
         throw new IncompatibleRuntime(runtime + " is disabled in workers.yaml.");

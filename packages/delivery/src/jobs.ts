@@ -33,10 +33,14 @@ const nativeRuntimes = {
   herdr: createTurnRuntime(nativeHosts.herdr),
   orca: createTurnRuntime(nativeHosts.orca),
 };
-async function adapter(job: SavedJob): Promise<RuntimeAdapter> {
-  if (job.runtime.backend === "paseo")
+export async function adapterFor(runtime: Backend): Promise<RuntimeAdapter> {
+  if (runtime === "paseo")
     return (await import("@caffeine/runtimes/paseo-runtime")).paseoPlugin.implementations.runtime;
-  return nativeHarness(job.runtime) ? nativeRuntimes[job.runtime.backend] : piRuntime(job.runtime.backend);
+  return piRuntime(runtime);
+}
+async function adapter(job: SavedJob): Promise<RuntimeAdapter> {
+  return job.runtime.backend !== "paseo" && nativeHarness(job.runtime)
+    ? nativeRuntimes[job.runtime.backend] : adapterFor(job.runtime.backend);
 }
 export { deliveryHosts, nativeLaunchAttempts, nativeReply };
 
@@ -200,6 +204,7 @@ export async function startJob(input: {
   key: string;
   content: string;
   backend?: Backend;
+  defaultBackend?: () => Backend;
   pane?: string;
   managed?: Runtime;
   initialAttempts?: number;
@@ -207,12 +212,18 @@ export async function startJob(input: {
 }) {
   validate(input.key, input.content);
   const checkout = realpathSync(input.checkout);
-  const runtime = input.managed ?? (() => {
-    const settings = workerSettings(undefined, input.backend ?? "default");
-    return settings[input.backend ?? settings.selected];
-  })();
   const store = openJobs(jobStatePath());
   try {
+    const saved = input.backend === undefined && input.managed === undefined
+      ? store.byKey(checkout, input.key)?.runtime
+      : undefined;
+    if (saved && saved.backend !== "paseo" && saved.delivery)
+      throw new Refused("Start key already belongs to a different job request.");
+    const runtime = input.managed ?? saved ?? (() => {
+      const settings = workerSettings(undefined, input.backend ?? "default",
+        input.backend === undefined ? input.defaultBackend : undefined);
+      return settings[input.backend ?? settings.selected];
+    })();
     const paneKey = input.pane === undefined ? null : jobPaneKey(runtime, input.pane);
     const occupied = paneKey ? store.paneOwner(paneKey) : undefined;
     if (occupied) await settleReservation(store, occupied);

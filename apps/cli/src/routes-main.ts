@@ -1,5 +1,4 @@
 import { linkedRuntime } from "@caffeine/core/host/settings";
-import { deliveryRuntime, runtimeName } from "@caffeine/core/shared/runtime-selection";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { Effect } from "effect";
@@ -10,21 +9,7 @@ import { appendEvents, CatalogFailure, pick, pinView, readEvents, selection, ver
 import { verifyRoute } from "@caffeine/core/routes/verify/index";
 import type { Route, ResolvedRoute, RoleId } from "@caffeine/core/routes/resolve";
 
-import { hostRouteEvaluator } from "@caffeine/delivery/native-route";
-
-function readPin(path: string, mode?: "check" | "verify") {
-  const pin = JSON.parse(readFileSync(path, "utf8"));
-  const routes = pin.routes as Record<RoleId, ResolvedRoute>;
-  if (!routes || typeof routes !== "object" || Array.isArray(routes)) throw new Error("Invalid routes pin.");
-  if (pin.nativePolicy !== undefined) {
-    const host = runtimeName(pin.nativePolicy);
-    if (host !== runtimeName(pin.runtime)) throw new Error("Invalid native routes pin.");
-    if (mode) throw new Error(`Route ${mode} is unavailable for native pins. Inspect the run's native worker evidence.`);
-    return { routes, evaluate: hostRouteEvaluator(host) };
-  }
-  deliveryRuntime(pin.runtime);
-  return { routes };
-}
+import { readRoutesPin } from "@caffeine/delivery/native-route";
 
 try {
   const [command, ...args] = process.argv.slice(2);
@@ -65,7 +50,7 @@ try {
   if (v["failed-attempt"] !== undefined && command !== "pick") throw new Error("Invalid failed reviewer attempt.");
   if (command === "pick") {
     if (!v.pin || v.repo || v.base || v.task || v.out || v.check || v.agent || v.token || v.provider || v.model || v.effort || v.mode || v.fast || (v.approve !== undefined && !/^\d+$/.test(v.approve))) throw new Error("Invalid pick options.");
-    const { routes, evaluate } = readPin(v.pin);
+    const { routes, evaluate } = readRoutesPin(v.pin);
     const result = pick(v.pin, routes, { role: v.role as RoleId | undefined, all: v.all, failed: v.failed, failedKind: v["failed-kind"], failedAttempt: v["failed-attempt"], reason: v.reason, approve: v.approve === undefined ? undefined : Number(v.approve), approval: v.approval, decline: v.decline, attempt: v.attempt }, localPaseo,
       evaluate);
     process.stdout.write(v.json ? JSON.stringify(result, null, 2) + "\n" : JSON.stringify(result) + "\n");
@@ -95,7 +80,7 @@ try {
     let pinned: Record<RoleId, ResolvedRoute> | undefined;
     if (v.pin) {
       if (!roleIds.includes(v.role as RoleId)) throw new Error("Invalid route role.");
-      pinned = readPin(v.pin, "verify").routes;
+      pinned = readRoutesPin(v.pin, "verify").routes;
       expected = verificationRoute(v.pin, pinned, v.role as RoleId, v.agent, v.token);
     } else
       expected = {
@@ -127,7 +112,7 @@ try {
       throw new Error("Invalid route options.");
     let routes: Record<RoleId, ResolvedRoute>;
     if (v.pin) {
-      routes = readPin(v.pin, v.check ? "check" : undefined).routes;
+      routes = readRoutesPin(v.pin, v.check ? "check" : undefined).routes;
     } else {
       const { repo, base } = resolveBaseline(v.repo ?? process.cwd(), v.base);
       const task = v.task ? JSON.parse(readFileSync(v.task, "utf8")) : { requiredChecks: [] };

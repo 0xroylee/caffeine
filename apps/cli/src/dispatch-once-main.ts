@@ -1,9 +1,10 @@
 import { Effect } from "effect";
 import { runMain } from "@caffeine/core/shared/cli";
 import { dispatchProgram } from "@caffeine/core/intake-task/dispatch-once";
+import { coordinatorHost } from "@caffeine/delivery/coordinator-host";
 
 await runMain(
-  dispatchProgram.pipe(
+  dispatchProgram(coordinatorHost).pipe(
     Effect.tap((result) =>
       Effect.sync(() => {
         console.log(JSON.stringify(result));

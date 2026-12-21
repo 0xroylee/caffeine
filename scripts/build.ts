@@ -22,6 +22,7 @@ const core = [
   ["apps/cli/src/paseo-main.ts", "runtime/workflow/paseo.mjs"],
   ["apps/cli/src/job-main.ts", "runtime/workers/job.mjs"],
   ["apps/cli/src/delivery-main.ts", "runtime/workers/delivery.mjs"],
+  ["apps/cli/src/heartbeat-main.ts", "runtime/workers/heartbeat.mjs"],
   ["apps/cli/src/runtime-main.ts", "runtime/workers/runtime.mjs"],
   ["packages/core/src/bench/initial-delivery.ts", "runtime/bench/initial-delivery.mjs"],
   ["apps/cli/src/bench-main.ts", "runtime/bench/cli.mjs"],

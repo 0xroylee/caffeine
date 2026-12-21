@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { runLegacy } from "@caffeine/core/intake-task/compat";
 import { createTextOnce } from "@caffeine/core/shared/files";
 import { linkedRuntime, trustedRepo } from "@caffeine/core/host/settings";
+import type { MachineDefault } from "@caffeine/core/shared/runtime-selection";
 import { advisoryMaterial, advisoryPath } from "@caffeine/core/workflow/advisory";
 import { resolveHostedAdvisory, type Task } from "@caffeine/core/intake-task/repo-config";
 import type { NamedBlueprint } from "@caffeine/core/workflow/named-blueprints";
@@ -22,8 +23,8 @@ type HostedPin = { name: string; origin?: string; preset: string; trigger: strin
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
-function makeProfile(request: Request, task: Task, named?: NamedBlueprint) {
-  const settings = resolveHostedAdvisory(request.repo, request.base, task, named, linkedRuntime);
+function makeProfile(request: Request, task: Task, named: NamedBlueprint | undefined, linked: MachineDefault) {
+  const settings = resolveHostedAdvisory(request.repo, request.base, task, named, linked);
   if (settings.pin.workflow_policy?.delivery?.target === "pr")
     throw new Refused("Hosted advisory work cannot publish a PR.");
   const routes = hostRoutePin(settings.routes);
@@ -66,6 +67,7 @@ export function hostedClaim(repo: string, path: string) {
 
 export async function hostedAdvisory(
   request: Request, requested: string, task: Task, named?: NamedBlueprint, existing?: HostedPin,
+  linked: MachineDefault = linkedRuntime,
 ) {
   const run = advisoryPath(request.repo, request.run);
   const material = advisoryMaterial(request.name, request.repo, request.base, request.brief);
@@ -98,7 +100,7 @@ export async function hostedAdvisory(
       request.repo, request.base, request.trigger, named ? [named.pin.origin, named.pin.name] : requested,
       request.requestHash, hash(material),
     ])));
-    const configured = makeProfile({ ...request, run }, task, named);
+    const configured = makeProfile({ ...request, run }, task, named, linked);
     const tree = freeze(candidate);
     pin = {
       name: named?.pin.name ?? requested, ...(named ? { origin: named.pin.origin } : {}),

@@ -174,20 +174,45 @@ if (name === "orca") {
   process.exit(0);
 }
 if (name === "paseo") {
-  if(args[0]==="provider") fs.appendFileSync(path.join(home,"paseo-route-calls"),"provider\n");
+  const option=key=>args.includes(key) ? flag(key) : undefined;
+  if(args[0]==="provider") {
+    fs.appendFileSync(path.join(home,"paseo-route-calls"),"provider\n");
+    const catalog=path.join(home,"paseo-catalog.json");
+    if(!fs.existsSync(catalog)) process.exit(99);
+    if(args[1]==="diagnostic") out({available:true});
+    else if(args[1]==="models") out(JSON.parse(fs.readFileSync(catalog,"utf8")));
+    else process.exit(99);
+    process.exit(0);
+  }
   const file = path.join(home,"paseo.json");
   if (args[0] === "run") {
     const title=flag("--title"), ready=args.find(s => s.startsWith("Reply only READY")).match(/READY (j-[a-f0-9]+)/)[0];
-    fs.writeFileSync(file,JSON.stringify({title,mode:flag("--mode"),model:flag("--model"),thinking:flag("--thinking"),
+    const labels=args.flatMap((arg,i)=>arg==="--label" ? [args[i+1]] : []);
+    fs.appendFileSync(path.join(home,"paseo-launches"),"launch\n");
+    fs.writeFileSync(file,JSON.stringify({title,labels,provider:flag("--provider"),mode:option("--mode"),model:option("--model"),thinking:option("--thinking"),
       items:[{type:"assistant_message",text:ready,messageId:"ready"}]}));
+    if(fs.existsSync(path.join(home,"paseo-lose-launch-reply"))) process.exit(1);
     out({});
   } else {
     const state=JSON.parse(fs.readFileSync(file,"utf8"));
-    if(args[0]==="ls") out([{id:"paseo-1",name:state.title,cwd,archivedAt:null}]);
-    else if(args[0]==="inspect") out({Status:"idle",Provider:"claude",Cwd:cwd,Mode:state.mode,Thinking:state.thinking,Model:state.model});
-    else if(args[0]==="logs") out({items:state.items});
+    if(args[0]==="ls") {
+      fs.appendFileSync(path.join(home,"paseo-lookups"),JSON.stringify(args)+"\n");
+      const label=option("--label");
+      const listedCwd=fs.existsSync(path.join(home,"paseo-tilde-cwd")) && cwd.startsWith(home+path.sep)
+        ? "~/"+path.relative(home,cwd) : cwd;
+      out(label && !state.labels.includes(label) ? [] : [{id:"paseo-1",name:state.title,cwd:listedCwd,archivedAt:null}]);
+    }
+    else if(args[0]==="inspect") out({Status:"idle",Provider:state.provider,Cwd:cwd,Mode:state.provider==="pi"?"default":state.mode,Thinking:state.thinking,Model:state.model});
+    else if(args[0]==="logs") {
+      const hideTools=args.includes("--filter") && fs.existsSync(path.join(home,"paseo-agent-sender"));
+      out({items:hideTools ? state.items.filter(item=>item.type!=="tool_call") : state.items});
+    }
     else if(args[0]==="send") {
-      state.items.push({type:"user_message",text:fs.readFileSync(flag("--prompt-file"),"utf8"),messageId:"input"},
+      const text=fs.readFileSync(flag("--prompt-file"),"utf8");
+      const fromAgent=fs.existsSync(path.join(home,"paseo-agent-sender")) && process.env.PASEO_AGENT_ID && process.env.PASEO_WORKSPACE_ID;
+      const input=fromAgent ? {type:"tool_call",name:"agent_message",status:"completed",error:null,
+        callId:"paseo-agent-message:"+state.items.length,agentMessage:{event:"message",text}} : {type:"user_message",text,messageId:"input"};
+      state.items.push(input,
         {type:"assistant_message",text:"Hosted fixture report.",messageId:"output"});
       fs.writeFileSync(file,JSON.stringify(state));
       out({});

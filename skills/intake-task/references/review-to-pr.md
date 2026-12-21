@@ -2,7 +2,7 @@
 
 Use this route for confirmed implementation-to-PR work on Paseo. For Herdr or Orca, use the [confirmed host PR handoff](handoff.md#hand-off-a-host-pr). The active Paseo coordinator drives the loop described here. Pass the absolute path to this guide and its generated `scripts/open-reviewed-pr.mjs` helper in the handoff.
 
-Use the [Paseo workflow commands](../../deliver-task/references/runtime.md#paseo-workflow) for new managed runs. Keep the settings pin and workflow marker together. The final delivery stage, check receipts, reviewed tree and publication permissions must agree. Older runs retain their original evidence path.
+Use the [Paseo workflow commands](../../deliver-task/references/runtime.md#managed-workflow) for new managed runs. Keep the settings pin and workflow marker together. The final delivery stage, check receipts, reviewed tree and publication permissions must agree. Older runs retain their original evidence path.
 
 ## Carry the run through review
 

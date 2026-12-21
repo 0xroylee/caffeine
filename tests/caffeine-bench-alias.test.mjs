@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runtimeTools } from './runtime/fixtures/runtime-tools.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const checkout = join(project, 'scripts/caffeine');
@@ -21,9 +22,9 @@ function fixture(t) {
   mkdirSync(bin, { recursive: true });
   symlinkSync(checkout, join(bin, 'caffeine'));
   const tools = join(dir, 'tools');
-  mkdirSync(tools);
+  runtimeTools(tools, ['paseo']);
   symlinkSync(process.execPath, join(tools, 'node'));
-  const env = { ...process.env, HOME: home, PATH: [bin, tools, '/usr/bin', '/bin'].join(':') };
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), PATH: [bin, tools, '/usr/bin', '/bin'].join(':') };
   const repo = join(dir, 'repo');
   const suite = join(repo, '.caffeine/benchmarks/cases');
   mkdirSync(join(suite, 'tasks'), { recursive: true });

@@ -3,7 +3,7 @@ import { activeBlueprint, validateWorkerChanges } from "../upgrade/state.ts";
 import { defaultBlueprint } from "../workflow/blueprint.ts";
 import {selectAdaptive,validateRouting,type Workload,type Routing} from "../routes/adaptive.ts";
 import { mergeWorkflowPolicy, parseWorkflowPolicy, type WorkflowPolicy } from "../workflow/policy.ts";
-import { deliveryRuntime, selectRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
+import { deliveryRuntime, selectRuntime, type MachineDefault, type RuntimeName } from "../shared/runtime-selection.ts";
 import { loadHostSnapshot } from "../routes/host.ts";
 import { billingFor, normalSpeed } from "../routes/resolve.ts";
 import type { ResolvedRoute, RoleId, RouteSettings } from "../routes/resolve.ts";
@@ -170,7 +170,7 @@ export function chooseBlueprint(repo: string, base: string, name: string) {
 }
 
 type LocalSelection = {
-  linked?: (() => RuntimeName | undefined) | undefined;
+  linked?: MachineDefault | undefined;
   named?: NamedBlueprint | undefined;
   preview?: boolean;
   managed?: boolean;
@@ -297,11 +297,11 @@ export function resolveBaseLocalConfig(repo: string, base: string, task: Task) {
 }
 
 // Explicit local mode never grants permission to enter the managed PR route.
-export function resolveLocalConfig(repo: string, base: string, task: Task, runGit = git, linked?: () => RuntimeName | undefined) {
+export function resolveLocalConfig(repo: string, base: string, task: Task, runGit = git, linked?: MachineDefault) {
   return runLegacy(resolveSettingsEffect(repo, base, task, runGit, true, true, { linked })).pin;
 }
 
-export function resolveDeliveryCapability(repo: string, base: string, task: Task, linked?: () => RuntimeName | undefined) {
+export function resolveDeliveryCapability(repo: string, base: string, task: Task, linked?: MachineDefault) {
   // A runtime check resolves supported settings without creating a run or handing off publication.
   return runLegacy(resolveSettingsEffect(repo, base, task, git, true, true, { prHandoff: true, linked })).pin;
 }
@@ -369,7 +369,7 @@ export const resolveRouteSnapshotEffect = (
   base: string,
   task: Task,
   named?: NamedBlueprint,
-  linked?: () => RuntimeName | undefined,
+  linked?: MachineDefault,
 ) => resolveSettingsEffect(repo, base, task, git, !!named, true, { named, linked }).pipe(
   Effect.flatMap(result => Effect.try({
     try: () => deliveryRuntime(result.pin.runtime),
@@ -377,7 +377,7 @@ export const resolveRouteSnapshotEffect = (
   }).pipe(Effect.flatMap(() => routeSnapshot(base, task, result)))),
 );
 
-export function resolveLocalDelivery(repo: string, base: string, task: Task, linked?: () => RuntimeName | undefined, named?: NamedBlueprint, prHandoff?: boolean) {
+export function resolveLocalDelivery(repo: string, base: string, task: Task, linked?: MachineDefault, named?: NamedBlueprint, prHandoff?: boolean) {
   const result = runLegacy(resolveSettingsEffect(repo, base, task, git, true, true, { linked, named, ...(prHandoff ? { prHandoff } : {}) }));
   // A Herdr run owns its host profile. Never load Paseo host preferences for it.
   const local = result.pin.runtime === "herdr" || result.pin.runtime === "orca";
@@ -403,7 +403,7 @@ export function resolveAdvisoryBlueprint(
   task: Task,
   named?: NamedBlueprint,
   explicitModel?: string,
-  linked?: () => RuntimeName | undefined,
+  linked?: MachineDefault,
 ) {
   const result = runLegacy(resolveSettingsEffect(repo, base, task, git, true, true, { named, linked, preview: true }));
   let { routes } = runLegacy(resolvedRoutes(task, result, false));
@@ -422,7 +422,7 @@ export function resolveAdvisoryBlueprint(
   return { ...result, routes, model };
 }
 
-export function resolveHostedAdvisory(repo: string, base: string, task: Task, named?: NamedBlueprint, linked?: () => RuntimeName | undefined) {
+export function resolveHostedAdvisory(repo: string, base: string, task: Task, named?: NamedBlueprint, linked?: MachineDefault) {
   const result = runLegacy(resolveSettingsEffect(repo, base, task, git, true, true, { named, linked, preview: true }));
   const { routes } = runLegacy(resolvedRoutes(task, result, result.choice.name === "paseo"));
   const review = routes.review;

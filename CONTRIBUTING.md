@@ -96,7 +96,7 @@ sh scripts/package-runtime.sh --minimal "$out/caffeine-node-minimal.tar.gz"
 sh scripts/release/smoke.sh --minimal "$out/caffeine-node-minimal.tar.gz"
 ```
 
-The [smoke test](scripts/release/smoke.sh) reports both sizes in the Actions summary. The full limits are 768 KiB compressed and 2,560 KiB expanded. The minimal limits are 576 KiB and 1,920 KiB respectively. Expanded sizes include tar headers. These limits cover the distributed package before installation of optional listener dependencies. The check then installs the archive without a source rebuild and exercises both hosts and the CLI. It checks listener usage on full and verifies that minimal omits reporting and messaging.
+The [smoke test](scripts/release/smoke.sh) reports both sizes in the Actions summary. The full limits are 800 KiB compressed and 2,560 KiB expanded. The minimal limits are 576 KiB and 1,920 KiB respectively. Expanded sizes include tar headers. These limits cover the distributed package before installation of optional listener dependencies. The check then installs the archive without a source rebuild and exercises both hosts and the CLI. It checks listener usage on full and verifies that minimal omits reporting and messaging.
 
 ## Preview a release
 
@@ -112,7 +112,9 @@ Run [Publish release](.github/workflows/release-publish.yml) on `main` only afte
 
 If a transfer fails, rerun with the same inputs while the preview is current. The controller resumes a matching draft and verifies a matching published release without replacing its files. If main or the previous release changes, start a fresh preview. Inspect any conflicting draft or orphan tag before retrying. Remove an obsolete unpublished draft only after confirming its contents and owner. Leave published versions intact and ship corrections as a new patch. See [installation and rollback](docs/cli-reference.md#install-options).
 
-To configure `main` after a successful PR, require pull requests, select the GitHub Actions check named `required` under CI, and require branches to be up to date. The workflow itself does not edit branch protection.
+Open feature pull requests against `develop`. Changes reach `main` only through a pull request from this repository's `develop` branch, which the [develop-to-main](.github/workflows/develop-to-main.yml) check enforces.
+
+To configure `main` after a successful PR, require pull requests, select the GitHub Actions checks named `required` under CI and `develop-to-main`, and require branches to be up to date. Configure `develop` the same way with only `required`. The workflows do not edit branch protection.
 
 ## Publish the npm package
 

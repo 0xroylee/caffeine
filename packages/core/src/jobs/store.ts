@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import * as Schema from "effect/Schema";
 import {
-  decodeRuntime, jobPaneKey, nativeHarness, NativeDispatchDeferred, NativeLaunchExhausted,
+  adoptedJobId, decodeRuntime, jobPaneKey, nativeHarness, NativeDispatchDeferred, NativeLaunchExhausted,
   operationPrompt as markedPrompt, Refused, workerCommandTimeoutMs,
 } from "./runtime.ts";
 import type { Binding, JobIdentity, Observation, Receipt, Runtime } from "./runtime.ts";
@@ -51,6 +51,7 @@ const decodeObservation = Schema.decodeUnknownSync(
     status: Schema.String,
     at: Schema.String,
     send: Schema.Boolean,
+    waiting: Schema.optionalKey(Schema.Literal("permission")),
     lastStatus: Schema.optionalKey(Schema.String),
     lastAt: Schema.optionalKey(Schema.String),
   }),
@@ -96,6 +97,7 @@ export type JobView = {
   id: string;
   checkout: string;
   owner: Runtime["backend"];
+  route?: { role: string; provider: string; model?: string; effort: string; mode?: string };
   delivery?: { id: string; role: string };
   native?: { harness: string; model: string; effort?: string; session?: string };
   target: string | null;
@@ -137,6 +139,13 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
     id: job.id,
     checkout: job.checkout,
     owner: job.runtime.backend,
+    ...(job.runtime.backend === "paseo" && job.runtime.role
+      ? { route: {
+          role: job.runtime.role, provider: job.runtime.provider, effort: job.runtime.thinking ?? "none",
+          ...(job.runtime.model ? { model: job.runtime.model } : {}),
+          ...(job.runtime.mode ? { mode: job.runtime.mode } : {}),
+        } }
+      : {}),
     ...(job.runtime.backend !== "paseo" && job.runtime.delivery
       ? { delivery: { id: job.runtime.delivery.id, role: job.runtime.delivery.role } }
       : {}),
@@ -177,7 +186,7 @@ function savedOperation(state: string, job: string, key: string) {
   const db = new DatabaseSync(join(state, "jobs.sqlite"), { readOnly: true, timeout: 1000 });
   try {
     return db
-      .prepare(`SELECT o.state, o.prompt, o.marker, j.runtime, j.session_file
+      .prepare(`SELECT o.state, o.input, o.prompt, o.marker, j.runtime, j.session_file
         FROM operations o JOIN jobs j ON j.id=o.job_id WHERE o.job_id=? AND o.request_key=?`)
       .get(job, key);
   } finally {
@@ -197,6 +206,11 @@ export function operationPrompt(state: string, job: string, key: string) {
   if (!existsSync(join(state, "jobs.sqlite"))) return;
   const prompt = savedOperation(state, job, key)?.prompt;
   if (typeof prompt === "string") return prompt;
+}
+
+export function operationRefusedBeforeDispatch(state: string, job: string, key: string) {
+  const row = savedOperation(state, job, key);
+  return row?.state === "refused" && row.input === null;
 }
 
 export function readJobs(state: string): { jobs: JobView[]; notices: string[] } {
@@ -281,6 +295,8 @@ export function openJobs(state: string) {
     if (!row) throw new Refused("Job not found.");
     return decodeJob(row);
   };
+  const rowByKey = (checkout: string, key: string) =>
+    db.prepare("SELECT * FROM jobs WHERE checkout=? AND request_key=?").get(checkout, key);
   function operation(id: string, seq: number) {
     return operationRow(
       db.prepare("SELECT * FROM operations WHERE job_id=? AND seq=?").get(id, seq),
@@ -349,6 +365,24 @@ export function openJobs(state: string) {
   return {
     close: () => db.close(),
     byId,
+    byKey(checkout: string, key: string) {
+      const row = rowByKey(checkout, key);
+      return row && decodeJob(row);
+    },
+    adopt(checkout: string, runtime: Runtime, binding: Binding) {
+      const id = adoptedJobId(runtime, binding);
+      db.prepare(`INSERT INTO jobs(id,checkout,request_key,brief_hash,runtime,created,launch,binding)
+        VALUES (?,?,?,?,?,?,'bound',?) ON CONFLICT(id) DO NOTHING`)
+        .run(id, checkout, id, "", JSON.stringify(runtime), new Date().toISOString(), JSON.stringify(binding));
+      const job = byId(id);
+      const sameRuntime = job.runtime.backend === "paseo" && runtime.backend === "paseo"
+        ? job.runtime.host === runtime.host
+        : isDeepStrictEqual(job.runtime, runtime);
+      if (job.checkout !== checkout || !isDeepStrictEqual(job.binding, binding) ||
+          !sameRuntime)
+        throw new Refused("Adopted worker differs from the saved job binding or route.");
+      return job;
+    },
     all: () => db.prepare("SELECT * FROM jobs").all().map(decodeJob),
     latest: (id: string) => latest(db, id),
     operation,
@@ -419,13 +453,13 @@ export function openJobs(state: string) {
       return transaction(() => {
         assertDispatchOpen({ checkout: input.checkout, runtime: input.runtime });
         const hash = createHash("sha256").update(input.content).digest("hex");
-        const row = db
-          .prepare("SELECT * FROM jobs WHERE checkout=? AND request_key=?")
-          .get(input.checkout, input.key);
+        const row = rowByKey(input.checkout, input.key);
         if (row) {
           const existing = decodeJob(row);
           if (
             row.brief_hash !== hash ||
+            (input.runtime.backend === "paseo" && input.runtime.role &&
+              (existing.runtime.backend !== "paseo" || existing.runtime.role !== input.runtime.role)) ||
             (((existing.runtime.backend !== "paseo" && existing.runtime.delivery) ||
               (input.runtime.backend !== "paseo" && input.runtime.delivery)) &&
               !isDeepStrictEqual(existing.runtime, input.runtime)) ||

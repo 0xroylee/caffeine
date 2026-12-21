@@ -293,6 +293,8 @@ These tables list command names for a full installation. For required arguments 
 | `caffeine delivery status` | Show the current checkpoint, stage, and remaining budget. |
 | `caffeine delivery resume` | Continue a saved delivery from recorded evidence. |
 | `caffeine delivery correct` | Give local Pi workers a correction brief after review. |
+| `caffeine heartbeat tick` | Check the coordinator once and notify the starting session if the coordinator’s state changed. |
+| `caffeine heartbeat run` | Repeat the tick at a set interval until the run ends or the loop expires. |
 | `caffeine checkpoint save` | Save a progress snapshot for a run. |
 | `caffeine checkpoint show` | Read the latest saved snapshot. |
 | `caffeine board` | Show the workflow, active jobs, and performance. Use `--run DIR --snapshot` for one run. |
@@ -308,10 +310,10 @@ All four Paseo workflow actions require `--run DIR` and `--settings FILE`. See t
 | `caffeine job status` | Inspect a job and its worker. |
 | `caffeine job send` | Send a follow-up to the same worker. |
 | `caffeine job resume` | Reconnect to a saved job. |
-| `caffeine workflow paseo init` | Initialize the coordinator’s workflow from a checkpoint list. |
-| `caffeine workflow paseo current` | Read the current assignment and recovery guidance. |
-| `caffeine workflow paseo advance` | Record a decision and compute the next stage. |
-| `caffeine workflow paseo escalate` | Request a stronger route for an eligible correction. |
+| `caffeine workflow init` | Initialize the coordinator’s workflow from a checkpoint list. |
+| `caffeine workflow current` | Read the current assignment and recovery guidance. |
+| `caffeine workflow advance` | Record a decision and compute the next stage. |
+| `caffeine workflow escalate` | Request a stronger route for an eligible correction. |
 | `caffeine plugin slack listen` | Start the Slack listener. |
 | `caffeine plugin lark listen` | Start the Lark listener. |
 
