@@ -188,21 +188,25 @@ if (name === "paseo") {
   if (args[0] === "run") {
     const title=flag("--title"), ready=args.find(s => s.startsWith("Reply only READY")).match(/READY (j-[a-f0-9]+)/)[0];
     const labels=args.flatMap((arg,i)=>arg==="--label" ? [args[i+1]] : []);
+    const workerCwd=process.env.PASEO_AGENT_ID && process.env.PASEO_AGENT_CWD && !args.includes("--new-workspace")
+      ? process.env.PASEO_AGENT_CWD : option("--cwd");
     fs.appendFileSync(path.join(home,"paseo-launches"),"launch\n");
-    fs.writeFileSync(file,JSON.stringify({title,labels,provider:flag("--provider"),mode:option("--mode"),model:option("--model"),thinking:option("--thinking"),
+    fs.appendFileSync(path.join(home,"paseo-run-args"),JSON.stringify(args)+"\n");
+    fs.writeFileSync(file,JSON.stringify({title,labels,cwd:workerCwd,provider:flag("--provider"),mode:option("--mode"),model:option("--model"),thinking:option("--thinking"),
       items:[{type:"assistant_message",text:ready,messageId:"ready"}]}));
     if(fs.existsSync(path.join(home,"paseo-lose-launch-reply"))) process.exit(1);
     out({});
   } else {
     const state=JSON.parse(fs.readFileSync(file,"utf8"));
+    const workerCwd=state.cwd ?? cwd;
     if(args[0]==="ls") {
       fs.appendFileSync(path.join(home,"paseo-lookups"),JSON.stringify(args)+"\n");
       const label=option("--label");
-      const listedCwd=fs.existsSync(path.join(home,"paseo-tilde-cwd")) && cwd.startsWith(home+path.sep)
-        ? "~/"+path.relative(home,cwd) : cwd;
+      const listedCwd=fs.existsSync(path.join(home,"paseo-tilde-cwd")) && workerCwd.startsWith(home+path.sep)
+        ? "~/"+path.relative(home,workerCwd) : workerCwd;
       out(label && !state.labels.includes(label) ? [] : [{id:"paseo-1",name:state.title,cwd:listedCwd,archivedAt:null}]);
     }
-    else if(args[0]==="inspect") out({Status:"idle",Provider:state.provider,Cwd:cwd,Mode:state.provider==="pi"?"default":state.mode,Thinking:state.thinking,Model:state.model});
+    else if(args[0]==="inspect") out({Status:"idle",Provider:state.provider,Cwd:workerCwd,Mode:state.provider==="pi"?"default":state.mode,Thinking:state.thinking,Model:state.model});
     else if(args[0]==="logs") {
       const hideTools=args.includes("--filter") && fs.existsSync(path.join(home,"paseo-agent-sender"));
       out({items:hideTools ? state.items.filter(item=>item.type!=="tool_call") : state.items});

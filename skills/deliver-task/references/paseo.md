@@ -14,7 +14,7 @@ Read installed `run`, `send`, `inspect`, `wait`, and workspace help. Run `PASEO 
 
 Resolve the caller's workspace or match the requested directory with `PASEO workspace ls --json`. Pass the exact workspace ID at launch.
 
-Start each job from a coordinator whose Paseo workspace matches the job's checkout because `paseo run` defaults to the caller's workspace in an agent shell.
+A job started from a Paseo agent in another directory gets its own local workspace at the job's checkout.
 
 Create a new worktree only under the [worktree reuse rules](kickoff.md#reuse-worktrees). Use `PASEO workspace create --isolation worktree --mode branch-off --base <ref> --new-branch <name>`.
 

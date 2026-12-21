@@ -136,6 +136,10 @@ In Paseo 0.21.5, a job in a checkout under `HOME` launched a worker and got READ
 
 The [Paseo runtime fixture](../tests/runtime/workers/paseo-runtime.test.ts) lists `~/project` with absolute inspect output and checks that the job binds. Its `~/other` control must stay unbound. The [job CLI fixture](../tests/runtime/workers/jobs.test.ts) also checks that a lost launch reply still leaves one launch.
 
+The same symptom occurs when a Paseo agent starts `caffeine job start --role build --checkout <other checkout>` from a different directory. In Paseo 0.21.5, `paseo run --cwd` can inherit the caller's workspace and launch the worker in the caller's directory. The [adapter](../packages/runtimes/src/paseo-runtime.ts) passes `--new-workspace local` for a cross-checkout launch so Paseo creates a workspace at the requested checkout.
+
+The [Paseo runtime fixture](../tests/runtime/workers/paseo-runtime.test.ts) checks the launch arguments inside and outside an agent shell. The [job CLI fixture](../tests/runtime/workers/jobs.test.ts) reproduces the caller's workspace placement with a Paseo double and checks same-checkout placement, cross-checkout binding, and one launch and one delivery of each prompt after a lost launch reply.
+
 ## Why did an agent-sent Paseo job prompt stay pending after a reply?
 
 In Paseo 0.21.5, a prompt sent from another agent reached the worker and got a reply, but the job stayed pending. Paseo recorded the prompt as a completed `agent_message` tool call, which the text view omitted. The [adapter](../packages/runtimes/src/paseo-runtime.ts) now reads the full timeline when the text view lacks a match and checks the operation marker and prompt against the input's exact text.

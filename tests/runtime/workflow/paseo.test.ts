@@ -308,6 +308,64 @@ test("coordinator CLI persists a real stage decision and resumes", () => {
   expect(invoke("advance", "--decision", decision).status).toBe(1);
 });
 
+test("coordinator CLI shows help before requiring a run", () => {
+  const entry = import.meta.resolveSync("@caffeine/cli/paseo-main");
+  for (const command of ["current", "advance"]) {
+    const result = spawnSync(process.execPath, [entry, command, "--help"], { encoding: "utf8" });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("Usage: caffeine workflow");
+    expect(result.stderr).toBe("");
+  }
+});
+
+test("coordinator CLI names a malformed envelope field and accepts corrected evidence", () => {
+  const f = fixture();
+  initPaseo(f.run, settings, ["CP1"], f.pin);
+  f.send("pass", { tree });
+  f.send("pass", { tree, receipts: receipts(tree) });
+  f.send("pass", { tree, receipts: receipts(tree) });
+
+  const entry = import.meta.resolveSync("@caffeine/cli/paseo-main");
+  const decision = join(f.dir, "decision.json");
+  const evidence = review("CP1", 1, tree);
+  const valid = {
+    stage: "review",
+    checkpoint: "CP1",
+    round: 1,
+    outcome: "pass",
+    tree,
+    receipts: receipts(tree),
+    ...evidence,
+  };
+  const malformed = {
+    ...valid,
+    review: evidence.review.replace("Review-assignment: CP1", "Review-assignment: checkpoint CP1"),
+  };
+  const advance = (input: typeof valid) => {
+    writeFileSync(decision, JSON.stringify(input));
+    return spawnSync(
+      process.execPath,
+      [entry, "advance", "--decision", decision, "--run", f.run, "--settings", f.pin],
+      { encoding: "utf8" },
+    );
+  };
+  const journal = ["paseo-state.json", "workflow.json"].map((name) => join(f.run, name));
+  const before = journal.map((file) => readFileSync(file));
+  const refused = advance(malformed);
+  expect(refused.status).toBe(1);
+  expect(refused.stderr).toContain(
+    'Report CP1-1: Malformed Review-assignment line "Review-assignment: checkpoint CP1 1 reviewer required". Expected "Review-assignment: CP1 1 reviewer required"',
+  );
+  expect(journal.map((file) => readFileSync(file))).toEqual(before);
+
+  expect(advance({ ...malformed, outcome: "missing" }).status).toBe(0);
+  const resumed = showPaseo(f.run, settings);
+  expect(resumed.flow.stage).toBe("review");
+  expect(resumed.flow.round).toBe(1);
+  expect(advance(valid).status).toBe(0);
+  expect(showPaseo(f.run, settings).flow.stage).toBe("deliver");
+});
+
 test("publication CLI blocks a managed pin when its workflow state is absent", () => {
   const f = fixture();
   f.marker();

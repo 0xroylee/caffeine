@@ -14,6 +14,7 @@ import {
   checkEvidence,
   isGitOid,
   validPlan,
+  reportDefect,
   reportVerdict,
   readReports,
   type ReviewPlan,
@@ -469,8 +470,18 @@ function apply(state: State, decision: Decision): State {
       if (receiptOutcome(receipts!, settings.required_checks) !== "pass")
         throw new Error("A dispute requires complete passing check receipts.");
       validateDispute(decision, plan);
-    } else if (outcome !== decision.outcome)
-      throw new Error("Review and check evidence does not establish this outcome.");
+    } else if (outcome !== decision.outcome) {
+      const message = "Review and check evidence does not establish this outcome.";
+      if (outcome === "missing") {
+        for (const assignment of plan.assignments) {
+          const report = reports?.[assignment.attempt];
+          if (assignment.mode !== "required" || typeof report !== "string") continue;
+          const defect = reportDefect(plan.tree, report, assignment, plan);
+          if (defect) throw new Error(`${message} Report ${assignment.attempt}: ${defect}`);
+        }
+      }
+      throw new Error(message);
+    }
   }
   return appendDecision(state, decision, action);
 }

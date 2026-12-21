@@ -71,9 +71,15 @@ export type Binding = {
   endpoint: string | null;
   processId?: number;
 };
+const adoptedJobPrefix = "j-adopt-";
+
 export function adoptedJobId(runtime: Runtime, binding: Binding) {
   const endpoint = runtime.backend === "paseo" ? runtime.host : binding.endpoint;
-  return "j-adopt-" + createHash("sha256").update(JSON.stringify([runtime.backend, endpoint, binding.target])).digest("hex");
+  return adoptedJobPrefix + createHash("sha256").update(JSON.stringify([runtime.backend, endpoint, binding.target])).digest("hex");
+}
+
+export function isAdoptedJobId(id: string) {
+  return id.startsWith(adoptedJobPrefix);
 }
 export type Observation = {
   status: string;
