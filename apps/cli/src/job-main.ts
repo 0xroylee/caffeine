@@ -3,13 +3,10 @@ import { IncompatibleRuntime, selectRuntime } from "@caffeine/core/shared/runtim
 import { larkViews } from "@caffeine/core/shared/lark-views";
 import { parseArgs } from "node:util";
 import { listJobs, resumeJob, sendJob, startJob, statusJob } from "@caffeine/delivery/jobs";
-import { Refused, workerSettings } from "@caffeine/core/jobs/runtime";
+import { Refused } from "@caffeine/core/jobs/runtime";
 import type { JobView } from "@caffeine/core/jobs/store";
-import { localPaseo } from "@caffeine/core/routes/catalog";
-import { loadHostRoutes } from "@caffeine/core/routes/host";
-import { pick } from "@caffeine/core/routes/pick";
-import { resolveRoutes, workerRoles, type RoleId } from "@caffeine/core/routes/resolve";
-import { paseoJobProfile, readRoutesPin } from "@caffeine/delivery/native-route";
+import { workerRoles, type RoleId } from "@caffeine/core/routes/resolve";
+import { profileForRole } from "@caffeine/delivery/native-route";
 import { machineName } from "./machine-runtime.ts";
 
 const usage = `Usage:
@@ -37,18 +34,6 @@ function display(view: JobView) {
       : []),
     ["actions", ...view.actions].join(" "),
   ].join("\n");
-}
-
-function profileForRole(role: RoleId, pin?: string) {
-  const host = workerSettings(undefined, "paseo").paseo;
-  if (pin === undefined)
-    return paseoJobProfile(host, resolveRoutes({ host: loadHostRoutes() })[role].route, role);
-  const { routes, evaluate } = readRoutesPin(pin);
-  if (evaluate) throw new Refused("Paseo job roles require a Paseo routes pin.");
-  const selected = pick(pin, routes, { role }, localPaseo).roles[role];
-  if (selected?.status !== "selected" || !selected.route)
-    throw new Refused(selected?.reason ?? `No authorized route for ${role}. Use caffeine route pick to inspect the pin.`);
-  return paseoJobProfile(host, selected.route, role);
 }
 
 const [action, ...args] = process.argv.slice(2);

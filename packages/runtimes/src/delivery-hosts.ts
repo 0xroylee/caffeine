@@ -2,7 +2,13 @@ import { isAbsolute } from "node:path";
 import { orcaSlot, Refused } from "@caffeine/core/jobs/runtime";
 import type { PiRuntimeAdapter } from "./adapter.ts";
 
-export const deliveryHosts: Record<"herdr" | "orca", Omit<PiRuntimeAdapter["delivery"], "readReply">> = {
+export const deliveryHosts: Record<"paseo" | "herdr" | "orca", Omit<PiRuntimeAdapter["delivery"], "readReply">> = {
+  paseo: {
+    title: "Local Paseo delivery",
+    fixedTarget: false,
+    observationRefusal: "stop",
+    review: { mode: "concurrent" },
+  },
   herdr: {
     title: "Local Herdr delivery",
     panePattern: /^w[1-9]\d*:p[1-9]\d*$/,

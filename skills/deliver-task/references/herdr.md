@@ -1,6 +1,6 @@
 # Herdr runtime
 
-Local Pi jobs, reviewed local delivery and same-repository PR handoffs are available. The delivery controller runs headless turns in dedicated panes. Only Paseo can host a coordinator today. Caffeine refuses managed handoff, `caffeine job start --role` and heartbeat registration on Herdr.
+Local Pi jobs, reviewed local delivery and same-repository PR handoffs are available. The same [local delivery controller](runtime.md#local-delivery) runs headless turns on Herdr in dedicated panes. Only Paseo can host a coordinator today. Caffeine refuses managed handoff, `caffeine job start --role` and heartbeat registration on Herdr.
 
 [Item 4](https://github.com/0xroylee/caffeine/blob/72426656f9e1a7fa0cdf1e5e4cb7ea245766d9f4/docs/runtime-neutral-plan.md#item-4-herdr-workers-as-herdr-agents) covers Herdr workers as agents. [Item 6](https://github.com/0xroylee/caffeine/blob/72426656f9e1a7fa0cdf1e5e4cb7ea245766d9f4/docs/runtime-neutral-plan.md#item-6-hand-off-to-a-coordinator-on-any-runtime) covers coordinator handoff.
 

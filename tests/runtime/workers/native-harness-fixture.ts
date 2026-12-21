@@ -2,6 +2,16 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveRoutes } from "@caffeine/core/routes/resolve";
+
+const defaultRoutes = resolveRoutes();
+const defaultPaseoCatalog = Object.groupBy(
+  (["plan", "build", "review"] as const).map(role => {
+    const { provider, model, effort } = defaultRoutes[role].route;
+    return { provider, id: model, thinkingOptionIds: [effort] };
+  }),
+  model => model.provider,
+);
 
 const toolSource = String.raw`#!/usr/bin/env node
 const fs = require("node:fs"), path = require("node:path"), cp = require("node:child_process"), crypto = require("node:crypto");
@@ -179,12 +189,21 @@ if (name === "paseo") {
     fs.appendFileSync(path.join(home,"paseo-route-calls"),"provider\n");
     const catalog=path.join(home,"paseo-catalog.json");
     if(!fs.existsSync(catalog)) process.exit(99);
-    if(args[1]==="diagnostic") out({available:true});
-    else if(args[1]==="models") out(JSON.parse(fs.readFileSync(catalog,"utf8")));
+    const saved=JSON.parse(fs.readFileSync(catalog,"utf8"));
+    const models=Array.isArray(saved) ? saved : saved[args[2]];
+    if(args[1]==="diagnostic") out({available:!!models});
+    else if(args[1]==="models") out(models ?? []);
     else process.exit(99);
     process.exit(0);
   }
-  const file = path.join(home,"paseo.json");
+  const file = path.join(home,"paseo-agents.json");
+  const agents = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file,"utf8")) : {};
+  const save = state => {
+    agents[state.id]=state;
+    fs.writeFileSync(file,JSON.stringify(agents));
+    // Keep the last touched agent available to single-agent tests.
+    fs.writeFileSync(path.join(home,"paseo.json"),JSON.stringify(state));
+  };
   if (args[0] === "run") {
     const title=flag("--title"), ready=args.find(s => s.startsWith("Reply only READY")).match(/READY (j-[a-f0-9]+)/)[0];
     const labels=args.flatMap((arg,i)=>arg==="--label" ? [args[i+1]] : []);
@@ -192,33 +211,72 @@ if (name === "paseo") {
       ? process.env.PASEO_AGENT_CWD : option("--cwd");
     fs.appendFileSync(path.join(home,"paseo-launches"),"launch\n");
     fs.appendFileSync(path.join(home,"paseo-run-args"),JSON.stringify(args)+"\n");
-    fs.writeFileSync(file,JSON.stringify({title,labels,cwd:workerCwd,provider:flag("--provider"),mode:option("--mode"),model:option("--model"),thinking:option("--thinking"),
-      items:[{type:"assistant_message",text:ready,messageId:"ready"}]}));
+    const id="paseo-"+(Object.keys(agents).length+1);
+    save({id,cwd:workerCwd,title,labels,provider:flag("--provider"),mode:option("--mode"),model:option("--model"),thinking:option("--thinking"),
+      items:[{type:"assistant_message",text:ready,messageId:"ready"}]});
     if(fs.existsSync(path.join(home,"paseo-lose-launch-reply"))) process.exit(1);
     out({});
+  } else if(args[0]==="ls") {
+    fs.appendFileSync(path.join(home,"paseo-lookups"),JSON.stringify(args)+"\n");
+    const label=option("--label");
+    if(fs.existsSync(path.join(home,"paseo-hide-agent"))) { out([]); process.exit(0); }
+    const tilde=fs.existsSync(path.join(home,"paseo-tilde-cwd"));
+    out(Object.values(agents).filter(state=>!label || state.labels.includes(label)).map(state=>({
+      id:state.id, name:state.title,
+      cwd:tilde && state.cwd.startsWith(home+path.sep) ? "~/"+path.relative(home,state.cwd) : state.cwd,
+      archivedAt:state.archivedAt ?? null,
+    })));
   } else {
-    const state=JSON.parse(fs.readFileSync(file,"utf8"));
-    const workerCwd=state.cwd ?? cwd;
-    if(args[0]==="ls") {
-      fs.appendFileSync(path.join(home,"paseo-lookups"),JSON.stringify(args)+"\n");
-      const label=option("--label");
-      const listedCwd=fs.existsSync(path.join(home,"paseo-tilde-cwd")) && workerCwd.startsWith(home+path.sep)
-        ? "~/"+path.relative(home,workerCwd) : workerCwd;
-      out(label && !state.labels.includes(label) ? [] : [{id:"paseo-1",name:state.title,cwd:listedCwd,archivedAt:null}]);
-    }
-    else if(args[0]==="inspect") out({Status:"idle",Provider:state.provider,Cwd:workerCwd,Mode:state.provider==="pi"?"default":state.mode,Thinking:state.thinking,Model:state.model});
+    const state=agents[args[1]];
+    if(!state) process.exit(99);
+    if(args[0]==="inspect") out({Status:"idle",Provider:state.provider,Cwd:state.cwd,Mode:state.provider==="pi"?"default":state.mode,Thinking:state.thinking,Model:state.model,
+      PendingPermissions:state.awaitingPermission && fs.existsSync(path.join(home,"paseo-plan-permission")) ? ["ExitPlanMode"] : []});
     else if(args[0]==="logs") {
       const hideTools=args.includes("--filter") && fs.existsSync(path.join(home,"paseo-agent-sender"));
-      out({items:hideTools ? state.items.filter(item=>item.type!=="tool_call") : state.items});
+      const hideOutput=fs.existsSync(path.join(home,"paseo-hold-send-reply")) && state.heldOutput;
+      const hideInput=fs.existsSync(path.join(home,"paseo-hide-send-input")) && state.heldInput;
+      out({items:state.items.filter(item => (!hideTools || item.type!=="tool_call") &&
+        (!hideOutput || item.messageId!==state.heldOutput) &&
+        (!hideInput || (item.messageId ?? item.callId)!==state.heldInput))});
     }
     else if(args[0]==="send") {
       const text=fs.readFileSync(flag("--prompt-file"),"utf8");
       const fromAgent=fs.existsSync(path.join(home,"paseo-agent-sender")) && process.env.PASEO_AGENT_ID && process.env.PASEO_WORKSPACE_ID;
+      const seq=state.items.length;
       const input=fromAgent ? {type:"tool_call",name:"agent_message",status:"completed",error:null,
-        callId:"paseo-agent-message:"+state.items.length,agentMessage:{event:"message",text}} : {type:"user_message",text,messageId:"input"};
-      state.items.push(input,
-        {type:"assistant_message",text:"Hosted fixture report.",messageId:"output"});
-      fs.writeFileSync(file,JSON.stringify(state));
+        callId:"paseo-agent-message:"+seq,agentMessage:{event:"message",text}} : {type:"user_message",text,messageId:"input:"+seq};
+      const ready=text.match(/^Do not use tools\. Reply only (READY .+)$/m)?.[1];
+      const success=text.match(/STATUS: SUCCESS .+$/)?.[0];
+      const reviewLines=text.split("\n").filter(l=>/^(Review-assignment|Review-attempt|Review-scopes|Reviewed-tree): /.test(l));
+      const kind=ready ? "ready" : reviewLines.length ? "review"
+        : text.includes("Plan the confirmed task") ? "plan" : text.includes("Implement only") ? "build" : "other";
+      let response=ready || (success && "Fixture rationale.\n"+success) || "Hosted fixture report.";
+      if(kind==="plan") state.awaitingPermission=true;
+      if(kind==="build") fs.writeFileSync(path.join(state.cwd,"code.txt"),text.includes("Correction:") ? "corrected\n" : "changed\n");
+      if(kind==="review") {
+        const omit=path.join(home,"paseo-omit-footer");
+        const reject=path.join(home,"paseo-reject-review");
+        if(fs.existsSync(omit)) {
+          fs.unlinkSync(omit);
+          response="Incomplete report.";
+        } else {
+          const rejected=fs.existsSync(reject);
+          if(rejected) fs.unlinkSync(reject);
+          response=reviewLines.join("\n")+"\nVERDICT: "+(rejected ? "NEEDS_CHANGES" : "PASS");
+        }
+      }
+      const output="output:"+seq;
+      const lose=path.join(home,"paseo-lose-send-reply");
+      const lost=fs.existsSync(lose) && fs.readFileSync(lose,"utf8")===kind;
+      if(lost) {
+        fs.unlinkSync(lose);
+        state.heldOutput=output;
+        state.heldInput=input.messageId ?? input.callId;
+      }
+      state.items.push(input,{type:"assistant_message",text:response,messageId:output});
+      fs.appendFileSync(path.join(home,"paseo-sends"),JSON.stringify({id:state.id,kind,text})+"\n");
+      save(state);
+      if(lost) process.exit(1);
       out({});
     } else process.exit(99);
   }
@@ -355,7 +413,7 @@ export function nativeFixture(cliTimeout = 20_000) {
   const host = join(root, "config", "caffeine"), checks = join(root, "checks.json"), workers = join(root, "workers.yaml");
   const brief = join(root, "brief"), task = join(root, "task.json"), profile = join(root, "orca-profile");
   const env = { PATH: bin + ":" + process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(root, "config"),
-    CAFFEINE_WORKER_CONFIG: workers, CAFFEINE_WORKER_STATE: join(root, "jobs"), ORCA_USER_DATA_PATH: profile };
+    XDG_STATE_HOME: process.env.XDG_STATE_HOME, CAFFEINE_WORKER_CONFIG: workers, CAFFEINE_WORKER_STATE: join(root, "jobs"), ORCA_USER_DATA_PATH: profile };
   for (const directory of [repo, bin, home, host, profile]) mkdirSync(directory, { recursive: true });
   for (const tool of ["claude", "codex", "herdr", "orca", "paseo", "pi"]) writeFileSync(join(bin,tool),toolSource,{mode:0o700});
   const git = (...args: string[]) => execFileSync("/usr/bin/git", ["-C",repo,"-c","user.name=Fixture","-c","user.email=f@example.invalid",
@@ -364,6 +422,7 @@ export function nativeFixture(cliTimeout = 20_000) {
   writeFileSync(join(repo,"code.txt"),"original\n");
   git("add",".");
   git("commit","-qm","fixture");
+  writeFileSync(join(home,"paseo-catalog.json"), JSON.stringify(defaultPaseoCatalog));
   writeFileSync(brief,"Change the greeting and review it.");
   writeFileSync(checks, JSON.stringify({unit:["node","-e","process.exit(0)"]}));
   const integration = join(home,".pi","agent","extensions");

@@ -104,7 +104,7 @@ Coffee Bean Factory is now Caffeine. For a Git installation, run `bean update` o
 
 On a fresh interactive install, choose Paseo, Herdr, Orca or Set up later. Set `CAFFEINE_RUNTIME` to `paseo`, `herdr`, `orca` or `later` to answer in an unattended install. Without an answer or terminal, setup is deferred until you link a runtime. Updates preserve your choice.
 
-A new delivery started with `caffeine blueprint run delivery` checks the command line first, followed by the task, selected Blueprint, committed repository preference, linked machine default and sole installed runtime. With multiple runtimes installed and no choice, the command exits 3, lists them and points to `caffeine runtime link NAME`. With none installed and no choice, it exits 3 and reports that none were found. Saved runs use their original pin. Paseo handles existing managed handoffs and forks. Herdr and Orca accept a [confirmed handoff](#authorize-a-host-pr) for a fresh same-repository branch.
+A new delivery started with `caffeine blueprint run delivery` checks the command line first, followed by the task, selected Blueprint, committed repository preference, linked machine default and sole installed runtime. With multiple runtimes installed and no choice, the command exits 3, lists them and points to `caffeine runtime link NAME`. With none installed and no choice, it exits 3 and reports that none were found. Local runs default to the controller. On Paseo, pass an external `--checks FILE` or register trusted checks for the checkout. Pass `--coordination agent` to `caffeine blueprint run` or `caffeine delivery start` to use a separate Paseo coordinator. Saved runs use their original pins. Paseo handles existing managed handoffs and forks. Herdr and Orca accept a [confirmed handoff](#authorize-a-host-pr) for a fresh same-repository branch.
 
 Use `CAFFEINE_HOME` and `CAFFEINE_REPO` to customize the installer. The old `COFFEE_BEAN_HOME` and `COFFEE_BEAN_REPO` still work. For runtime settings, replace the `COFFEE_` prefix with `CAFFEINE_`. The new names take precedence.
 
@@ -157,7 +157,7 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine workflow advance --run DIR --settings FILE --decision FILE` | Record a verified workflow decision. |
 | `caffeine heartbeat tick --run DIR` | Read the coordinator's status and permission wait once. See [Register a heartbeat](#register-a-heartbeat). |
 | `caffeine heartbeat run --run DIR --every 20m --expires-in 12h` | Repeat the tick until the run ends or the loop expires. A second loop exits immediately. |
-| `caffeine delivery status --run <run-directory>` | Inspect a local [Paseo or Herdr delivery](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) or [Orca delivery](orca.md), its checkpoint, stage and remaining budget |
+| `caffeine delivery status --run <run-directory>` | Inspect the checkpoint, stage and budget of a [local delivery](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr). JSON includes `coordination` when the run pinned it. |
 | `caffeine board --run <run-directory> --view blueprint --snapshot` | Show the checkpoint, active stage and next steps for a saved run |
 | `caffeine board --view performance` | Compare delivery and coding trial outcomes by model. [Metrics and opt-in adaptive routing](model-performance.md) |
 | `caffeine performance import FILE` / `caffeine performance report` | Import a matched trial or read the saved results without changing model defaults |

@@ -1,6 +1,6 @@
 # Orca runtime
 
-Local Pi jobs, reviewed local delivery and same-repository PR handoffs are available. The delivery controller runs headless turns in dedicated slots. Only Paseo can host a coordinator today. Caffeine refuses managed handoff, `caffeine job start --role` and heartbeat registration on Orca.
+Local Pi jobs, reviewed local delivery and same-repository PR handoffs are available. The same [local delivery controller](runtime.md#local-delivery) runs headless turns on Orca in dedicated slots. Only Paseo can host a coordinator today. Caffeine refuses managed handoff, `caffeine job start --role` and heartbeat registration on Orca.
 
 [Item 5](https://github.com/0xroylee/caffeine/blob/72426656f9e1a7fa0cdf1e5e4cb7ea245766d9f4/docs/runtime-neutral-plan.md#item-5-orca-workers-as-orca-agents) covers Orca workers as agents. It waits until `orca agent launch` can set the permission mode for each launch. [Item 6](https://github.com/0xroylee/caffeine/blob/72426656f9e1a7fa0cdf1e5e4cb7ea245766d9f4/docs/runtime-neutral-plan.md#item-6-hand-off-to-a-coordinator-on-any-runtime) covers coordinator handoff.
 

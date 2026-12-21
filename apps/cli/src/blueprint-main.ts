@@ -5,20 +5,21 @@ import { readHost } from "@caffeine/core/host/settings";
 import { machine } from "./machine-runtime.ts";
 import { runtimeName } from "@caffeine/core/shared/runtime-selection";
 import { workerSettings } from "@caffeine/core/jobs/runtime";
-import { normalSpeed } from "@caffeine/core/routes/resolve";
+import { normalSpeed, workerRoles, type RoleId } from "@caffeine/core/routes/resolve";
 import { previewPick } from "@caffeine/core/routes/pick";
 import { localPaseo } from "@caffeine/core/routes/catalog";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { blueprintCatalog, chooseBlueprint, defaultAdvisoryModel, gitEnv, nativeDeliveryRoutes, previewBlueprint, resolveAdvisoryBlueprint, resolveHostedAdvisory, resolveBaseline, resolveConfig, resolveLocalConfig, repositoryPublication } from "@caffeine/core/intake-task/repo-config";
-import { hasNativeRunRequest, previewHostRoute } from "@caffeine/delivery/native-route";
+import { hasNativeRunRequest, paseoControllerRoutes, paseoJobRouteError, previewHostRoute } from "@caffeine/delivery/native-route";
 import { defaultBlueprint } from "@caffeine/core/workflow/blueprint";
 import { advise, replayNamedAdvisory } from "@caffeine/core/workflow/advisory";
 import { namedRunLookup, previewTrigger, triggeredRun } from "@caffeine/core/workflow/trigger";
 import { selectBlueprint } from "@caffeine/core/workflow/named-blueprints";
 import { selectPublisherId } from "@caffeine/publication/selection";
 import { presets, ticketTask } from "@caffeine/core/workflow/presets";
+import { deliveryArgs, workflowArgs } from "./delivery-options.ts";
 
 function previewPublication(repo: string, setting?: { plugin: string }) {
   const remote = spawnSync("git", ["-C", repo, "remote", "get-url", "origin"], {
@@ -90,31 +91,20 @@ function directLinkedRuntime() {
   return state.status === "ok" ? state.value.runtime?.default ?? undefined : undefined;
 }
 
+const advisoryArgs = {
+  base: { type: "string" },
+  model: { type: "string" },
+  direct: { type: "boolean" },
+  hosted: { type: "boolean" },
+} as const;
+
 async function run(args: string[]) {
   const { values: v, positionals: n } = parseArgs({
     args,
     allowPositionals: true,
     options: {
-      repo: { type: "string" },
-      base: { type: "string" },
-      run: { type: "string" },
-      brief: { type: "string" },
-      trigger: { type: "string" },
-      schedule: { type: "string" },
-      "event-id": { type: "string" },
-      model: { type: "string" },
-      direct: { type: "boolean" },
-      hosted: { type: "boolean" },
-      task: { type: "string" },
-      runtime: { type: "string" },
-      checks: { type: "string" },
-      "implementer-pane": { type: "string" },
-      "reviewer-pane": { type: "string", multiple: true },
-      checkpoints: { type: "string" },
-      "max-attempts": { type: "string" },
-      "wait-ms": { type: "string" },
-      "pr-handoff": { type: "string" },
-      json: { type: "boolean" },
+      ...deliveryArgs,
+      ...advisoryArgs,
     },
   });
   if (n.length !== 1 || !v.repo || !v.brief || !v.run)
@@ -140,7 +130,8 @@ async function run(args: string[]) {
   const triggerOptions = { repo: baseline?.repo ?? v.repo, run: v.run, trigger: v.trigger, schedule: v.schedule, eventId: v["event-id"] };
   const rawTask = baseline && v.task ? readFileSync(v.task, "utf8") : undefined;
   const deliveryOptions = [v.checks, v["implementer-pane"], v["reviewer-pane"], v.checkpoints, v["max-attempts"], v["wait-ms"],
-    ...(v["pr-handoff"] === undefined ? [] : [v["pr-handoff"]])];
+    ...(v["pr-handoff"] === undefined ? [] : [v["pr-handoff"]]),
+    ...(v.coordination === undefined ? [] : [v.coordination])];
   const requestHash = baseline && createHash("sha256").update(
     JSON.stringify([v.base, v.model, v.runtime, rawTask, v.schedule, v["event-id"], ...deliveryOptions]),
   ).digest("hex");
@@ -260,18 +251,9 @@ try {
     const { values: options, positionals } = parseArgs({
       args,
       options: {
-        repo: { type: "string" },
-        base: { type: "string" },
-        task: { type: "string" },
-        runtime: { type: "string" },
-        direct: { type: "boolean" },
-        hosted: { type: "boolean" },
+        ...workflowArgs,
+        ...advisoryArgs,
         check: { type: "boolean" },
-        model: { type: "string" },
-        json: { type: "boolean" },
-        trigger: { type: "string" },
-        schedule: { type: "string" },
-        "event-id": { type: "string" },
       },
       allowPositionals: true,
     });
@@ -325,6 +307,9 @@ try {
           warnings.push((error as Error).message);
         }
       }
+      const controllerRoutes = preset === "delivery" && choice.name === "paseo" &&
+        selection.trigger !== "ticket.ready" && pin.workflow_policy?.delivery?.target !== "pr" && named?.target !== "pr"
+        ? paseoControllerRoutes(routes) : undefined;
       const roles = Object.fromEntries(Object.entries(routes).filter(([id]) =>
         preset === "delivery" ? id !== "grill" : id === "review"
       ).map(([id, item]) => {
@@ -352,13 +337,18 @@ try {
           ...choices,
           effective: piProfile ? { provider: piProfile.provider, model: piProfile.model, effort: piProfile.thinking ?? null, fast: false } : null,
         }];
+        const role = id as RoleId;
+        const controllerJob = controllerRoutes && workerRoles.includes(role);
+        const routeItem = controllerJob ? controllerRoutes[role] : item;
         if (options.check) {
           try {
-            const checked = previewPick(item, localPaseo, !!named);
+            const checked = previewPick(routeItem, localPaseo, !!named);
             if (checked.status === "blocked") return [id, { ...choices, ...checked, effective: null }];
             if (checked.warning) warnings.push(`${id}: ${checked.warning}`);
             if (checked.downgrade) warnings.push(`${id}: effort ${checked.downgrade}.`);
             const route = { ...checked.route, fast: checked.route.fast ?? false };
+            const reason = controllerJob && checked.status === "selected" && paseoJobRouteError(route);
+            if (reason) return [id, { ...choices, status: "blocked", reason, effective: null }];
             return [id, {
               ...choices, status: checked.status, candidate: checked.candidate,
               ...(checked.status === "needs-approval" ? { effective: null, pending: route } : { effective: route }),
@@ -367,9 +357,12 @@ try {
             return [id, { ...choices, status: "provider-unavailable", reason: (error as Error).message, effective: null }];
           }
         }
-        const { route, warning } = normalSpeed(item.route);
+        const preview = controllerJob && !named ? { route: routeItem.route } : normalSpeed(routeItem.route);
+        const warning = preview.warning ?? (controllerJob ? routeItem.candidates?.[0]?.warning : undefined);
         if (warning) warnings.push(`${id}: ${warning}`);
-        return [id, { ...choices, status: "unchecked", effective: { ...route, fast: route.fast ?? false } }];
+        const reason = controllerJob && paseoJobRouteError(preview.route);
+        return [id, reason ? { ...choices, status: "blocked", reason, effective: null }
+          : { ...choices, status: "unchecked", effective: { ...preview.route, fast: preview.route.fast ?? false } }];
       }));
       if (named?.target === "pr" || (preset !== "delivery" && pin.workflow_policy?.delivery?.target === "pr"))
         warnings.push("Run refused: this Blueprint requests PR delivery and requires a confirmed PR handoff.");

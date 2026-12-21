@@ -159,7 +159,6 @@ async function refresh(store: Store, job: SavedJob) {
     // Surface the refusal without losing or resubmitting the pending operation.
     if (
       cause instanceof Refused &&
-      job.runtime.backend !== "paseo" &&
       job.runtime.delivery &&
       (nativeHarness(job.runtime) || deliveryHosts[job.runtime.backend].observationRefusal === "stop")
     )
@@ -218,7 +217,7 @@ export async function startJob(input: {
     const saved = input.backend === undefined && input.managed === undefined
       ? store.byKey(checkout, input.key)?.runtime
       : undefined;
-    if (saved && saved.backend !== "paseo" && saved.delivery)
+    if (saved?.delivery)
       throw new Refused("Start key already belongs to a different job request.");
     const runtime = input.managed ?? saved ?? (() => {
       const settings = workerSettings(undefined, input.backend ?? "default",
@@ -300,7 +299,7 @@ export async function startJob(input: {
 
 function checkOwner(job: SavedJob, owner?: string) {
   if (job.runtime.backend === "paseo" && job.runtime.advisory) throw new Refused("Resume this worker with its original Blueprint command.");
-  const recorded = job.runtime.backend !== "paseo" ? job.runtime.delivery?.id : undefined;
+  const recorded = job.runtime.delivery?.id;
   if (recorded !== owner)
     throw new Refused("This worker belongs to a delivery. Use caffeine delivery resume.");
 }

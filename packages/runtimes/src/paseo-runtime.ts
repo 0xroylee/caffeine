@@ -101,6 +101,22 @@ const logOptions = { preflight: ["--tail", "100"], text: ["--filter", "text"], f
 function log(job: JobIdentity, binding: Binding, view: keyof typeof logOptions = "text") {
   return messages(call(job, ["logs", binding.target, ...logOptions[view]])).items;
 }
+function findAgent(job: JobIdentity) {
+  const role = job.runtime.backend === "paseo" && job.runtime.role;
+  const hits = namedAgents(call(job, ["ls", "--global", "--all", ...(role ? ["--label", "caffeine.job=" + job.id] : [])])).filter(
+    (agent) => absolute(agent.cwd) === job.checkout && (role || agent.name === title(job) || agent.name === "coffee-bean/" + job.id),
+  );
+  if (hits.length === 1 && hits[0]?.archivedAt == null) return hits[0];
+}
+
+function deliveryAgentAvailable(job: JobIdentity, binding: Binding) {
+  if (!job.runtime.delivery) return true;
+  const agent = findAgent(job);
+  if (agent && agent.id !== binding.target)
+    throw new Refused("Paseo agent differs from the delivery's recorded binding.");
+  return !!agent;
+}
+
 export const paseoRuntime: RuntimeAdapter = {
   async adopt(target, host) {
     const job: JobIdentity = {
@@ -145,12 +161,9 @@ export const paseoRuntime: RuntimeAdapter = {
     ]);
   },
   async find(job) {
-    const role = job.runtime.backend === "paseo" && job.runtime.role;
-    const hits = namedAgents(call(job, ["ls", "--global", "--all", ...(role ? ["--label", "caffeine.job=" + job.id] : [])])).filter(
-      (agent) => absolute(agent.cwd) === job.checkout && (role || agent.name === title(job) || agent.name === "coffee-bean/" + job.id),
-    );
-    if (hits.length !== 1 || !hits[0] || hits[0].archivedAt != null) return null;
-    const binding = { target: hits[0].id, session: null, generation: null, endpoint: null };
+    const agent = findAgent(job);
+    if (!agent) return null;
+    const binding = { target: agent.id, session: null, generation: null, endpoint: null };
     inspect(job, binding);
     if (
       !log(job, binding, "preflight").some(
@@ -161,6 +174,8 @@ export const paseoRuntime: RuntimeAdapter = {
     return binding;
   },
   async observe(job, binding) {
+    if (!deliveryAgentAvailable(job, binding))
+      return { status: "unavailable", at: new Date().toISOString(), send: false };
     const { Status: status, PendingPermissions: pending } = inspect(job, binding);
     const waiting = Array.isArray(pending) ? pending.length > 0 : !!pending;
     return {
@@ -171,6 +186,7 @@ export const paseoRuntime: RuntimeAdapter = {
     };
   },
   async submit(job, binding, prompt) {
+    if (!deliveryAgentAvailable(job, binding)) throw new Refused("The Paseo delivery agent is unavailable.");
     if (inspect(job, binding).Status !== "idle") throw new Refused("Paseo worker is busy.");
     const directory = mkdtempSync(join(tmpdir(), "caffeine-job-"));
     try {
@@ -221,9 +237,16 @@ export const paseoRuntime: RuntimeAdapter = {
 
 export function paseoAdvisoryReply(job: JobIdentity, binding: Binding, messageId: string) {
   if (job.runtime.backend !== "paseo" || !job.runtime.advisory) throw new Refused("Expected a pinned Paseo advisory.");
+  return paseoReply(job, binding, messageId);
+}
+
+export function paseoReply(job: JobIdentity, binding: Binding, messageId: string) {
   inspect(job, binding);
   const replies = log(job, binding).filter(item => item.type === "assistant_message" && item.messageId === messageId);
-  if (replies.length !== 1 || !replies[0]?.text?.trim()) throw new Refused("Missing the verified Paseo advisory reply.");
+  if (replies.length !== 1 || !replies[0]?.text?.trim()) throw new Refused(
+    job.runtime.backend === "paseo" && job.runtime.advisory
+      ? "Missing the verified Paseo advisory reply." : "Missing the verified Paseo reply.",
+  );
   return replies[0].text;
 }
 
