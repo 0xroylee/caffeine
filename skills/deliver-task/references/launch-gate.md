@@ -4,18 +4,21 @@ Before launching any role, [scope its skills and MCP tools](worker-context.md) a
 
 ## Token first
 
-Generate the attempt token before the launch call (`<ROLE><n>-<8 hex>`), write it to the run directory, and use it in the preflight prompt. A placeholder in the preflight is a recorded deviation.
+For a worker started with `caffeine job start`, write the start key to the run directory before launch. The job ID is the READY token. For other launches, generate the attempt token before launch (`<ROLE><n>-<8 hex>`), write it to the run directory, and use it in the preflight prompt. A placeholder in the preflight is a recorded deviation.
 
 ## Preflight
 
-Every fresh role starts with a harmless preflight prompt: identify the role and the attempt token, require a brief `READY <token>` reply, and prohibit tools, repository work, implementation and delegation until the assignment arrives. This is an instruction, not enforced isolation. Launch in the background and save the returned agent ID immediately.
+On Paseo, workers are job-backed by default. Follow [Sub-agents](runtime.md#sub-agents) to start roles with `caffeine job start --role` and drive them with `caffeine job send` and `caffeine job status`.
 
-Use these CLI examples for a Claude planner and for Pi. Other Claude roles use `--mode auto`. For a file-based Claude worker, use the [scoped launch](worker-context.md#apply-the-limit-at-launch).
+The job supplies its own READY prompt. Give `--brief` a hold file that names the role, asks for the single word `HOLDING` and prohibits tools, repository work and delegation until the assignment. Keep the launch prompt as the only READY request.
 
-```text
-PASEO run --no-wait --json --workspace <workspace_id> --title "<run>/<role>/<attempt>" --provider claude --model <selected-Claude-model> --thinking <effort> --mode plan "<preflight prompt>"
-PASEO run --no-wait --json --workspace <workspace_id> --title "<run>/<role>/<attempt>" --provider pi --model <selected-Pi-model> --thinking <effort> "<preflight prompt>"
-```
+Catalog checks report availability only; a recorded mismatch still stops the run (verify exit 4 / pick exit 1). Before each role’s first launch, prefer `caffeine route pick --pin <routes.json> --role <role>`. At kickoff, `--all` checks every worker role; `--role` checks one. Ask the requester about approval only for roles this run uses. Launch only a selected route. For `needs-approval`, ask the requester and record their exact words with `pick --role <role> --approve <candidate> --approval "<words>"`; use `--decline` if refused. Approval applies only to the named candidate. If it becomes unusable, approval exits 6; the next pick checks later candidates and may ask again.
+
+### Exceptions to the Paseo job path
+
+Use the direct worker launch recipes below only when the pinned route needs Fast, OpenCode or a scoped Claude launch. The pinned route's `fast` value decides whether Fast applies.
+
+For a direct launch, start with a harmless preflight prompt that identifies the role and attempt token, requires `READY <token>` and prohibits tools, repository work, implementation and delegation until the assignment arrives. This is an instruction, not enforced isolation. Launch in the background and save the returned agent ID immediately.
 
 Set the Paseo mode at every launch:
 
@@ -32,19 +35,23 @@ Do not launch a role in `default` mode. That mode sends every new tool's permiss
 
 Use the selected model from the role table. Do not give Pi Claude-specific modes. Preserve configured permissions. Save the launch receipt and extract the agent ID even when a workspace notice precedes the JSON. The coordinator launch in `kickoff.md` uses the same preflight and the same verification.
 
-For a Codex build or fix with Fast enabled, launch through Paseo `create_agent` with `provider: "codex/<selected-model>"`, the worktree's `workspaceId`, the preflight as `initialPrompt`, and `settings: {modeId: "auto-review", thinkingOptionId: "<selected-effort>", features: {service_tier: "priority"}}`. Read the installed provider's feature schema. If it exposes the older boolean for Fast, use `features: {fast_mode: true}`. Use the selected provider's equivalent if another fast-capable route was requested. Fast and reasoning effort are separate settings. For an explicit standard-speed override, request the provider's standard tier and verify it on the worker turn.
+On Paseo, outside `caffeine job`, launch a Codex build or fix with Fast enabled through `create_agent` with `provider: "codex/<selected-model>"`, the worktree's `workspaceId`, the preflight as `initialPrompt`, and `settings: {modeId: "auto-review", thinkingOptionId: "<selected-effort>", features: {service_tier: "priority"}}`. Read the installed provider's feature schema. If it exposes the older boolean for Fast, use `features: {fast_mode: true}`. Use the selected provider's equivalent if another fast-capable route was requested. Fast and reasoning effort are separate settings.
 
-For an OpenCode builder, use `create_agent` with `provider: "opencode/<model>"` and `settings: {modeId: "build", thinkingOptionId: <effort>, features: {auto_accept: true}}`; omit `thinkingOptionId` for `none`. For a reviewer, use `paseo run --provider opencode --model <model> --thinking <effort> --mode plan` (omit `--thinking` for `none`).
+On Paseo, outside `caffeine job`, use `create_agent` for an OpenCode builder with `provider: "opencode/<model>"` and `settings: {modeId: "build", thinkingOptionId: <effort>, features: {auto_accept: true}}`. Omit `thinkingOptionId` for `none`. For an OpenCode reviewer, use `paseo run --provider opencode --model <model> --thinking <effort> --mode plan` (omit `--thinking` for `none`).
 
-Catalog checks report availability only; a recorded mismatch still stops the run (verify exit 4 / pick exit 1). Before each role’s first launch, prefer `caffeine route pick --pin <routes.json> --role <role>`. At kickoff, `--all` checks every worker role; `--role` checks one. Ask the requester about approval only for roles this run uses. Launch only a selected route. For `needs-approval`, ask the requester and record their exact words with `pick --role <role> --approve <candidate> --approval "<words>"`; use `--decline` if refused. Approval applies only to the named candidate. If it becomes unusable, approval exits 6; the next pick checks later candidates and may ask again.
+For a file-based Claude worker on Paseo, use the [scoped launch](worker-context.md#apply-the-limit-at-launch).
 
 ### Pin each reviewer before launch
 
-With a route pin, run `caffeine route pick --pin <routes.json> --role review --attempt <READY-token>` separately for each reviewer, even after a shared kickoff pick. Use a fresh token and launch only the selected route. For a blocked or approval-pending selection resolve the decision first and pick again with a new token. Serialize journal writes. After recording the selected route and launch receipt, reviewers can start concurrently.
+For each reviewer, run `caffeine route pick --pin <routes.json> --role review --attempt <fresh token>` before launch, including before `caffeine job start --role review --routes PIN`. Record that token as the reviewer's launch attempt for `--failed-attempt` in [recovery](recovery.md#replace-a-failed-or-stuck-worker). The job start uses the current selection. For a blocked or approval-pending selection resolve the decision first and pick again with a new token. Serialize journal writes.
 
-Verify the initial READY with that same token and agent ID. After compaction request [fresh proof](recovery.md) from the same agent. A later fallback for a sibling leaves the original launch selection intact. Never reuse a prior launch token for a replacement or to bypass a failed selection. Lark requires a successful verification for every required checkpoint reviewer.
+For a job-backed reviewer, verify the initial READY with the job ID as the token and the agent ID from `target`. Verify before changing the selected review route. For a direct launch, use the recorded launch attempt token for READY verification. After compaction request [fresh proof](recovery.md) from the same agent. Never reuse a prior launch token for a replacement or to bypass a failed selection. Lark requires a successful verification for every required checkpoint reviewer.
 
 ## Verify the route from runtime evidence
+
+For a job-backed worker, `caffeine job status JOB --json` returns the agent ID in `target` once the job binds. Verify with that agent ID and the job ID as the token.
+
+On Paseo, use the agent ID for direct runtime evidence.
 
 ```text
 PASEO wait <agent_id> --timeout 60 --json
@@ -52,7 +59,7 @@ PASEO inspect <agent_id> --json
 PASEO logs <agent_id> --tail 20 --json
 ```
 
-Confirm fresh identity, workspace, the `READY <token>` reply, provider, exact model, thinking and mode. `inspect` exposes `Provider`, `Model`, `Thinking`, `Mode`, `Cwd`, `Status` (Paseo 0.15.2; use the current version's fields). Run `routes.mjs verify --agent <agent_id> --token <token> --pin <routes.json> --role <role>` and stop on any exit other than 0. Exit 4 means a mismatch: stop and report; never re-pick. For an unpinned route, use `--provider <provider> --model <model> --effort <effort> [--mode <mode>] [--fast]` instead. Mode is inspect-only evidence.
+Confirm fresh identity, workspace, the `READY <token>` reply, provider, exact model, thinking and mode. `inspect` exposes `Provider`, `Model`, `Thinking`, `Mode`, `Cwd` and `Status` (Paseo 0.15.2). Run `caffeine route verify --agent <agent_id> --token <token> --pin <routes.json> --role <role>` and stop on any exit other than 0. On exit 4, report the mismatch and stop without re-picking. For an unpinned route, use `--provider <provider> --model <model> --effort <effort> [--mode <mode>] [--fast]` instead. Mode is inspect-only evidence.
 
 - Claude: joins the READY response to its API request for model and effort.
 - Codex: checks the READY turn context and daemon service tier.
@@ -100,13 +107,13 @@ Unknown or mismatched explicit settings block release: stop the owned worker and
 
 ## Send
 
-For a Caffeine managed coordinator’s first assignment, use the [initial handoff command](../../intake-task/references/handoff.md#send-the-initial-assignment). For a worker assignment, write the assignment to a UTF-8 file and use `PASEO send <agent_id> --prompt-file <absolute_path> --no-wait --json`. A send receipt proves enqueue; idle state or process exit alone does not prove acceptance.
+For a Caffeine managed coordinator’s first assignment, use the [initial handoff command](../../intake-task/references/handoff.md#send-the-initial-assignment). For a job-backed worker, write the assignment to a UTF-8 file and use the [sub-agent send command](runtime.md#sub-agents) with a prompt pointing to the absolute path. Keep its checkpoint, stage, round and assignment attempt key on retry. On Paseo outside the job path, use `PASEO send <agent_id> --prompt-file <absolute_path> --no-wait --json`. A send receipt proves enqueue. Verify acceptance from the job or runtime evidence.
 
 ## Wait
 
-A finish notification can fail to arrive, as it did twice from a Codex worker in run `capture-desk-138-20261202`. Wait for every sent assignment with a check that ends when the worker does: run `PASEO wait <agent_id> --timeout <s> --json`, or poll with a background watcher that reads a `label<TAB>agent_id` list, inspects each agent every 30 s, and exits when any is idle, errored or has a pending permission; the harness re-invokes you when it exits. Keep a wait running whenever a worker is busy; a turn that only waits for a notification can stall the run. A wait timeout leaves the assignment active: keep the same agent and assignment, do not resend. A permission or question state needs an authorized response; never grant new permissions just to finish a stage. Claude Code stops a background command after 2 hours at most. For a wait that can last longer, use a Paseo heartbeat as in `kickoff.md` (Launch and receipt, step 7).
+Poll job-backed workers with `caffeine job status JOB --json`. If status keeps exiting 2 with operation 1 incomplete, [repeat the original start](runtime.md#sub-agents) with the same key and arguments to submit the hold once READY arrives. Keep a check running while the worker is busy since a finish notification can fail to arrive. On Paseo outside the job path, run `PASEO wait <agent_id> --timeout <s> --json` or poll the agent for idle, error or permission wait. On timeout, keep the same worker and assignment and check status again. A permission or question state needs an authorized response. Claude Code stops a background command after 2 hours at most. For a longer wait, see the [Paseo watcher](paseo.md#coordinator).
 
-The parent answers its children's permission prompts in the same turn. After each launch and at each status check, run `PASEO permit ls --json` and answer the requests of the agents that you started:
+The parent answers its children's permission prompts in the same turn. On Paseo, after each launch and at each status check, run `PASEO permit ls --json` and answer the requests of the agents that you started:
 
 - Allow an input that the assignment or a standing rule authorizes.
 - Deny every other input with the reason, and tell the worker to report it as a blocker.

@@ -87,6 +87,8 @@ One visible change: a machine with Paseo and Herdr both installed and no linked 
 
 ### Item 2: probe agent commands on Herdr and Orca
 
+**Status:** The Orca half ran on 2026-12-20. See the [Orca live probe](runtime-cli-comparison.md#orca-live-probe). The Herdr half waits.
+
 This item adds a probe and records results. It changes no product code.
 
 The probe runs four cases on a disposable checkout for each runtime.
@@ -130,6 +132,8 @@ In scope: one Herdr session, local machine, Herdr 0.9.0. Remote Herdr and other 
 
 ### Item 5: Orca workers as Orca agents
 
+**Status:** Waiting. On 2026-12-20 the requester decided that Caffeine keeps setting the permission mode for every worker. This item starts once `orca agent launch` can set that mode for each launch. See the [decision](runtime-cli-comparison.md#decision).
+
 Claude Code and Codex workers on Orca start with `orca agent launch` and take prompts with `orca agent send`. Each launch and send carries Orca's retry key.
 
 - Add `packages/runtimes/src/orca-agent-runtime.ts` with the five actions. Receipt uses `orca agent wait` on the request ID, then `orca agent read`.
@@ -141,6 +145,8 @@ Check with a new `tests/runtime/workers/orca-agent-runtime.test.ts`, then `bun r
 In scope: chat agents on the local machine. Terminal agents need the experimental orchestration commands and stay out.
 
 ### Item 6: hand off to a coordinator on any runtime
+
+Status for #246. Managed handoff and decision recording use the coordinator capability. Paseo supplies the adapter. Herdr and Orca support their existing local delivery paths.
 
 Intake starts the coordinator on the chosen runtime and the recorder accepts its decisions.
 
@@ -166,6 +172,8 @@ Check with a new `tests/runtime/workflow/heartbeat.test.ts`. The cases are no ch
 In scope: intervals from 1 to 60 minutes, an expiry of at most 24 hours, and one loop per run. A second loop for the same run exits. Missed ticks are skipped. A closed or unread stdout must not crash the tick.
 
 ### Item 8: one coordinator skill
+
+Status for #246. The shared guide uses job commands for coordinator sub-agents on Paseo and the heartbeat from item 7 for the invoker. Herdr and Orca have separate setup and recovery guides for controller delivery. Coordinator support on those runtimes depends on items 4, 5 and 6.
 
 The coordinator follows the same text on every runtime and creates sub-agents with `caffeine job start`, `send` and `status`.
 

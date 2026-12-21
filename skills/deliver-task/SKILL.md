@@ -37,6 +37,8 @@ Before bringing a long log into context, search by test name, request ID or erro
 
 Worker entries give the defaults for delegated work. An explicit role override also applies when the coordinator performs that role directly.
 
+On Paseo, follow [Sub-agents](references/runtime.md#sub-agents) to start every `plan`, `plan-specialist`, `build`, `build-mechanical` and `review` worker with `caffeine job start --role` and drive it with `caffeine job send` and `caffeine job status` by default.
+
 Before managed work, [check runtime compatibility](references/runtime.md) for the requested operation. On resume keep the recorded runtime and owner. For [local delivery](references/runtime.md#local-delivery), use the saved run. Paseo uses its pinned routes. Herdr and Orca use the pinned role routes or the host Pi profile. For a confirmed same-repository PR on Herdr or Orca, use the [host PR handoff](references/runtime.md#host-pr-delivery). For Paseo kickoff, use the existing route pin named in the handoff; read and record its table and field sources before selecting roles. Never repin an existing run. For an unmanaged, unpinned kickoff, create a pin beside `required-checks.json` as described in [routes](../intake-task/references/routes.md). For a legacy handoff with no route pin, use the pinned `models` and defaults without host settings; do not create a pin. For a route pin, run `routes.mjs ls --pin "$routes_pin" --check --json`.
 
 Find the default and alternative role routes in [route defaults](../intake-task/references/routes.default.json); choose a planner for a [bounded planning question](references/plan.md#choose-the-planner).
@@ -47,12 +49,12 @@ Use the [intake routing rule](../intake-task/references/handoff.md#choose-the-co
 
 ## Stage references
 
-Read the reference for the active stage. For new managed work, follow the [pinned stages and decisions](references/runtime.md#paseo-workflow). At launch, use [worker context](references/worker-context.md) to resolve required skills and optional methods on the worker’s host. Caffeine defines roles, budgets, permission checks and review rules. The selected runtime hosts managed agents and records their activity.
+Read the reference for the active stage. For new managed work, follow the [pinned stages and decisions](references/runtime.md#managed-workflow). At launch, use [worker context](references/worker-context.md) to resolve required skills and optional methods on the worker’s host. Caffeine defines roles, budgets, permission checks and review rules. The selected runtime hosts managed agents and records their activity.
 
 | When | Read and act |
 | --- | --- |
 | Kickoff or resume | [Kickoff](references/kickoff.md) and [boundaries](references/safety-boundaries.md) §§1–2. Record the owner, authorization, workspace, budgets and coordinator checks. |
-| Worker launch | [Launch gate](references/launch-gate.md). Verify the attempt token and effective route before a new worker receives work. |
+| Worker launch | On Paseo, use the [sub-agent job path](references/runtime.md#sub-agents) by default. Follow the [launch gate](references/launch-gate.md) to verify READY and the effective route before sending work. |
 | Plan | [Plan](references/plan.md). Select the planner and validate the plan. For reviewed builds, [record checkpoint progress](references/checkpoints.md) from plan acceptance through finish. |
 | Build | [Implement](references/implement.md) and boundaries §3. [Prepare checkpoint tests](references/acceptance.md) before implementation. Parallel units need disjoint files and separate worktrees. [Reuse a worktree before creating one](references/kickoff.md#reuse-worktrees). Serialize import codemods. |
 | Review or correct | [Review](references/review.md) and boundaries §4. Assign checkpoint reviews, combine evidence and continue within budget. |

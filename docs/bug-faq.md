@@ -130,6 +130,18 @@ On a case-sensitive filesystem, configure delivery for `user/product` and save t
 
 A brief ending in a newline reached the worker once, but Paseo 0.21.3 removed trailing whitespace in its timeline. The original receipt check waited for the exact file contents. Run `caffeine job status JOB --json` after updating. The [receipt matcher](../packages/runtimes/src/paseo-runtime.ts) can now recover a unique match with or without the trailing whitespace. The operation marker and the rest of the message must still match. Avoid resending a prompt that may already have run. The [receipt tests](../tests/runtime/workers/paseo-runtime.test.ts) cover LF, CRLF, spaces, changed text and duplicate matches.
 
+## Why did a Paseo job stay unbound after its worker replied READY?
+
+In Paseo 0.21.5, a job in a checkout under `HOME` launched a worker and got READY, but the job stayed unbound. `paseo ls` reported a path such as `~/project` while `paseo inspect` and the job used the absolute checkout path. The [adapter](../packages/runtimes/src/paseo-runtime.ts) expands the leading `~/` before comparing the listing with the checkout, then verifies the worker through inspect.
+
+The [Paseo runtime fixture](../tests/runtime/workers/paseo-runtime.test.ts) lists `~/project` with absolute inspect output and checks that the job binds. Its `~/other` control must stay unbound. The [job CLI fixture](../tests/runtime/workers/jobs.test.ts) also checks that a lost launch reply still leaves one launch.
+
+## Why did an agent-sent Paseo job prompt stay pending after a reply?
+
+In Paseo 0.21.5, a prompt sent from another agent reached the worker and got a reply, but the job stayed pending. Paseo recorded the prompt as a completed `agent_message` tool call, which the text view omitted. The [adapter](../packages/runtimes/src/paseo-runtime.ts) now reads the full timeline when the text view lacks a match and checks the operation marker and prompt against the input's exact text.
+
+The [Paseo runtime fixture](../tests/runtime/workers/paseo-runtime.test.ts) hides the agent message from the text view and puts more than 100 tool calls before the reply. It checks receipt recovery and rejects duplicate, changed and failed inputs. A later user or agent input in the full view leaves completion pending. The [job CLI fixture](../tests/runtime/workers/jobs.test.ts) checks that the hold and assignment each appear once.
+
 ## Why did a refused send block the next worker request?
 
 With a completed job, disable its backend, send a new prompt, re-enable the backend and try a different request key. Older versions saved the refused prompt as `ready`, so the new request appeared to conflict with pending work. The [send path](../packages/delivery/src/jobs.ts) now checks readiness before saving a new prompt. [Regression tests](../tests/runtime/workers/jobs.test.ts) verify that the completed receipt stays readable and the next key remains available.

@@ -2,7 +2,7 @@
 
 Keep planning read-only. For direct work and coordinator-dispatched Paseo builds, prepare the check after accepting the plan and before assigning the first product edit for each checkpoint. For a correction, start from the failed candidate.
 
-For [local Herdr delivery](runtime.md#local-herdr-delivery), prepare cases for all known goals **before launch**. Herdr advances automatically between checkpoints. Run safe baseline checks from the coordinator on the starting checkout or an isolated copy. Include the cases and observations in the brief and the relevant goals. If a later goal depends on an earlier edit, mark its baseline unobserved and verify the behavior on its first applicable candidate. Never claim a pre-edit observation on an intermediate tree you did not test. Keep the checkout clean and the command allowlist intact.
+For [local Herdr delivery](herdr.md#local-delivery), prepare cases for all known goals **before launch**. Herdr advances automatically between checkpoints. Run safe baseline checks from the coordinator on the starting checkout or an isolated copy. Include the cases and observations in the brief and the relevant goals. If a later goal depends on an earlier edit, mark its baseline unobserved and verify the behavior on its first applicable candidate. Never claim a pre-edit observation on an intermediate tree you did not test. Keep the checkout clean and the command allowlist intact.
 
 ## Choose the smallest useful check
 

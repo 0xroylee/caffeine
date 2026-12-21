@@ -116,6 +116,17 @@ function review(checkpoint: string, round: number, candidate: string, verdict = 
   ].join("\n");
   return { reviewPlan: plan, review: JSON.stringify({ [attempt]: report }) };
 }
+test("managed settings require a runtime with coordinator support", () => {
+  const f = fixture();
+  for (const [runtime, message] of [
+    ["herdr", "Herdr supports local Pi jobs and local delivery. PR delivery requires Paseo."],
+    ["orca", "Orca supports local Pi work. PR delivery requires Paseo."],
+  ] as const) {
+    expect(() => initPaseo(f.run, { ...settings, runtime }, ["CP1"], f.pin))
+      .toThrow(new Error(message));
+  }
+  expect(initPaseo(f.run, { ...settings, runtime: "paseo" }, ["CP1"], f.pin).runtime).toBe("paseo");
+});
 test("recording refuses an unfinished review or a different tree without writing the journal", () => {
   const f = fixture();
   initPaseo(f.run, settings, ["CP1"], f.pin);

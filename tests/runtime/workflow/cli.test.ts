@@ -13,6 +13,36 @@ const root = resolve(import.meta.dirname, "../../..");
 const caffeine = process.env.CAFFEINE_TEST_INSTALLED_CLI ?? join(root, "scripts/caffeine");
 const intake = join(root, "skills/intake-task/scripts");
 
+test("workflow advance and its Paseo alias apply the same decision", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "caffeine-workflow-alias-"));
+  try {
+    const results = [[], ["paseo"]].map((alias, index) => {
+      const dir = join(scratch, String(index));
+      mkdirSync(dir);
+      const settings = join(dir, "settings.json"), ids = join(dir, "ids.json"), decision = join(dir, "decision.json");
+      writeFileSync(settings, JSON.stringify({ baseline_commit: "a".repeat(40), required_checks: [] }));
+      writeFileSync(ids, JSON.stringify(["CP1"]));
+      const run = join(dir, "run");
+      const invoke = (command: string, ...args: string[]) => execFileSync(
+        caffeine, ["workflow", ...alias, command, "--run", run, "--settings", settings, ...args],
+        { encoding: "utf8" },
+      );
+      const flow = JSON.parse(invoke("init", "--checkpoints", ids));
+      writeFileSync(decision, JSON.stringify({ stage: flow.stage, checkpoint: "CP1", round: 1, outcome: "pass" }));
+      return invoke("advance", "--decision", decision);
+    });
+    expect(results[0]).toEqual(results[1]);
+    expect(spawnSync(caffeine, ["workflow", "unknown"]).status).toBe(2);
+    const invalidAlias = spawnSync(caffeine, ["workflow", "paseo", "unknown"], { encoding: "utf8" });
+    expect(invalidAlias.status).toBe(1);
+    expect(invalidAlias.stderr).toBe(
+      "Usage: caffeine workflow paseo <init|current|advance|escalate> --run DIR --settings FILE [--checkpoints FILE | --decision FILE | --tree TREE --reason TEXT]\n",
+    );
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
 test("ticket-ready preview uses managed validation and confirmed acceptance", () => {
   const scratch = mkdtempSync(join(tmpdir(), "caffeine-preview-trigger-"));
   try {
