@@ -162,7 +162,7 @@ Run commands from the project you want to change. Replace placeholder paths with
 | `caffeine board --view performance` | Compare delivery and coding trial outcomes by model. [Metrics and opt-in adaptive routing](model-performance.md) |
 | `caffeine performance import FILE` / `caffeine performance report` | Import a matched trial or read the saved results without changing model defaults |
 | `caffeine board` | Terminal view of the workflow, active workers, and local jobs |
-| `caffeine job list` | Jobs on this host, with the runtime and status of each one |
+| `caffeine job list` | Jobs on this host, with runtime and status. Excludes jobs adopted for heartbeat notifications. |
 | `caffeine job start --role ROLE --key KEY --brief FILE [--routes PIN]` | Start a Paseo job from a pinned or resolved worker route. See [Run local jobs](runtime-adapter-plan.md#run-local-jobs). |
 | `caffeine job status JOB` | Show the job's status and the saved provider, model, effort, and mode for a role-based start |
 | `caffeine board --run <run-directory> --snapshot` | Plain text progress, blockers, and decisions for one run |
@@ -177,7 +177,7 @@ Run commands from the project you want to change. Replace placeholder paths with
 
 On the first call, add `--coordinator ID --notify ID` with the Paseo coordinator and the session that started the run. If the run has no recorded runtime, add `--runtime paseo`. Later calls use the same sessions. Herdr and Orca need session adoption support before they can register.
 
-Each tick prints a JSON line such as `{"status":"idle","waiting":false}`. The first tick records the baseline. When the status or permission wait changes, the heartbeat sends a prompt through the job store. A busy receiving session can receive the latest pending change on a later tick. A second loop prints `{"status":"already-running"}` and exits.
+Each tick prints a JSON line such as `{"status":"idle","waiting":false}`. The first tick records the baseline. When the status or permission wait changes, the heartbeat sends a prompt through the job store. `caffeine job list` excludes the job adopted for the receiving session. A busy receiving session can receive the latest pending change on a later tick. A second loop prints `{"status":"already-running"}` and exits.
 
 Use intervals between 1 and 60 minutes and a positive expiry of at most 24 hours. The loop skips missed ticks.
 
