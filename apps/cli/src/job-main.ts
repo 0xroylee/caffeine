@@ -2,7 +2,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { IncompatibleRuntime, selectRuntime } from "@caffeine/core/shared/runtime-selection";
 import { larkViews } from "@caffeine/core/shared/lark-views";
 import { parseArgs } from "node:util";
-import { listJobs, resumeJob, sendJob, startJob, statusJob } from "@caffeine/delivery/jobs";
+import { jobWorkspaceCleanup, listJobs, resumeJob, sendJob, startJob, statusJob } from "@caffeine/delivery/jobs";
 import { Refused } from "@caffeine/core/jobs/runtime";
 import type { JobView } from "@caffeine/core/jobs/store";
 import { workerRoles, type RoleId } from "@caffeine/core/routes/resolve";
@@ -13,7 +13,7 @@ const usage = `Usage:
   caffeine job start --key KEY --brief FILE [--checkout DIR] [--backend paseo|herdr|orca] [--pane ID]
   caffeine job start --role ROLE --key KEY --brief FILE [--routes PIN] [--checkout DIR] [--backend paseo]
   caffeine job send JOB --key KEY PROMPT
-  caffeine job status JOB
+  caffeine job status JOB [--workspace-cleanup]
   caffeine job resume JOB
   caffeine job list [--checkout DIR] [--scope LARK_GROUP_DIRECTORY]
 The optional Lark plugin reads group jobs only with --scope.
@@ -55,7 +55,10 @@ try {
     );
     const { values, positionals } = parseArgs({
       args,
-      options: { ...options, json: { type: "boolean" }, help: { type: "boolean", short: "h" } },
+      options: {
+        ...options, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
+        ...(action === "status" ? { "workspace-cleanup": { type: "boolean" as const } } : {}),
+      },
       allowPositionals: true,
     });
     const [id, message] = positionals;
@@ -84,6 +87,10 @@ try {
               ),
             ].join("\n") || "No local jobs.",
       );
+    } else if (values["workspace-cleanup"]) {
+      if (!id || positionals.length !== 1) throw new Refused("Pass a job ID.");
+      const cleanup = await jobWorkspaceCleanup(id);
+      console.log(structured ? JSON.stringify(cleanup) : cleanup.archiveCommand);
     } else {
       if (id?.startsWith("lark:")) throw new Refused("This job is managed in its Lark thread.");
       let view: JobView;

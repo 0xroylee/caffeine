@@ -12,7 +12,7 @@ import { larkViews } from "@caffeine/core/shared/lark-views";
 import { boardFrame, clean, colorEnabled, pages, readBoardPolicy, snapshot } from "./board-layout.ts";
 import { jobStatePath } from "@caffeine/core/jobs/runtime";
 import { samplesFile } from "@caffeine/core/performance/store";
-import { readJobs } from "@caffeine/core/jobs/store";
+import { readListedJobs } from "@caffeine/core/jobs/store";
 import { reportingPlugin } from "./plugin.ts";
 import { readRunIndex } from "./board-runs.ts";
 
@@ -139,7 +139,7 @@ async function run() {
     if (showHerdr) view.herdr = readHerdrSessions(view);
     if (pages[page] === "Workers" || (printSnapshot && !selectedPage)) {
       try {
-        const { jobs, notices } = readJobs(jobStatePath());
+        const { jobs, notices } = readListedJobs(jobStatePath());
         view.localJobs = values.run && view.workflow
           ? jobs.filter(job => job.delivery && job.delivery.id === view.progress?.data.coordinatorId)
           : jobs;

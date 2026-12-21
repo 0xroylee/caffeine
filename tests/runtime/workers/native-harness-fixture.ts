@@ -212,7 +212,9 @@ if (name === "paseo") {
     fs.appendFileSync(path.join(home,"paseo-launches"),"launch\n");
     fs.appendFileSync(path.join(home,"paseo-run-args"),JSON.stringify(args)+"\n");
     const id="paseo-"+(Object.keys(agents).length+1);
-    save({id,cwd:workerCwd,title,labels,provider:flag("--provider"),mode:option("--mode"),model:option("--model"),thinking:option("--thinking"),
+    const workspaceId=args.includes("--new-workspace") ? "wks_"+(Object.keys(agents).length+1).toString(16).padStart(16,"0") : "workspace";
+    save({id,cwd:workerCwd,title,labels,workspaceId,
+      provider:flag("--provider"),mode:option("--mode"),model:option("--model"),thinking:option("--thinking"),
       items:[{type:"assistant_message",text:ready,messageId:"ready"}]});
     if(fs.existsSync(path.join(home,"paseo-lose-launch-reply"))) process.exit(1);
     out({});
@@ -222,15 +224,30 @@ if (name === "paseo") {
     if(fs.existsSync(path.join(home,"paseo-hide-agent"))) { out([]); process.exit(0); }
     const tilde=fs.existsSync(path.join(home,"paseo-tilde-cwd"));
     out(Object.values(agents).filter(state=>!label || state.labels.includes(label)).map(state=>({
-      id:state.id, name:state.title,
-      cwd:tilde && state.cwd.startsWith(home+path.sep) ? "~/"+path.relative(home,state.cwd) : state.cwd,
-      archivedAt:state.archivedAt ?? null,
+      id:state.id, name:state.title, workspaceId:state.workspaceId,
+      cwd:tilde && state.cwd===home ? "~" : tilde && state.cwd.startsWith(home+path.sep) ? "~/"+path.relative(home,state.cwd) : state.cwd,
+      archivedAt:state.archivedAt ?? null, status:state.status ?? (state.archivedAt ? "closed" : "idle"),
+      labels:(label ? state.filteredLabels : state.fullLabels) ?? Object.fromEntries(state.labels.map(value=>value.split("="))),
     })));
+  } else if (args[0] === "workspace" && args[1] === "ls" && args.includes("--background")) {
+    out(JSON.parse(fs.readFileSync(path.join(home,"paseo-workspaces.json"),"utf8")));
+  } else if (args[0] === "terminal" && args[1] === "ls" && args.includes("--all")) {
+    fs.appendFileSync(path.join(home,"paseo-lookups"),JSON.stringify(args)+"\n");
+    const swap=path.join(home,"paseo-swap-checkout");
+    if (fs.existsSync(swap)) {
+      fs.unlinkSync(swap);
+      fs.renameSync(cwd,cwd+"-original");
+      fs.mkdirSync(cwd);
+    }
+    out(JSON.parse(fs.readFileSync(path.join(home,"paseo-terminals.json"),"utf8")));
   } else {
     const state=agents[args[1]];
     if(!state) process.exit(99);
-    if(args[0]==="inspect") out({Status:"idle",Provider:state.provider,Cwd:state.cwd,Mode:state.provider==="pi"?"default":state.mode,Thinking:state.thinking,Model:state.model,
-      PendingPermissions:state.awaitingPermission && fs.existsSync(path.join(home,"paseo-plan-permission")) ? ["ExitPlanMode"] : []});
+    if(args[0]==="inspect") out({Id:state.inspectId ?? state.id,Status:state.archivedAt ? "closed" : "idle",
+      Archived:Boolean(state.archivedAt),ArchivedAt:state.archivedAt ?? null,
+      Provider:state.provider,Cwd:state.cwd,Mode:state.provider==="pi"?"default":state.mode,Thinking:state.thinking,Model:state.model,
+      PendingPermissions:state.awaitingPermission && fs.existsSync(path.join(home,"paseo-plan-permission")) ? ["ExitPlanMode"] : [],
+      ...state.inspectOverrides});
     else if(args[0]==="logs") {
       const hideTools=args.includes("--filter") && fs.existsSync(path.join(home,"paseo-agent-sender"));
       const hideOutput=fs.existsSync(path.join(home,"paseo-hold-send-reply")) && state.heldOutput;

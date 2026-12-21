@@ -1,15 +1,18 @@
 import type { Plugin, PluginManifest } from "@caffeine/plugin-contract";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import * as Schema from "effect/Schema";
-import { adoptedJobId, decodeRuntime, json, Refused } from "@caffeine/core/jobs/runtime";
+import { adoptedJobId, decodeRuntime, isPaseoLoopback, json, Refused } from "@caffeine/core/jobs/runtime";
 import { isReadyReply } from "@caffeine/core/routes/verify/ready";
 import { assignmentMessage } from "@caffeine/core/intake-task/initial-delivery";
 import type { Binding, JobIdentity, PaseoProfile, RuntimeAdapter } from "@caffeine/core/jobs/runtime";
 
 const reply = Schema.decodeUnknownSync(
   Schema.Struct({
+    Id: Schema.optionalKey(Schema.Unknown),
+    Archived: Schema.optionalKey(Schema.Unknown),
+    ArchivedAt: Schema.optionalKey(Schema.Unknown),
     Cwd: Schema.String,
     Provider: Schema.String,
     Status: Schema.String,
@@ -26,6 +29,9 @@ const namedAgents = Schema.decodeUnknownSync(
       name: Schema.String,
       cwd: Schema.String,
       archivedAt: Schema.Unknown,
+      status: Schema.optionalKey(Schema.Unknown),
+      labels: Schema.optionalKey(Schema.Unknown),
+      workspaceId: Schema.optionalKey(Schema.Unknown),
     }),
   ),
 );
@@ -50,11 +56,28 @@ const messages = Schema.decodeUnknownSync(
 );
 const title = (job: JobIdentity) => "caffeine/" + job.id;
 const ready = (job: JobIdentity) => "READY " + job.id;
-const absolute = (cwd: string) => cwd.startsWith("~/") ? resolve(homedir(), cwd.slice(2)) : cwd;
+const absolute = (cwd: string) => cwd === "~" ? homedir() : cwd.startsWith("~/") ? resolve(homedir(), cwd.slice(2)) : cwd;
+const workspaceLabel = (job: JobIdentity) => "caffeine.local-workspace=" + job.id;
+const safeId = (id: unknown): id is string =>
+  typeof id === "string" && /^[A-Za-z0-9]/.test(id) && !/[^A-Za-z0-9_-]/.test(id);
 
 function needsLocalWorkspace(checkout: string) {
   const { PASEO_AGENT_ID, PASEO_WORKSPACE_ID, PASEO_AGENT_CWD } = process.env;
   return Boolean(PASEO_AGENT_ID?.trim() || PASEO_WORKSPACE_ID?.trim()) && PASEO_AGENT_CWD !== checkout;
+}
+
+function localWorkspaceArgs(job: JobIdentity) {
+  if (!needsLocalWorkspace(job.checkout)) return [];
+  const args = ["--new-workspace", "local"];
+  const caller = process.env.PASEO_AGENT_CWD;
+  if (caller && isAbsolute(caller)) {
+    try {
+      if (realpathSync(caller) !== job.checkout) args.push("--label", workspaceLabel(job));
+    } catch {
+      // Preserve placement without claiming provenance for an unknown caller checkout.
+    }
+  }
+  return args;
 }
 
 function call(job: JobIdentity, args: string[], timeout?: number) {
@@ -147,7 +170,7 @@ export const paseoRuntime: RuntimeAdapter = {
       "run",
       "--cwd",
       job.checkout,
-      ...(needsLocalWorkspace(job.checkout) ? ["--new-workspace", "local"] : []),
+      ...localWorkspaceArgs(job),
       "--title",
       title(job),
       "--provider",
@@ -163,7 +186,10 @@ export const paseoRuntime: RuntimeAdapter = {
   async find(job) {
     const agent = findAgent(job);
     if (!agent) return null;
-    const binding = { target: agent.id, session: null, generation: null, endpoint: null };
+    const binding = {
+      target: agent.id, session: null, generation: null, endpoint: null,
+      ...(safeId(agent.workspaceId) ? { workspaceId: agent.workspaceId } : {}),
+    };
     inspect(job, binding);
     if (
       !log(job, binding, "preflight").some(
@@ -234,6 +260,91 @@ export const paseoRuntime: RuntimeAdapter = {
     };
   },
 };
+
+const workspaces = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({
+  workspaceId: Schema.String,
+  cwd: Schema.String,
+  isolation: Schema.Literals(["local", "worktree"]),
+  archivedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})));
+const terminals = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({
+  id: Schema.String,
+  workspaceId: Schema.String,
+  cwd: Schema.String,
+  name: Schema.String,
+})));
+const workspaceId = (id: unknown): id is string =>
+  typeof id === "string" && /^wks_[a-f0-9]{16}$/.test(id);
+const archiveTime = (at: unknown): at is string =>
+  typeof at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(at) &&
+  new Date(at).toJSON()?.slice(0, 19) === at.slice(0, 19);
+
+export function paseoWorkspaceArchiveCommand(job: JobIdentity, binding: Binding) {
+  const { runtime } = job;
+  if (runtime.backend !== "paseo" || runtime.delivery || runtime.advisory || !/^j-[a-f0-9]{32}$/.test(job.id) ||
+      !safeId(binding.target) || !workspaceId(binding.workspaceId)) return;
+  const host = runtime.host;
+  if (host !== null) {
+    const port = Number(host.split(":")[1]);
+    if (!isPaseoLoopback(host) || port < 1 || port > 65535) return;
+  }
+
+  const checkout = job.checkout;
+  if (realpathSync(checkout) !== checkout) return;
+  const identity = statSync(checkout, { bigint: true });
+  if (!identity.isDirectory()) return;
+  const sameCheckout = (entry: typeof identity) => entry.dev === identity.dev && entry.ino === identity.ino;
+
+  const launchLabels = (row: ReturnType<typeof namedAgents>[number]) => row.labels as Record<string, unknown> | undefined;
+  const isOwner = (row: ReturnType<typeof namedAgents>[number]) => {
+    const labels = launchLabels(row);
+    return row.id === binding.target && row.workspaceId === binding.workspaceId &&
+      absolute(row.cwd) === checkout && row.status === "closed" &&
+      labels?.["caffeine.local-workspace"] === job.id &&
+      (runtime.role === undefined
+        ? !Object.hasOwn(labels, "caffeine.job") && !Object.hasOwn(labels, "caffeine.role")
+        : safeId(runtime.role) && labels["caffeine.job"] === job.id && labels["caffeine.role"] === runtime.role);
+  };
+  const scope = ["ls", "--global", "--all"];
+  const labelled = namedAgents(call(job, [...scope, "--label", workspaceLabel(job)]));
+  const agent = labelled[0];
+  if (labelled.length !== 1 || !agent || !isOwner(agent) || !archiveTime(agent.archivedAt)) return;
+  const info = inspect(job, binding);
+  if (info.Id !== binding.target || info.Archived !== true ||
+      info.ArchivedAt !== agent.archivedAt || info.Status !== "closed") return;
+
+  const inventory = namedAgents(call(job, scope));
+  if (inventory.some(row => !safeId(row.id) || !workspaceId(row.workspaceId))) return;
+  const members = inventory.filter(row => {
+    const labels = launchLabels(row);
+    return row.workspaceId === binding.workspaceId || row.id === binding.target ||
+      labels?.["caffeine.local-workspace"] === job.id || labels?.["caffeine.job"] === job.id;
+  });
+  if (members.length !== 1 || !members[0] || !isOwner(members[0]) ||
+      members[0].archivedAt !== agent.archivedAt) return;
+
+  const result = call(job, ["workspace", "ls", "--background"]);
+  const list = workspaces(Array.isArray(result) ? result : (result as { workspaces?: unknown })?.workspaces);
+  if (list.some(row => !workspaceId(row.workspaceId) || !isAbsolute(row.cwd) ||
+      (row.cwd === checkout && row.archivedAt != null && !archiveTime(row.archivedAt)))) return;
+  const matches = list.filter(row => row.workspaceId === binding.workspaceId);
+  const workspace = matches[0];
+  if (matches.length !== 1 || !workspace ||
+      workspace.cwd !== checkout || workspace.isolation !== "local" || workspace.archivedAt != null) return;
+  for (const row of list) {
+    if (row === workspace || row.isolation !== "local" || archiveTime(row.archivedAt)) continue;
+    try {
+      const entry = statSync(row.cwd, { bigint: true });
+      if (!entry.isDirectory() || sameCheckout(entry)) return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
+    }
+  }
+  if (terminals(call(job, ["terminal", "ls", "--all"]))
+    .some(row => !workspaceId(row.workspaceId) || row.workspaceId === binding.workspaceId)) return;
+  if (realpathSync(checkout) !== checkout || !sameCheckout(statSync(checkout, { bigint: true }))) return;
+  return ["paseo", "workspace", "archive", binding.workspaceId, ...(host ? ["--host", "'" + host + "'"] : [])].join(" ");
+}
 
 export function paseoAdvisoryReply(job: JobIdentity, binding: Binding, messageId: string) {
   if (job.runtime.backend !== "paseo" || !job.runtime.advisory) throw new Refused("Expected a pinned Paseo advisory.");

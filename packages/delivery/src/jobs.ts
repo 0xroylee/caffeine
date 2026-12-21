@@ -5,7 +5,6 @@ import { deliveryHosts } from "@caffeine/runtimes/delivery-hosts";
 import { createTurnRuntime, nativeLaunchAttempts, nativeReply } from "@caffeine/runtimes/turn-harness";
 import {
   DeferredBeforeDispatch,
-  isAdoptedJobId,
   jobPaneKey,
   jobStatePath,
   maxPromptBytes,
@@ -20,7 +19,7 @@ import {
 import { runLegacy } from "@caffeine/core/intake-task/compat";
 import { createTextOnce } from "@caffeine/core/shared/files";
 import type { Backend, Binding, PiProfile, Runtime, RuntimeAdapter } from "@caffeine/core/jobs/runtime";
-import { nativeLaunchInterrupted, nativeTurnInterrupted, openJobs, readJobs } from "@caffeine/core/jobs/store";
+import { nativeLaunchInterrupted, nativeTurnInterrupted, openJobs, readFinishedJob, readListedJobs } from "@caffeine/core/jobs/store";
 import { localDeliveryPath } from "@caffeine/core/jobs/local-delivery-state";
 import type { Operation, SavedJob, Store } from "@caffeine/core/jobs/store";
 
@@ -463,6 +462,19 @@ export function releaseHeadlessJob(id: string, run: string, exhausted = false) {
 }
 
 export function listJobs() {
-  const { jobs, notices } = readJobs(jobStatePath());
-  return { jobs: jobs.filter((row) => !isAdoptedJobId(row.id)), notices };
+  return readListedJobs(jobStatePath());
+}
+
+export async function jobWorkspaceCleanup(id: string) {
+  try {
+    const job = readFinishedJob(jobStatePath(), id);
+    if (job?.runtime.backend === "paseo" && job.binding) {
+      const { paseoWorkspaceArchiveCommand } = await import("@caffeine/runtimes/paseo-runtime");
+      const archiveCommand = paseoWorkspaceArchiveCommand(job, job.binding);
+      if (archiveCommand) return { archiveCommand };
+    }
+  } catch {
+    // A missing or unreadable inventory cannot establish workspace ownership.
+  }
+  throw new Refused("No verified Paseo workspace cleanup is available for this finished job.");
 }
