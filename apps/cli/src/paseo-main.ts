@@ -2,12 +2,16 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { advancePaseo, escalatePaseo, initPaseo, showPaseo } from "@caffeine/delivery/paseo";
 
-try {
+const usage =
+  "Usage: caffeine workflow paseo <init|current|advance|escalate> --run DIR --settings FILE [--checkpoints FILE | --decision FILE | --tree TREE --reason TEXT]";
+
+function main() {
   const [command, ...args] = process.argv.slice(2);
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
     options: {
+      help: { type: "boolean", short: "h" },
       run: { type: "string" },
       settings: { type: "string" },
       checkpoints: { type: "string" },
@@ -16,15 +20,17 @@ try {
       decision: { type: "string" },
     },
   });
+  if (values.help) {
+    console.log(usage);
+    return;
+  }
   if (
     !values.run ||
     !values.settings ||
     positionals.length ||
     (command !== "escalate" && (values.tree !== undefined || values.reason !== undefined))
   )
-    throw new Error(
-      "Usage: caffeine workflow paseo <init|current|advance|escalate> --run DIR --settings FILE [--checkpoints FILE | --decision FILE | --tree TREE --reason TEXT]",
-    );
+    throw new Error(usage);
   const json = (file: string) => JSON.parse(readFileSync(file, "utf8"));
   const settings = json(values.settings);
   let result;
@@ -46,6 +52,10 @@ try {
       result.status === "selected" ? 0 : result.status === "needs-approval" ? 5 : 6;
   } else throw new Error("Invalid workflow command or arguments.");
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+}
+
+try {
+  main();
 } catch (error) {
   console.error((error as Error).message);
   process.exitCode = 1;

@@ -5,6 +5,7 @@ import { deliveryHosts } from "@caffeine/runtimes/delivery-hosts";
 import { createTurnRuntime, nativeLaunchAttempts, nativeReply } from "@caffeine/runtimes/turn-harness";
 import {
   DeferredBeforeDispatch,
+  isAdoptedJobId,
   jobPaneKey,
   jobStatePath,
   maxPromptBytes,
@@ -463,5 +464,6 @@ export function releaseHeadlessJob(id: string, run: string, exhausted = false) {
 }
 
 export function listJobs() {
-  return readJobs(jobStatePath());
+  const { jobs, notices } = readJobs(jobStatePath());
+  return { jobs: jobs.filter((row) => !isAdoptedJobId(row.id)), notices };
 }

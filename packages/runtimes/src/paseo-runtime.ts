@@ -52,6 +52,11 @@ const title = (job: JobIdentity) => "caffeine/" + job.id;
 const ready = (job: JobIdentity) => "READY " + job.id;
 const absolute = (cwd: string) => cwd.startsWith("~/") ? resolve(homedir(), cwd.slice(2)) : cwd;
 
+function needsLocalWorkspace(checkout: string) {
+  const { PASEO_AGENT_ID, PASEO_WORKSPACE_ID, PASEO_AGENT_CWD } = process.env;
+  return Boolean(PASEO_AGENT_ID?.trim() || PASEO_WORKSPACE_ID?.trim()) && PASEO_AGENT_CWD !== checkout;
+}
+
 function call(job: JobIdentity, args: string[], timeout?: number) {
   if (job.runtime.backend !== "paseo") throw new Error("Expected a Paseo job.");
   // An explicit endpoint belongs to the job. Inherited CLI targeting must agree with local scope.
@@ -126,6 +131,7 @@ export const paseoRuntime: RuntimeAdapter = {
       "run",
       "--cwd",
       job.checkout,
+      ...(needsLocalWorkspace(job.checkout) ? ["--new-workspace", "local"] : []),
       "--title",
       title(job),
       "--provider",

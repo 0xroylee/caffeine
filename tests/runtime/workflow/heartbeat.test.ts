@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { RuntimeAdapter } from "@caffeine/core/jobs/runtime";
-import { operationSubmitted, readJobs } from "@caffeine/core/jobs/store";
+import { openJobs, operationSubmitted, readJobs } from "@caffeine/core/jobs/store";
 import { createWorkflow, current, saveWorkflow, step } from "@caffeine/core/workflow/engine";
 import { loop, tick } from "@caffeine/delivery/heartbeat";
 
@@ -109,6 +109,51 @@ test("heartbeat pins the run runtime and reports status and permission changes o
   expect(f.prompts()).toHaveLength(2);
   expect(f.prompts()[1].text).toContain("waiting on a permission prompt");
   expect(readJobs(f.jobs).jobs[0]?.operation?.state).toBe("completed");
+});
+
+test("job list hides the heartbeat receiving job and keeps ordinary jobs visible", () => {
+  const f = fixture();
+  f.baseline();
+  const { job } = f.get("run/heartbeat.json");
+  expect(job).toMatch(/^j-adopt-/);
+  expect(readJobs(f.jobs).jobs.map((row) => row.id)).toEqual([job]);
+
+  const empty = f.cli("job", "list", "--json");
+  expect(empty.status, empty.stderr).toBe(0);
+  expect(JSON.parse(empty.stdout).jobs).toEqual([]);
+  const text = f.cli("job", "list");
+  expect(text.status, text.stderr).toBe(0);
+  expect(text.stdout.trim()).toBe("No local jobs.");
+
+  const store = openJobs(f.jobs);
+  let ordinaryId: string;
+  try {
+    ordinaryId = store.start({
+      checkout: f.dir,
+      key: "ordinary",
+      content: "Ordinary job",
+      runtime: { backend: "paseo", enabled: true, host: null, provider: "claude" },
+      explicitBackend: "paseo",
+      pane: undefined,
+    }).id;
+  } finally {
+    store.close();
+  }
+  for (const args of [[], ["--checkout", f.dir]]) {
+    const list = f.cli("job", "list", "--json", ...args);
+    expect(list.status, list.stderr).toBe(0);
+    expect(JSON.parse(list.stdout).jobs.map((row: { id: string }) => row.id)).toEqual([ordinaryId]);
+  }
+
+  f.put("coordinator", { Status: "running" });
+  expect(f.callTick().status).toBe(0);
+  expect(f.prompts()).toHaveLength(1);
+  expect(f.callTick().status).toBe(0);
+  expect(f.prompts()).toHaveLength(1);
+
+  const status = f.cli("job", "status", job, "--json");
+  expect(status.status, status.stderr).toBe(0);
+  expect(JSON.parse(status.stdout).id).toBe(job);
 });
 
 test("registration uses required checks or an explicit runtime and refuses unsupported adapters", () => {
