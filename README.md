@@ -24,9 +24,9 @@
 <a id="why-coffee-bean-factory"></a>
 <a id="why-caffeine"></a>
 
-Caffeine turns the way you already ship software into a **software factory**. Capture your workflow in a reusable **Blueprint**, choose a model for each role, and let coding agents work in parallel. As new models arrive, use **Benchmark** to test them on your tasks and **Upgrade** to adopt the ones that meet your standards.
+Give Caffeine a task or a GitHub issue. Once you approve the brief, a coding agent makes the change. Caffeine runs your project's checks and asks a different agent to review the diff. Keep the change in your checkout or authorize a pull request.
 
-Start with a request or GitHub issue. Once you approve the brief, Caffeine coordinates the build, runs your project’s checks, and gets an independent review. Keep the change local or authorize a pull request.
+Save your workflow as a **Blueprint** and run it locally on Paseo, Herdr, or Orca. You choose the model for each role. To try a different model, use **Benchmark** to compare it on the same tasks and **Upgrade** to adopt it for future runs.
 
 <a id="workflows"></a>
 <a id="components"></a>
@@ -76,7 +76,7 @@ You should see a brief you can revise without changing files or creating an issu
 <a id="optional-lark-plugin"></a>
 <a id="choose-your-setup"></a>
 
-When you’re ready to build, configure a [runtime](#supported-runtimes-and-models) and confirm the brief for [local delivery](docs/executable-blueprints.md#try-it) or a [pull request](docs/delivery-handbook.md). Specify whether the agent may create an issue, commit, push, or open a PR.
+To build, choose a [runtime](#supported-runtimes-and-models) and confirm the brief. For a [local change](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr), tell Caffeine which checks to run. For a [pull request](docs/delivery-handbook.md), specify whether the agent may create an issue, commit, push, or open the PR.
 
 <a id="install-from-a-terminal"></a>
 <a id="1-check-your-tools"></a>
@@ -144,7 +144,13 @@ Use [Benchmark](#benchmark) to replay the same tasks with both Blueprints. Compa
 
 ### Which runtimes can I use?
 
-Caffeine supports **Paseo, Herdr, and Orca**, with more runtimes planned. Run `caffeine runtime list` to see what’s installed. All three support prompt trials. Comparing different workers in a Blueprint trial currently requires Paseo. [Compare runtime support](#supported-runtimes-and-models).
+You can run local deliveries and prompt trials on [Paseo, Herdr, or Orca](#supported-runtimes-and-models). Run `caffeine runtime list` to see what's installed. Comparing different workers in a Blueprint trial requires Paseo.
+
+### Do I need a separate agent to coordinate the work?
+
+No. For local delivery, Caffeine starts the workers, runs checks, and keeps track of what finished. If a run stops, `caffeine delivery resume --run DIR` picks up where it left off.
+
+On Paseo, add `--coordination agent` to `caffeine delivery start` or `caffeine blueprint run delivery` if you want an agent to direct the work. Managed Paseo pull requests still use a coordinator agent.
 
 <a id="how-it-works"></a>
 <a id="default-delivery-path"></a>
@@ -152,7 +158,7 @@ Caffeine supports **Paseo, Herdr, and Orca**, with more runtimes planned. Run `c
 
 ## Blueprint
 
-A **Blueprint** is a workflow that assigns each stage to an agent and specifies what happens when it succeeds or fails. The built-in `delivery` Blueprint runs checks and independent review at every checkpoint. A failed check sends the change back for a fix. Missing review evidence sends the same change back for another look.
+A **Blueprint** defines the stages of a task and when to move on. The built-in `delivery` Blueprint requires checks and an independent review at each checkpoint. A failed check sends the change back to the builder. If a review report goes missing, Caffeine can request it again on the same code.
 
 <p align="center">
   <picture>
@@ -162,6 +168,24 @@ A **Blueprint** is a workflow that assigns each stage to an agent and specifies 
 </p>
 
 After the final review passes, Caffeine returns the local change or opens a pull request with your permission.
+
+<details>
+<summary>How local delivery works</summary>
+
+Paseo, Herdr, and Orca host the agents. Caffeine uses the same controller on all three to assign work and track which version of the code passed each check.
+
+```mermaid
+flowchart LR
+    B[Blueprint] --> C[Caffeine controller]
+    C <-->|Jobs and results| R[Paseo, Herdr or Orca]
+    C -->|Checks and review pass| D[Reviewed local diff]
+```
+
+If a reviewer disconnects after your tests pass, Caffeine can reuse the test results when you resume. If the code changes, the checks and review have to run again.
+
+[See the full architecture](docs/architecture.md#where-caffeine-sits)
+
+</details>
 
 ### Example of a QA stage
 
@@ -189,7 +213,7 @@ Look for `checks` in the preview. A pass leads to `review` in the default workfl
 
 <a id="how-to-read-a-run"></a>
 
-A run records the brief, each checkpoint, and the evidence tied to the Git tree reviewers inspected. The coordinator uses saved receipts to check progress and resume work after an interruption. [Read a run](docs/delivery-handbook.md#from-request-to-pr) · [Recovery](docs/delivery-handbook.md#check-progress)
+Each run records the brief, the checks that ran, and the Git tree the reviewer inspected. When you resume, Caffeine keeps the original runtime and coordination settings. [Read a run](docs/delivery-handbook.md#from-request-to-pr) · [Recovery](docs/delivery-handbook.md#check-progress)
 
 In [issue #182](https://github.com/0xroylee/caffeine/issues/182), we wanted to shorten a command without breaking existing scripts. Reviewers found that a warning could stop the old command from running. After the fix, a reviewer checked both names with the same inputs. [PR #183](https://github.com/0xroylee/caffeine/pull/183) passed review and merged.
 
@@ -241,13 +265,17 @@ Three tasks with two samples per version take **12 runs**. Preview shows this co
 
 ## Supported runtimes and models
 
-A **runtime** hosts the workers. Run `caffeine runtime list` to see what’s installed and `caffeine runtime link` to choose a default. You can also choose **Set up later** during installation.
+A **runtime** hosts the workers. Use `caffeine runtime link` to choose a default, or select **Set up later** during installation.
 
-| Runtime | Where workers run | PR branches |
+| Runtime | Local delivery | PR branches |
 | --- | --- | --- |
-| <img src="https://paseo.sh/favicon.svg" width="24" height="24" alt=""> [Paseo](docs/delivery-handbook.md#set-up-a-paseo-host) | Sessions managed by the Paseo daemon | Same repository or fork |
+| <img src="https://paseo.sh/favicon.svg" width="24" height="24" alt=""> [Paseo](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) | Agent sessions in a Paseo workspace. Optional [coordinator agent](#do-i-need-a-separate-agent-to-coordinate-the-work) | Same repository or fork |
 | <img src="https://raw.githubusercontent.com/herdrdev/herdr/fc0f99a5c54e40e60270c4f91c20ebaef03bb924/assets/logo.svg" width="24" height="24" alt=""> [Herdr](docs/runtime-adapter-plan.md#native-claude-code-and-codex-delivery) | Dedicated terminal panes | Fresh branch in the issue's repository |
 | <img src="https://orca.dev/icon.png" width="24" height="24" alt=""> [Orca](docs/orca.md#switch-a-local-delivery) | Reserved terminal slots in a dedicated profile | Fresh branch in the issue's repository |
+
+The local controller needs [trusted check commands](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr). On Paseo, pass `--checks FILE` with a file outside the checkout or register the commands on the host. Herdr and Orca also need dedicated worker slots.
+
+If you use v0.3.0, [build this checkout](CONTRIBUTING.md#build-from-source) to try the shared controller on Paseo.
 
 An **AI harness** runs the model and gives it tools. Install and sign in to each harness you use. These examples come from Caffeine’s [default routes](skills/intake-task/references/routes.default.json).
 
@@ -257,7 +285,7 @@ An **AI harness** runs the model and gives it tools. Install and sign in to each
 | <img src="https://raw.githubusercontent.com/lobehub/lobe-icons/c71762f85b4eb965f369de91a1063cd5cebbd623/packages/static-svg/icons/codex-color.svg" width="24" height="24" alt=""> [Codex](https://developers.openai.com/codex/cli/) | <img src="https://developers.openai.com/favicon.png" width="18" height="18" alt=""> GPT-6.1 Terra, GPT-6 Luna | Implement and fix |
 | <img src="https://pi.dev/favicon.svg" width="24" height="24" alt=""> [Pi](https://pi.dev/) | <img src="https://developers.openai.com/favicon.png" width="18" height="18" alt=""> GPT-6.2 Sol, GPT-6.3 Astra | Review independently |
 
-Use Sonnet for native Claude Code review. Herdr and Orca require trusted checks and dedicated worker slots. See [role configuration](skills/intake-task/references/routes.md) and [tested runtime combinations](docs/runtime-adapter-plan.md#blueprint-verification).
+Use Sonnet for native Claude Code review. See [role configuration](skills/intake-task/references/routes.md) and [tested runtime combinations](docs/runtime-adapter-plan.md#blueprint-verification).
 
 <a id="everyday-commands"></a>
 <a id="common-commands"></a>
@@ -290,9 +318,9 @@ These tables list command names for a full installation. For required arguments 
 | `caffeine blueprint preview` | Inspect stages, routes, and checks before starting work. |
 | `caffeine blueprint run` | Start a delivery, review, triage, or named workflow. |
 | `caffeine delivery start` | Start a reviewed change from a confirmed brief and task file. |
-| `caffeine delivery status` | Show the current checkpoint, stage, and remaining budget. |
-| `caffeine delivery resume` | Continue a saved delivery from recorded evidence. |
-| `caffeine delivery correct` | Give local Pi workers a correction brief after review. |
+| `caffeine delivery status` | Show the current stage, remaining budget, and any Paseo worker waiting for permission. |
+| `caffeine delivery resume` | Continue the saved run with the same runtime and coordination settings. |
+| `caffeine delivery correct` | Give the local controller a brief describing what to fix after review. |
 | `caffeine heartbeat tick` | Check the coordinator once and notify the starting session if the coordinator’s state changed. |
 | `caffeine heartbeat run` | Repeat the tick at a set interval until the run ends or the loop expires. |
 | `caffeine checkpoint save` | Save a progress snapshot for a run. |
@@ -301,7 +329,7 @@ These tables list command names for a full installation. For required arguments 
 
 ### Workers and integrations
 
-All four Paseo workflow actions require `--run DIR` and `--settings FILE`. See the [coordinator instructions](skills/deliver-task/references/runtime.md) for the inputs to each action.
+The four workflow commands below are for a [Paseo coordinator agent](skills/deliver-task/references/runtime.md#paseo-agent-coordination). Each takes `--run DIR` and `--settings FILE`. The local controller handles these steps for you.
 
 | Command | Description |
 | --- | --- |
@@ -353,7 +381,7 @@ Older scripts may use the deprecated `benchmark` alias for `bench`.
 | Getting started | [Install in chat and try a task](docs/install-workdesk.md) · [Open your first pull request](docs/delivery-handbook.md) |
 | Workflows | [Delivery, review, and triage](docs/executable-blueprints.md) · [Preview and share review Blueprints](docs/executable-blueprints.md#open-factory-review-blueprints) |
 | Performance | [Benchmark, adoption, and rollback](docs/benchmark-upgrade.md) · [Model performance and routing](docs/model-performance.md) · [Planning trial results](docs/planning-trial.md) |
-| Runtimes | [Paseo and Herdr](docs/runtime-adapter-plan.md#run-local-jobs) · [Orca setup](docs/orca.md) |
+| Runtimes | [Local delivery](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) · [Paseo PR setup](docs/delivery-handbook.md#set-up-a-paseo-host) · [Orca setup](docs/orca.md) |
 | Integrations | [Slack and Lark](docs/plugins.md) · [Plugin contract](docs/plugin-contract.md) |
 | Troubleshooting | [CLI commands, costs, and recovery](docs/cli-reference.md) · [Bug FAQ](docs/bug-faq.md) |
 | Project | [Architecture](docs/architecture.md) · [Feature map](docs/feature-map.md) · [Release notes](docs/updates.md) |
@@ -372,4 +400,4 @@ Older scripts may use the deprecated `benchmark` alias for `bench`.
 
 ## Contributing
 
-See the [contribution guide](CONTRIBUTING.md) for source builds, checks, and releases. For changes to recovery, run `bun run test:recovery` from the repository root to test Paseo and Herdr.
+See the [contribution guide](CONTRIBUTING.md) for source builds, checks, and releases. For recovery changes, run `bun run test:recovery` from the repository root. For Herdr and Orca recovery cases, also run `bun test ./tests/runtime/workers/turn-host.test.ts -t 'recovery case'`.
