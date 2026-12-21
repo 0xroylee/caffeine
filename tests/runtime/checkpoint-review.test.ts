@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   checkAcceptance,
   checkEvidence,
+  reportDefect,
   type ReviewPlan,
 } from "@caffeine/core/intake-task/checkpoint-review";
 
@@ -58,6 +59,29 @@ const inputs = {
 };
 const verdict = (changes: Partial<Parameters<typeof checkAcceptance>[0]>) =>
   checkAcceptance({ ...inputs, ...changes }).verdict;
+
+test("report diagnostics name the first malformed or missing envelope field", () => {
+  const defect = (report: string) => reportDefect(tree, report, assignments[0], plan);
+  assert.equal(defect(reports.c3), undefined);
+  assert.equal(
+    defect(reports.c3.replace("integration", "checkpoint integration")),
+    'Malformed Review-assignment line "Review-assignment: checkpoint integration 3 r1 required". Expected "Review-assignment: integration 3 r1 required" (checkpoint ID, round, reviewer run ID, mode).',
+  );
+  for (const [original, replacement, expected] of [
+    ["Review-assignment: integration 3 r1 required\n", "", /^Missing Review-assignment line/],
+    [
+      "Review-assignment: integration 3 r1 required\n",
+      "Review-assignment: integration 3 r1 required\n".repeat(2),
+      /^Duplicate Review-assignment line/,
+    ],
+    ["Review-attempt: c3", "Review-attempt: previous", /^Malformed Review-attempt line/],
+    ["Review-scopes: correctness", "Review-scopes: data", /^Malformed Review-scopes line/],
+    [tree, baseline_commit, /^Malformed Reviewed-tree line/],
+    ["\nVERDICT: PASS", "", /^Missing VERDICT line/],
+  ] as const) {
+    assert.match(defect(reports.c3.replace(original, replacement)) ?? "", expected);
+  }
+});
 
 test("valid local evidence passes on all runtimes without authorizing a PR", () => {
   for (const runtime of ["paseo", "herdr", "orca"]) {

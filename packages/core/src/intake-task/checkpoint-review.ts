@@ -124,38 +124,59 @@ export function readReports(raw?: string): Record<string, string> | undefined {
   return undefined;
 }
 
+const verdictLines = ["VERDICT: PASS", "VERDICT: NEEDS_CHANGES", "VERDICT: INSUFFICIENT_EVIDENCE"];
+
+export function reportDefect(
+  tree: string,
+  report?: string,
+  assignment?: Assignment,
+  plan?: ReviewPlan,
+): string | undefined {
+  const lines = typeof report === "string" ? report.trimEnd().split(/\r?\n/) : [];
+  function fieldDefect(label: string, expected: string[], detail = "", last = false) {
+    const found = lines.filter((line) => line.startsWith(label + ":"));
+    const line = found[0];
+    if (
+      line !== undefined &&
+      found.length === 1 &&
+      expected.includes(line.trimEnd()) &&
+      (!last || line === lines.at(-1))
+    )
+      return;
+    const shape = expected.map((value) => JSON.stringify(value)).join(" or ");
+    const guidance = `Expected ${shape}${detail}.`;
+    if (line === undefined) return `Missing ${label} line. ${guidance}`;
+    if (found.length > 1)
+      return `Duplicate ${label} line ${JSON.stringify(found[1]!.slice(0, 200))}. ${guidance}`;
+    return `Malformed ${label} line ${JSON.stringify(line.slice(0, 200))}. ${guidance}`;
+  }
+  if (assignment) {
+    if (!plan) return "Review-assignment requires the saved review plan.";
+    const defect =
+      fieldDefect(
+        "Review-assignment",
+        [`Review-assignment: ${plan.checkpoint} ${plan.round} ${assignment.reviewerRunId} ${assignment.mode}`],
+        " (checkpoint ID, round, reviewer run ID, mode)",
+      ) ||
+      fieldDefect("Review-attempt", [`Review-attempt: ${assignment.attempt}`]) ||
+      fieldDefect("Review-scopes", [`Review-scopes: ${assignment.scopes.map((s) => s.id).join(",")}`]);
+    if (defect) return defect;
+  }
+  return (
+    fieldDefect("Reviewed-tree", [`Reviewed-tree: ${tree}`]) ||
+    fieldDefect("VERDICT", verdictLines, " as the final line", true)
+  );
+}
+
 export function reportVerdict(
   tree: string,
   report?: string,
   assignment?: Assignment,
   plan?: ReviewPlan,
-) {
-  if (typeof report !== "string") return;
-  const lines = report.trimEnd().split(/\r?\n/);
-  function single(label: string, value: string) {
-    const found = lines.filter((line) => line.startsWith(label + ":"));
-    return found.length === 1 && found[0]!.trimEnd() === label + ": " + value;
-  }
-  if (
-    !single("Reviewed-tree", tree) ||
-    lines.filter((line) => line.startsWith("VERDICT:")).length !== 1
-  )
-    return;
-  if (
-    assignment &&
-    (!plan ||
-      !single(
-        "Review-assignment",
-        [plan.checkpoint, plan.round, assignment.reviewerRunId, assignment.mode].join(" "),
-      ) ||
-      !single("Review-attempt", assignment.attempt) ||
-      !single("Review-scopes", assignment.scopes.map((s) => s.id).join(",")))
-  )
-    return;
-  const last = lines.at(-1);
-  if (last === "VERDICT: PASS") return "PASS";
-  if (last === "VERDICT: NEEDS_CHANGES") return "NEEDS_CHANGES";
-  if (last === "VERDICT: INSUFFICIENT_EVIDENCE") return "INSUFFICIENT_EVIDENCE";
+): ReviewResult["verdict"] | undefined {
+  if (typeof report !== "string" || reportDefect(tree, report, assignment, plan)) return;
+  const trimmed = report.trimEnd();
+  return trimmed.slice(trimmed.lastIndexOf("\n") + "\nVERDICT: ".length) as ReviewResult["verdict"];
 }
 
 export function checkpointReview(

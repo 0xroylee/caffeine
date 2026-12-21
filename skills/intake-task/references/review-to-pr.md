@@ -18,12 +18,12 @@ Before sending assignments, save a separate `review-plan.json` per checkpoint an
 
 ```json
 {
-  "checkpoint":"checkout","round":2,"baseline_commit":"<base SHA>","tree":"<tree SHA>",
+  "checkpoint":"CP1","round":1,"baseline_commit":"<base SHA>","tree":"<tree SHA>",
   "implementerRunId":"builder-1",
   "assignments":[
-    {"reviewerRunId":"review-1","attempt":"checkout-2-a","mode":"required",
+    {"reviewerRunId":"review-1","attempt":"CP1-1-a","mode":"required",
      "scopes":[{"id":"correctness","focus":"Verify all accepted cases and earlier checkpoints"}]},
-    {"reviewerRunId":"review-2","attempt":"checkout-2-b","mode":"advisory",
+    {"reviewerRunId":"review-2","attempt":"CP1-1-b","mode":"advisory",
      "scopes":[{"id":"architecture","focus":"Compatibility of callers"}]}
   ],
   "skipped":{"data-integrity":"This change only updates form labels"}
@@ -35,7 +35,7 @@ Use full SHA values, unique reviewer run IDs distinct from the writer, and uniqu
 Collect each exact report under its attempt key in one JSON object at `review_report`. Include findings before the lines below. The assignment line gives the checkpoint ID, round, reviewer run ID and mode separated by spaces. List assigned scope IDs in order, comma-separated without spaces. End with exactly one verdict. A missing advisory report needs no placeholder.
 
 ```json
-{"checkout-2-a":"Review-assignment: checkout 2 review-1 required\nReview-attempt: checkout-2-a\nReview-scopes: correctness\nReviewed-tree: <tree SHA>\nVERDICT: PASS"}
+{"CP1-1-a":"Review-assignment: CP1 1 review-1 required\nReview-attempt: CP1-1-a\nReview-scopes: correctness\nReviewed-tree: <tree SHA>\nVERDICT: PASS"}
 ```
 
 For Lark use the assignment's final plan path and `review.txt` for this JSON object. Preserve earlier versions in the run record and atomically replace the current files. After publication save `prUrl`, `sha`, `tree` and the actual `implementerRunId` in `release.json`. The coordinator can be the implementer. Reviewers must be separate runs. Lark requires a matching [route verification](routes.md#verify-a-launched-route) for each required reviewer and checks its workspace, role and latest report.
