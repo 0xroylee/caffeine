@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { hash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -30,7 +30,7 @@ import { buildGuidance, defaultBlueprint, planningGuidance } from "@caffeine/cor
 import type { RoleId } from "@caffeine/core/routes/resolve";
 import { trustedRepo } from "@caffeine/core/host/settings";
 import { machine } from "./machine-runtime.ts";
-import { deliveryArgs } from "./delivery-options.ts";
+import { deliveryArgs, invalidPrHandoffTrigger } from "./delivery-options.ts";
 import type { NamedBlueprint } from "@caffeine/core/workflow/named-blueprints";
 import { checkTarget, runtimeName } from "@caffeine/core/shared/runtime-selection";
 import { initPaseo, localPaseoStatus, showPaseo, type Settings } from "@caffeine/delivery/paseo";
@@ -50,21 +50,28 @@ import { triggeredRun } from "@caffeine/core/workflow/trigger";
 import { deliveryPresetName } from "@caffeine/core/workflow/presets";
 
 const usage = `Usage: caffeine delivery start --run NEW_DIR --repo DIR --brief FILE --task FILE
-       caffeine blueprint run NAME --run DIR --repo DIR --brief FILE --task FILE [--trigger manual | --schedule CRON]
        caffeine delivery resume|status --run DIR
        caffeine delivery correct --run DIR --brief FILE
-Options: --json, --runtime NAME, --checkpoints FILE (JSON array of goals), --max-attempts N (default 20)
-Start from a clean checkout with an external run directory. Herdr and Orca require --pr-handoff FILE for PR delivery.
-Paseo: pass --checks FILE or register trusted checks for this checkout.
-Only Paseo supports --coordination agent to use a separate coordinator.
-Herdr: also supply --checks FILE --implementer-pane w1:p1 --reviewer-pane w2:p1.
-Orca: set backends.orca.checksFile in workers.yaml or pass --checks FILE.
-Orca assigns fresh slots unless you supply both pane options.
-Repeat --reviewer-pane for additional reviewers. --wait-ms N defaults to 30000 for controller runs.`;
+Use a clean checkout and an external run directory.
+Manual same-repo PRs require an external --pr-handoff FILE and registered checks.
+Paseo local: use --checks FILE or registered checks. Agent coordination: --coordination agent.
+Herdr: pass --checks FILE --implementer-pane w1:p1 --reviewer-pane w2:p1.
+Orca: use --checks FILE or backends.orca.checksFile. Slots default to fresh.
+Options: --runtime NAME, --json, --checkpoints FILE, --max-attempts N
+(default 20), --wait-ms N (default 30000), repeatable --reviewer-pane.`;
 
 const sha256 = (value: string | Buffer) => hash("sha256", value);
 const pinBytes = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
 const readJson = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+
+function existingLocation(path: string): string {
+  try { return realpathSync(path); }
+  catch (error) {
+    const parent = dirname(path);
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === path) throw error;
+    return existingLocation(parent);
+  }
+}
 
 function brief(path: string) {
   const text = readFileSync(path, "utf8").trim();
@@ -104,16 +111,28 @@ async function start(
   const runtime = runtimeName(settings.runtime);
   const target = options["pr-handoff"] ? "pr" : "local";
   checkTarget(target === "pr" ? "delivery" : "local", settings.workflow_policy?.delivery?.target);
-  if (target === "pr" && runtime === "paseo")
-    throw new Refused("Use the existing managed Paseo handoff for PR delivery on Paseo.");
   const requestedCoordination = options.coordination ?? "controller";
   if (requestedCoordination !== "controller" && requestedCoordination !== "agent")
     throw new Refused("Use --coordination controller or agent.");
   const coordination: Coordination = requestedCoordination;
+  if (coordination === "agent" && target === "pr")
+    throw new Refused("Use controller coordination with --pr-handoff.");
   if (coordination === "agent" && runtime !== "paseo")
     throw new Refused("Agent coordination requires Paseo.");
-  const handoff = options["pr-handoff"] &&
-    readPrHandoff(options["pr-handoff"], repo, settings.publication?.plugin === "file-publication");
+  const checkout = statSync(repo, { bigint: true });
+  function outside(path: string) {
+    // A new path inherits the containment of its closest existing ancestor.
+    for (let entry = existingLocation(path); ; entry = dirname(entry)) {
+      const { dev, ino } = statSync(entry, { bigint: true });
+      if (dev === checkout.dev && ino === checkout.ino) return false;
+      if (dirname(entry) === entry) return true;
+    }
+  }
+  const handoffFile = options["pr-handoff"] && realpathSync(options["pr-handoff"]);
+  if (handoffFile && !outside(handoffFile))
+    throw new Refused("Keep the confirmed PR handoff outside the checkout.");
+  const handoff = handoffFile &&
+    readPrHandoff(handoffFile, repo, settings.publication?.plugin === "file-publication");
   if (handoff) (await loadHostPublisher()).select(handoff.repo, settings.publication);
   if (!settings.required_checks.length)
     throw new Refused("Local delivery requires at least one required check.");
@@ -132,7 +151,6 @@ async function start(
     throw new Refused("This project requires --checkpoints FILE.");
   if (reviewerPanes.length > (policy?.review?.maxReviewers ?? 3))
     throw new Refused("Too many reviewer panes for the pinned review policy.");
-  const outside = (path: string) => path !== repo && !path.startsWith(repo + sep);
   if (!outside(run)) throw new Refused("Keep run evidence outside the checkout.");
   const task = brief(options.brief!);
   const rawGoals: unknown = options.checkpoints
@@ -159,8 +177,9 @@ async function start(
     delivery: { target },
     recovery: { ...policy?.recovery, maxAttempts },
   } satisfies NonNullable<Delivery["settings"]["workflow_policy"]>;
-  const localSettings = { ...settings, runtime, workflow_policy: workflowPolicy,
-    ...(target === "local" ? { coordination } : {}) };
+  // Preserve the pins of native PR runs created before Paseo controller publication.
+  const coordinationPin = target === "local" || runtime === "paseo" ? { coordination } : {};
+  const localSettings = { ...settings, runtime, workflow_policy: workflowPolicy, ...coordinationPin };
   const id = randomUUID();
   const pin = join(run, "required-checks.json");
   function saveSettings(value: unknown) {
@@ -178,14 +197,24 @@ async function start(
       "Start from a clean checkout. Preserve existing edits in their own worktree.",
     );
   const routeFile = join(run, "routes.json");
+  function registeredChecks(configPath: string) {
+    const trusted = trustedRepo(repo);
+    const source = realpathSync(trusted.checksFile);
+    if (!outside(realpathSync(trusted.path)) || !outside(source) || !outside(configPath))
+      throw new Refused("Keep host settings and trusted checks outside the checkout.");
+    if (options.checks !== undefined && realpathSync(options.checks) !== source)
+      throw new Refused("Use the checks file registered for this checkout on the host.");
+    return { source, slots: trusted.slots };
+  }
   function readChecks(file: string) {
     const source = realpathSync(file);
     if (!outside(source)) throw new Refused("Keep trusted check commands outside the checkout.");
     const checks = readJson(source);
     validateChecks(settings.required_checks, checks);
-    openJobs(jobStatePath()).close();
-    if (!outside(realpathSync(jobStatePath())))
+    const workerState = jobStatePath();
+    if (!outside(workerState))
       throw new Refused("Keep worker state outside the checkout.");
+    openJobs(workerState).close();
     return { source, checks };
   }
   const workflow = coordination === "controller" ? createWorkflow({
@@ -195,7 +224,7 @@ async function start(
     runtime,
     target,
     requiredChecks: settings.required_checks,
-    ...(target === "local" ? { coordination } : {}),
+    ...coordinationPin,
   }) : undefined;
   function controller(checks: Delivery["checks"], workers: Pick<Delivery, "profile" | "panes" |
     "reviewerPanes" | "nativeProfiles" | "nativeRoleIds" | "nativeRoutesSha256" | "stageWorkers" |
@@ -224,18 +253,25 @@ async function start(
       initPaseo(run, local, checkpoints, pin);
       return;
     }
-    const { source, checks } = readChecks(options.checks ?? (() => {
-      try { return trustedRepo(repo).checksFile; }
-      catch (error) {
-        throw new Refused(`Paseo controller delivery requires --checks FILE or registered trusted checks. Use --coordination agent for a coordinator. ${(error as Error).message}`);
-      }
-    })());
-    const host = workerSettings(undefined, "paseo").paseo;
+    const hostSettings = workerSettings(undefined, "paseo");
+    const host = hostSettings.paseo;
     if (!host.enabled) throw new Refused("paseo is disabled in workers.yaml.");
+    if (handoff && routes?.host_file && !outside(realpathSync(routes.host_file.path)))
+      throw new Refused("Keep host routes outside the checkout.");
+    const { source, checks } = readChecks(handoff
+      ? registeredChecks(hostSettings.configPath).source
+      : options.checks ?? (() => {
+          try { return trustedRepo(repo).checksFile; }
+          catch (error) {
+            throw new Refused(`Paseo requires --checks FILE or registered checks. For an agent use --coordination agent. ${(error as Error).message}`);
+          }
+        })());
     const blueprint = settings.blueprint ?? defaultBlueprint;
     const worker = (action: "plan" | "build") =>
       Object.values(blueprint.stages).find(stage => stage.action === action)?.worker as RoleId | undefined;
-    const requestHash = sha256(JSON.stringify([repo, base, task, goals, localSettings, source, checks, routesSha256]));
+    const requestHash = sha256(JSON.stringify(
+      [repo, base, task, goals, localSettings, source, checks, routesSha256, ...(handoff ? [handoff, host] : [])],
+    ));
     claimNativeRun(run, "delivery", requestHash);
     persistHostRoutes(routeFile, bytes);
     const choose = (role: RoleId) => profileForRole(role, routeFile, host);
@@ -262,13 +298,8 @@ async function start(
   let planner: string | undefined;
   let fixer: string | undefined;
   if (native || handoff) {
-    const trusted = trustedRepo(repo);
-    if (!outside(realpathSync(trusted.path)) || !outside(realpathSync(trusted.checksFile)) ||
-        !outside(realpathSync(host.configPath)))
-      throw new Refused("Keep native host settings and trusted checks outside the checkout.");
-    if (checksFile !== undefined && realpathSync(checksFile) !== realpathSync(trusted.checksFile))
-      throw new Refused("Use the checks file registered for this checkout on the host.");
-    checksFile = trusted.checksFile;
+    const trusted = registeredChecks(host.configPath);
+    checksFile = trusted.source;
     const slots = trusted.slots[runtime] as { implementer?: unknown; reviewers?: unknown; planner?: unknown; fixer?: unknown } | undefined;
     if (!slots || typeof slots.implementer !== "string" || !Array.isArray(slots.reviewers) ||
         slots.reviewers.some(slot => typeof slot !== "string"))
@@ -464,6 +495,14 @@ function checkRunIdentity(run: string, id?: string) {
   return progress;
 }
 
+function pendingCorrection(s: Delivery) {
+  return s.prHandoff && s.result?.verdict === "NEEDS_CHANGES" && s.tree && !correctionLimit(s);
+}
+
+function pendingPublication(s: Delivery) {
+  return s.prHandoff && s.result?.verdict === "PASS" && s.workflow?.stage !== "end";
+}
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -490,8 +529,8 @@ async function main() {
     !["start", "resume", "status", "correct"].includes(cmd) ||
     !values.run ||
     (verifyPublication && cmd !== "status" && cmd !== "resume") ||
-    (values["pr-handoff"] !== undefined && (cmd !== "start" || !values["pr-handoff"] ||
-      values.schedule !== undefined || (values.trigger !== undefined && values.trigger !== "manual"))) ||
+    (values["pr-handoff"] !== undefined && cmd !== "start") ||
+    invalidPrHandoffTrigger(values) ||
     (cmd !== "start" &&
       (values.runtime !== undefined ||
         values.coordination !== undefined ||
@@ -627,10 +666,10 @@ async function main() {
         s.publicationProgress = await advancePublication(s, await loadHostPublisher(), "verify");
       if (cmd !== "status") {
         if (!savedProgress && !s.result) recordProgress(s);
-        if (verifyPublication) {
-          if (!s.prHandoff || s.result?.verdict !== "PASS")
-            throw new Refused("No accepted publication to reconcile.");
-          s.publicationProgress = await advancePublication(s, await loadHostPublisher(), "repair");
+        if (verifyPublication && (!s.prHandoff || s.result?.verdict !== "PASS"))
+          throw new Refused("No accepted publication to reconcile.");
+        if (verifyPublication || (!correction && pendingPublication(s))) {
+          s.publicationProgress = await advancePublication(s, await loadHostPublisher(), verifyPublication ? "repair" : undefined);
           if (s.publicationProgress.state === "published" && s.workflow?.stage !== "end")
             s.workflow = step(s.workflow!, "pass", s.tree);
         } else if (correction) {
@@ -638,11 +677,8 @@ async function main() {
           correction = undefined;
         } else if (cmd === "resume" && s.plan && s.result?.verdict === "INSUFFICIENT_EVIDENCE") {
           recoverReview(s);
-        } else if (s.prHandoff && s.result?.verdict === "NEEDS_CHANGES" && s.tree && !correctionLimit(s)) {
+        } else if (pendingCorrection(s)) {
           correct(s, s.brief);
-        } else if (s.prHandoff && s.result?.verdict === "PASS" && s.workflow?.stage !== "end") {
-          s.publicationProgress = await advancePublication(s, await loadHostPublisher());
-          if (s.publicationProgress.state === "published") s.workflow = step(s.workflow!, "pass", s.tree);
         } else if (!s.result) await advance(s);
         const next = JSON.stringify(s);
         if (next !== raw) {
@@ -721,11 +757,8 @@ async function main() {
           });
         }
         if (s.workflow) saveWorkflow(run, s.workflow);
-        const pendingPublication = s.prHandoff && s.result?.verdict === "PASS" &&
-          s.workflow?.stage !== "end" && s.publicationProgress?.state !== "blocked";
-        const pendingCorrection = s.prHandoff && s.result?.verdict === "NEEDS_CHANGES" &&
-          s.tree && !correctionLimit(s);
-        if (!verifyPublication && (!s.result || pendingPublication || pendingCorrection) && Date.now() < deadline) {
+        const canPublish = pendingPublication(s) && s.publicationProgress?.state !== "blocked";
+        if (!verifyPublication && (!s.result || canPublish || pendingCorrection(s)) && Date.now() < deadline) {
           if (next === raw) await delay(400);
           continue;
         }
@@ -752,7 +785,7 @@ async function main() {
           ...(s.result?.verdict === "PASS" && (s.workflow?.stage !== "end" || s.publicationProgress?.state !== "published")
             ? { verdict: undefined, reason: s.publicationProgress?.reason }
             : {}),
-          ...(s.result?.verdict === "NEEDS_CHANGES" && s.tree && !correctionLimit(s)
+          ...(pendingCorrection(s)
             ? { verdict: undefined, phase: "correcting" }
             : {}),
         } : {}),

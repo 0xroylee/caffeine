@@ -42,7 +42,7 @@ test("host PR handoff directs fork pull requests to Paseo", () => {
     const target = { repo: "org/native", issueUrl: "https://github.com/org/native/issues/42", base: "main" };
     writeFileSync(handoff, JSON.stringify({ ...target, permissions: { commit: true, push: true, publish: true } }));
     assert.throws(() => readPrHandoff(handoff, checkout, false), {
-      message: "The PR handoff repository does not match the checkout's push remote. Herdr and Orca open same-repository pull requests. A fork pull request requires Paseo.",
+      message: "The PR handoff repository does not match the checkout's push remote. Controller delivery requires a same-repository PR. Use a managed Paseo coordinator for a fork.",
     });
     git("remote", "set-url", "origin", "https://github.com/org/native.git");
     assert.deepEqual(readPrHandoff(handoff, checkout, false), target);
@@ -148,8 +148,10 @@ workerDefaults: {model: auto}
       env: { HOME: home, PATH: process.env.PATH }, stdio: "pipe",
     });
     git("init", "-q", "--template=");
-    const commit = (runtime?: string) => {
-      writeFileSync(join(settings, "factory.yaml"), runtime ? factory + `x-caffeine: {runtime: ${runtime}}\n` : factory);
+    const commit = (runtime?: string, target?: "local" | "pr") => {
+      const policy = target ? { workflowPolicy: { delivery: { target } } } : {};
+      const extension = { ...(runtime ? { runtime } : {}), ...policy };
+      writeFileSync(join(settings, "factory.yaml"), factory + `x-caffeine: ${JSON.stringify(extension)}\n`);
       for (const role of ["coordinator-long", "build", "plan", "review"]) {
         const dir = join(settings, "workers", role);
         mkdirSync(dir, { recursive: true });
@@ -201,6 +203,15 @@ workerDefaults: {model: auto}
     assert.equal(run("check", "--repo", repo).output.runtime, "orca");
     assert.equal(run("check", "--repo", repo, "--task", task).output.runtime, "paseo");
     assert.equal(local("--task", task).output.runtime, "paseo");
+    for (const target of ["pr", "local"] as const) {
+      commit("orca", target);
+      const check = run("check", "--for", "delivery", "--repo", repo);
+      assert.equal(check.status, target === "local" ? 3 : 0, check.output.error);
+      if (target === "local") {
+        assert.match(check.output.error, /local-only delivery target/);
+        assert.equal(local().output.runtime, "orca");
+      }
+    }
     assert.equal(run("link", "orca").status, 0);
     assert.equal(run("check", "--pin", pin).output.runtime, "paseo");
     assert.equal(readFileSync(pin, "utf8"), previousPin);

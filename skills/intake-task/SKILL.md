@@ -17,7 +17,7 @@ Use the supplied issue or match its source link or stable intake ID. Create one 
 
 ## Who owns delivery
 
-For a confirmed local change on Paseo, Herdr or Orca, keep the current coordinator and follow [local delivery](../deliver-task/references/runtime.md#local-delivery). Resume the recorded run for repeated requests. For confirmed PR work, follow the [handoff procedure](references/handoff.md). Herdr and Orca use its confirmed host handoff for a fresh branch in the same repository.
+For a confirmed local change on Paseo, Herdr or Orca, keep the current coordinator and follow [local delivery](../deliver-task/references/runtime.md#local-delivery). Resume the recorded run for repeated requests. For confirmed PR work, follow the [handoff procedure](references/handoff.md). The controller uses its confirmed host handoff for a fresh branch in the same repository on all three runtimes.
 
 For managed work, [check runtime compatibility](../deliver-task/references/runtime.md) and [select the coordinator](references/handoff.md#choose-the-coordinator) before detailed design and show the requester the run length, reason, model and effort. Leave design choices that affect later work with that owner. Translate reviewer instructions into [task review scopes](references/repo-config.md#review-scopes). Pin [baseline repo settings](references/repo-config.md) and managed handoff routes before dispatch. Propose commit, task-branch push and PR creation for new GitHub implementations. Honor local-only delivery. If the requester authorizes a merge after review, record their words in the brief. Explain that the parent handles worker permission prompts within the confirmed scope.
 

@@ -6,7 +6,7 @@ This page walks through that split one layer at a time. It uses the vocabulary o
 
 ## Where Caffeine sits
 
-Three choices shape a delivery. The **Blueprint** defines the steps and the evidence each one needs. The **coordination strategy** determines who dispatches the work. The **runtime** hosts the workers. A new local delivery uses Caffeine’s controller by default on Paseo, Herdr and Orca.
+Three choices shape a delivery. The **Blueprint** defines the steps and the evidence each one needs. The **coordination strategy** determines who dispatches the work. The **runtime** hosts the workers. Caffeine’s controller runs local deliveries and explicitly authorized same-repository PR deliveries on Paseo, Herdr and Orca.
 
 ```mermaid
 flowchart TB
@@ -88,10 +88,10 @@ The evidence depends on the runtime. Paseo tracks agent sessions and timelines. 
 | --- | --- |
 | New local change on any of the three runtimes | The [shared controller](../packages/delivery/src/delivery.ts) dispatches workers, runs checks and collects independent review evidence. |
 | Explicit agent coordination on Paseo | A coordinator agent dispatches workers and submits decisions through the [workflow commands](../packages/delivery/src/paseo.ts). |
-| Managed Paseo PR | The [handoff](../packages/core/src/intake-task/dispatch-once.ts) starts or resumes one coordinator for the confirmed request. |
-| Herdr or Orca PR | The controller requires a [confirmed same-repository handoff](cli-reference.md#authorize-a-host-pr). |
+| Paseo coordinator PR | The [managed handoff](../packages/core/src/intake-task/dispatch-once.ts) starts or resumes one coordinator for the confirmed request. This path handles ready tickets and forks. |
+| Controller PR on Paseo, Herdr or Orca | The controller pins a [confirmed same-repository handoff](cli-reference.md#authorize-a-host-pr) and uses the shared host publisher after the final independent pass. |
 
-A controller-driven run can still ask a planner to compare approaches or send a failed check to a fixer. The engine decides whether the resulting evidence permits the next step. Resume keeps the original runtime and coordination strategy, including for runs saved before the controller became the local default.
+A controller-driven run can still ask a planner to compare approaches or send a failed check to a fixer. The engine decides whether the resulting evidence permits the next step. Resume keeps the original runtime and coordination strategy, including for runs saved before the controller became the local default. Managed Paseo initialization refuses a run directory already claimed by the controller.
 
 ### The contract
 
@@ -126,7 +126,7 @@ akari warns that a resumed step repeats any side effect that ran before the paus
 
 - [dispatch-once](../packages/core/src/intake-task/dispatch-once.ts) allows one coordinator per repo, issue, scope revision and route. If the launch reply is lost, it finds the agent it already started by its title. If the send reply is lost, it looks for the exact brief in that agent's timeline. It never sends the brief twice.
 - Local delivery, Paseo and the messaging worker use [checkpoint review](../packages/core/src/intake-task/checkpoint-review.ts) to evaluate reports and check receipts without loading the GitHub publisher. A passing local review cannot authorize a PR.
-- After the coordinator pushes the reviewed commit, [open-reviewed-pr](../packages/publication/src/open-reviewed-pr.ts) checks the delivery target and evidence, verifies the remote commit and tree, and opens or recovers the matching PR. On retry it checks for an existing PR before attempting a create. The [CLI helper](../apps/cli/src/open-reviewed-pr-main.ts) records the final managed Paseo decision before printing the verified URL.
+- The [host controller](../packages/delivery/src/host-publication.ts) records commit and push intent and retains the receipts on resume. [open-reviewed-pr](../packages/publication/src/open-reviewed-pr.ts) checks the delivery target and evidence, verifies the remote commit and tree, and opens or recovers the matching PR. The [CLI helper](../apps/cli/src/open-reviewed-pr-main.ts) records the final decision for the Paseo coordinator route.
 - The [launch gate](../skills/deliver-task/references/launch-gate.md) checks that a new worker replied READY and that the provider's own records show the pinned model and effort. A mismatch stops the assignment.
 
 Each of these started as a sentence in a skill and moved into code when the sentence wasn't enough. akari recommends the same move, from rules the agent has to remember to checks the environment enforces.

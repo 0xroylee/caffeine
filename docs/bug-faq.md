@@ -1,5 +1,13 @@
 # Bug FAQ
 
+## Why can a checkout alias affect whether a PR handoff is accepted?
+
+On a case-insensitive volume, try the same internal handoff using the checkout's usual spelling and a spelling with different case. A path-string comparison could accept the alias. The [delivery CLI](../apps/cli/src/delivery-main.ts) compares filesystem identities along the resolved path, including the nearest existing ancestor of a new path. The [host PR fixture](../tests/runtime/workers/host-publication.test.ts) checks the canonical handoff, a symlink and case aliases where the filesystem supports them. It also checks an external handoff through publication.
+
+## Why could managed Paseo initialization prevent controller resume?
+
+After a controller claims a run, initializing a managed workflow in that directory with separate valid settings could write a second journal and replace the workflow projection. The [Paseo initializer](../packages/delivery/src/paseo.ts) now checks ownership of the destination before writing. The [host PR fixture](../tests/runtime/workers/host-publication.test.ts) attempts initialization before and after controller evidence exists, retries an ordinary managed run and resumes the controller through publication.
+
 ## Why does GitHub publication ask me to protect and lock the head?
 
 GitHub opens a PR by branch name. In a [simulated publication](../tests/runtime/open-reviewed-pr.test.ts), moving the head after the first check could open a PR on an unreviewed commit. The [publisher](../packages/publication/src/github-publication.ts) now checks [branch protection](plugins.md#select-the-publication-plugin) and rechecks the reviewed commit and tree before claiming a new PR. If the lock is missing or unreadable, restore it or the publishing account’s read access and retry. Existing PRs can still be reconciled.
