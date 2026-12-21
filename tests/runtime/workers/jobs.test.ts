@@ -537,3 +537,30 @@ test.each([
     fixture.close();
   }
 });
+
+test("simulated Paseo delivery workers refuse public sends and direct job retries", () => {
+  const f = nativeFixture();
+  try {
+    const store = openJobs(f.env.CAFFEINE_WORKER_STATE);
+    let id: string;
+    try {
+      id = store.start({
+        checkout: f.repo, key: "delivery-start", content: readFileSync(f.brief, "utf8").trim(),
+        runtime: { ...paseo, role: "build", delivery: { id: "owner", run: f.root, role: "implementer" } },
+        explicitBackend: "paseo", pane: undefined,
+      }).id;
+    } finally { store.close(); }
+    const status = f.run("job", "status", id, "--json");
+    expect(status.status).toBe(2);
+    expect(JSON.parse(status.stdout)).toMatchObject({
+      delivery: { id: "owner", role: "implementer" },
+      actions: ["status", "caffeine delivery resume"],
+    });
+    const sent = f.run("job", "send", id, "--key", "outside", "Unowned assignment.", "--json");
+    expect(sent.status).toBe(3);
+    expect(JSON.parse(sent.stdout).error).toContain("belongs to a delivery");
+    for (const args of [[], ["--backend", "paseo"]])
+      expect(f.run("job", "start", "--key", "delivery-start", "--brief", f.brief, "--json", ...args).status).toBe(3);
+    expect(existsSync(join(f.home, "paseo-launches"))).toBe(false);
+  } finally { f.close(); }
+});

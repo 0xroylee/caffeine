@@ -6,23 +6,25 @@ This page walks through that split one layer at a time. It uses the vocabulary o
 
 ## Where Caffeine sits
 
-OpenAI described the split that most agent products now make. Applications "control the interface, context, tools, and approvals while the harness handles the agent loop." Caffeine is the application in that sentence. It is neither a harness nor an orchestrator.
+Three choices shape a delivery. The **Blueprint** defines the steps and the evidence each one needs. The **coordination strategy** determines who dispatches the work. The **runtime** hosts the workers. A new local delivery uses Caffeine’s controller by default on Paseo, Herdr and Orca.
 
 ```mermaid
 flowchart TB
-    L5["5. Entry and output<br>Chat or GitHub issue → local changes or PR"]
-    L4["4. Caffeine: the delivery process<br>Brief, confirmation, routes, one handoff,<br>frozen review, round limits, budgets, publish gate"]
-    L3["3. Runtime<br>Paseo: hosts, workspaces, worktrees, agent sessions, timelines<br>Herdr: local Pi jobs and reviewed diffs"]
-    L2["2. Harness<br>Claude Code, Codex, Pi, OpenCode"]
-    L1["1. Model<br>Claude, GPT through Codex or Pi, DeepSeek and GLM through OpenCode"]
-    L5 -->|"request"| L4
-    Plugin["Optional messaging plugin"] -.->|"confirmed request via Paseo"| L4
-    L4 -->|"runtime commands"| L3
-    L3 -->|"starts agent sessions"| L2
-    L2 -->|"model calls"| L1
-    classDef caffeine stroke-width:3px
-    class L4 caffeine
+    Request["Confirmed brief"] --> Blueprint
+    subgraph Caffeine
+        Blueprint["Blueprint"] -->|pinned stages| Delivery["Delivery coordination"]
+        Blueprint -.->|compare versions| Benchmark
+        Benchmark -.->|trial results| Upgrade
+        Upgrade -.->|future runs| Blueprint
+        Delivery -->|local| Diff["Reviewed diff"]
+        Delivery -->|PR authorized| Gate["Publication gate"]
+    end
+    Delivery <-->|jobs and receipts| Runtime["Paseo · Herdr · Orca"]
+    Runtime --> Harness["Coding harness and model"]
+    Gate --> PR["Verified pull request"]
 ```
+
+Solid arrows trace delivery. The dotted path shows how [Benchmark and Upgrade](benchmark-upgrade.md) can change the active Blueprint for future runs. A running job keeps its original version.
 
 Project knowledge such as `AGENTS.md` and the feature map sits beside the stack. See [Beside the layers](#beside-the-layers).
 
@@ -68,25 +70,28 @@ The [Plugin Contract v1](plugin-contract.md) describes how first-party integrati
 
 Each first-party integration owns one typed binding. Core source stays independent of reporting and messaging source and their optional packages. Scoped job and board commands load saved Lark views through one fixed loader. Board schema and display types live in reporting. Required CI checks the source boundary, including type-only references. [Import boundary test](../tests/runtime/import-boundaries.test.ts)
 
-A [Blueprint](executable-blueprints.md) selects a preset when a trigger matches. Manual delivery and chat requests keep the same approval rules. The [Pi harness adapter](../packages/runtimes/src/pi-harness.ts) verifies native sessions and receipts independently of Herdr or Orca. The host adapters manage workers through the existing runtime contract. Paseo retains its own managed transcript verification.
-
-A [Benchmark and Upgrade](benchmark-upgrade.md) operate on resolved delivery graphs. Matched trials run outside the target checkout. Each approved version is local to the project host. A run keeps the graph it started with.
-
-The [executable blueprint](executable-blueprints.md) defines the stages for both runtimes. A deterministic [engine](../packages/core/src/workflow/engine.ts) consumes verified outcomes and checks the candidate tree, transition, checkpoint and round. The [Herdr controller](../packages/delivery/src/delivery.ts) and [Paseo coordinator commands](../packages/delivery/src/paseo.ts) own effect receipts and recovery. Each adapter saves a projection for the board. Publication remains a separate guarded operation.
+The [Blueprint engine](../packages/core/src/workflow/engine.ts) accepts verified outcomes and checks the candidate tree, stage, checkpoint and round. It never launches workers or publishes changes. The board displays a projection of that saved state.
 
 ## Layer 3: runtimes
 
-Caffeine [checks compatibility](runtime-adapter-plan.md#check-runtime-compatibility) for the requested operation before dispatch. Paseo hosts PR delivery. It runs hosts, workspaces, Git worktrees and agent sessions for each supported provider, and it keeps every agent's timeline. Caffeine starts the coordinator with `paseo run`, passing the provider, model, effort and workspace. It queues the brief with `paseo send` and reads `paseo logs` to prove the brief arrived. [Dispatch helper](../packages/core/src/intake-task/dispatch-once.ts)
+Caffeine [checks compatibility](runtime-adapter-plan.md#check-runtime-compatibility) before dispatch. The [job interface](../packages/core/src/jobs/runtime.ts) lets the caller launch, find and observe a worker, submit an assignment and read its receipt. Follow-ups use the worker recorded for that job.
 
-Herdr runs agents in terminal sessions. `caffeine job` can start a local job on Paseo or on Herdr, and each job keeps one backend for its whole life. Follow-ups go to the worker recorded on the job, never to whichever pane shares the checkout. Herdr jobs are off by default and run Pi only. For reviewed delivery, `caffeine delivery` binds the selected Claude Code, Codex or Pi roles to one checkpoint plan. Herdr and Orca share the controller and use the installed publisher only after a confirmed PR handoff and a final review pass. The controller stores the brief, role assignments and check commands in local worker state. It freezes the checkout with a temporary Git index, verifies checks and reads the independent report from the reviewer's native session. [Runtime adapter plan](runtime-adapter-plan.md)
-
-Caffeine doesn't schedule processes, manage sandboxes or store transcripts. It treats the runtime's timeline as evidence. akari borrows Anthropic's split of an agent into brain, hands and session. In a Caffeine run the harness is the brain and Paseo or Herdr are the hands. The session record lives in three places Caffeine can reread after a crash: the Paseo timeline, Caffeine's run record and the GitHub issue.
+The evidence depends on the runtime. Paseo tracks agent sessions and timelines. Herdr and Orca use terminal panes or slots with native harness evidence. For example, the [Pi adapter](../packages/runtimes/src/pi-harness.ts) checks the session and the exact turn that answered a prompt. After an interruption, the caller can reconcile a pending operation against the original worker before proceeding.
 
 <a id="layer-4-caffeine"></a>
 
 ## Layer 4: Caffeine
 
-This is the layer Caffeine owns. It is mostly Markdown skills, plus a few small TypeScript helpers for the steps that must happen exactly once.
+### Who dispatches the next worker?
+
+| Delivery | Who drives the Blueprint |
+| --- | --- |
+| New local change on any of the three runtimes | The [shared controller](../packages/delivery/src/delivery.ts) dispatches workers, runs checks and collects independent review evidence. |
+| Explicit agent coordination on Paseo | A coordinator agent dispatches workers and submits decisions through the [workflow commands](../packages/delivery/src/paseo.ts). |
+| Managed Paseo PR | The [handoff](../packages/core/src/intake-task/dispatch-once.ts) starts or resumes one coordinator for the confirmed request. |
+| Herdr or Orca PR | The controller requires a [confirmed same-repository handoff](cli-reference.md#authorize-a-host-pr). |
+
+A controller-driven run can still ask a planner to compare approaches or send a failed check to a fixer. The engine decides whether the resulting evidence permits the next step. Resume keeps the original runtime and coordination strategy, including for runs saved before the controller became the local default.
 
 ### The contract
 
@@ -96,9 +101,9 @@ For PR delivery, the task record is a GitHub issue in the product repo. It outli
 
 ### The graph
 
-Paseo and Herdr share an [executable blueprint](executable-blueprints.md). The [default graph](../packages/core/src/workflow/blueprint.ts) takes each checkpoint through Build, Checks and Review after planning. Missing required evidence stays in the same round. A blocker triggers a correction within budget. A pass advances to the next checkpoint or, after integrated verification, to delivery. The board reads the saved graph for a run. A display YAML file only changes the preview.
+All three runtimes share an [executable Blueprint](executable-blueprints.md). The [default graph](../packages/core/src/workflow/blueprint.ts) takes each checkpoint through Build, Checks and Review after planning. Missing required evidence stays in the same round. A blocker triggers a correction within budget. A pass advances to the next checkpoint or, after integrated verification, to delivery. The board reads the saved graph for a run. A display YAML file only changes the preview.
 
-Caffeine checks your confirmation, the exact version under review, the independent verdict, and permission to publish. A merge requires your authorization unless the PR meets every condition for the [low-risk integration exception](../skills/deliver-task/references/safety-boundaries.md#1-authorization). Deployment needs separate permission each time. Between these decisions the coordinator can do the work itself or delegate, choose a planner, split units, and pick the checks that prove the result.
+Caffeine checks your confirmation, the exact version under review, the independent verdict, and permission to publish. A merge requires your authorization unless the PR meets every condition for the [low-risk integration exception](../skills/deliver-task/references/safety-boundaries.md#1-authorization). Deployment needs separate permission each time. On an agent-driven run the coordinator can do the work itself or delegate, choose a planner, split units, and pick the checks that prove the result.
 
 You can stop the graph early. Delivery can end at the brief, a design, a review verdict, or a reviewed local diff with no PR. [Delivery routes](../skills/deliver-task/SKILL.md#route-the-request)
 
@@ -130,7 +135,7 @@ Each of these started as a sentence in a skill and moved into code when the sent
 
 Start in Claude Code or Codex with `/intake-task` or `$intake-task`. Describe the change or supply a GitHub issue URL. The result can stay in the checkout or go to an authorized PR.
 
-The [messaging plugin](plugins.md) connects Slack and Lark to the same [ticket adapters](../packages/messaging/src/config.ts), [delivery queue](../packages/messaging/src/delivery-queue.ts) and [Paseo worker](../packages/messaging/src/paseo-delivery.ts). The listeners handle their own SDKs and conversations. Lark owns cards, attachments and group records. The board and job commands load [read-only group views](../plugins/lark/src/views.ts) on demand.
+The [messaging plugin](plugins.md) connects Slack and Lark to the same [ticket adapters](../packages/messaging/src/config.ts), [delivery queue](../packages/messaging/src/delivery-queue.ts) and [delivery backend selector](../packages/messaging/src/host-delivery.ts). The listeners handle their own SDKs and conversations. Lark owns cards, attachments and group records. The board and job commands load [read-only group views](../plugins/lark/src/views.ts) on demand.
 
 The reporting plugin renders the [terminal board](../packages/reporting/src/board-main.ts) and [imports and compares trial samples](../packages/reporting/src/performance-main.ts). Core saves checkpoints and collects delivery samples independently. The [minimal build](../CONTRIBUTING.md#build-from-source) omits both plugins. All runtimes, review gates, Benchmark and Upgrade remain available. Use `caffeine checkpoint show --run DIR` for saved progress on any build.
 
@@ -142,11 +147,11 @@ The reporting plugin renders the [terminal board](../packages/reporting/src/boar
 
 **Borrowed skills.** Intake can use Matt Pocock's `grilling` skill for the interview, and planners and reviewers use his `codebase-design` when a module interface changes. Cursor's pstack supplies idempotency, prototype and state chart methods for planning and a blast-radius check for review. Caffeine links both collections at tested revisions instead of copying them. The Codex Capture plugin records screenshots and videos for UI review. [Allowlisted sources](../apps/cli/README.md#worker-context)
 
-**Watching and steering.** `caffeine board` shows the blueprint and local jobs. Use `--run DIR` for saved progress or `--scope DIR` for a Lark group. `caffeine route ls` shows each role's route. `caffeine job` starts and continues local jobs by asking Paseo or Herdr to run them.
+**Watching and steering.** `caffeine board` shows the blueprint and local jobs. Use `--run DIR` for saved progress or `--scope DIR` for a Lark group. `caffeine route ls` shows each role's route. `caffeine job` starts and continues local jobs through the selected runtime.
 
 ## One request through the layers
 
-Consider a request in Claude Code to add a “Cancel order” button that refunds orders cancelled before shipment.
+Consider a managed Paseo PR requested in Claude Code to add a “Cancel order” button that refunds orders cancelled before shipment.
 
 | Step | Caffeine decides | Runs on |
 | --- | --- | --- |

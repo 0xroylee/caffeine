@@ -37,7 +37,7 @@ The Caffeine package requires Node.js 24 or later and Bun 1.4.4 or later. The de
 
 | Preset | Outcome | Paseo verification | Herdr verification | Orca verification |
 | --- | --- | --- | --- | --- |
-| `delivery` | Reviewed local change or separately authorized PR | Live GitHub PR. Local delivery tested with a simulated host. | Live local delivery and PR workflow with a local Git remote and file publisher. GitHub tested with a controlled double. | Tested with a controlled double |
+| `delivery` | Reviewed local change or separately authorized PR | Live GitHub PR through the managed handoff. Local delivery controller start, correction and receipt recovery tested with a simulated host. | Live local delivery and PR workflow with a local Git remote and file publisher. GitHub tested with a controlled double. | Tested with a controlled double |
 | `review` | Read-only review report | Tested with simulated hosts | Tested live through a linked default | Tested with a controlled double |
 | `triage` | Read-only ticket recommendation | Tested with simulated hosts | Tested live through a linked default | Tested with a controlled double |
 
@@ -66,30 +66,30 @@ For a new local job, the runtime comes from the command line, the host’s `defa
 
 ## Local delivery on Paseo and Herdr
 
-For [Orca delivery](orca.md#switch-a-local-delivery), configure the trusted check file once on the host. The same manual Blueprint command can then switch between Paseo and Orca using the task runtime.
+Paseo, Herdr and [Orca](orca.md#switch-a-local-delivery) use one controller by default. Each run pins its runtime and coordination strategy and uses the confirmed brief, checks, reviewer policy and attempt budget.
 
-Ask for a reviewed change in your checkout and specify the runtime if you want to override the repository default. Both routes keep the same brief, checkpoint goals, acceptance criteria, checks, reviewer policy and attempt budget. Neither authorizes publication.
-
-| Command | Paseo | Herdr |
+| Command | Local controller | Paseo with `--coordination agent` |
 | --- | --- | --- |
-| `caffeine delivery start` | Pin the routes and return the first assignment to the coordinator | Pin the host profile, trusted check commands and dedicated Pi panes |
-| `caffeine delivery status` | Read the saved decisions and verify the frozen candidate | Read the private controller state and verify the frozen candidate |
-| `caffeine delivery resume` | Return the current coordinator assignment and any recovery instructions | Continue the saved jobs and reconcile pending receipts |
-| Correction | Coordinator records the fix with `caffeine workflow paseo advance` | Supply the correction brief to `caffeine delivery correct` |
+| `caffeine delivery start` | Pin checks and worker routes. Use Paseo role jobs or dedicated Herdr and Orca slots. | Pin the routes and return the first coordinator assignment. |
+| `caffeine delivery status` | Inspect the saved stage and verify a frozen candidate. | Read journal decisions and verify a frozen candidate. |
+| `caffeine delivery resume` | Reconcile the original jobs and continue the saved stage. | Return the next coordinator assignment and recovery instructions. |
+| Correction | Pass the focused correction brief to `caffeine delivery correct`. | Record the fix with `caffeine workflow paseo advance`. |
 
-Run from the clean project root. Here is the Paseo coordinator setup for a project that uses a check named `test`. Keep the run directory outside the checkout.
+Run from the clean project root. For a Node project with a required check named `test`, an external checks file can contain `{"test":["node","--test"]}`.
 
 ```sh
 work=$(mktemp -d)
 printf '%s\n' '{"runtime":"paseo","requiredChecks":["test"]}' > "$work/task.json"
+printf '%s\n' '{"test":["node","--test"]}' > "$work/checks.json"
 caffeine runtime check --for local --repo . --task "$work/task.json"
-caffeine delivery start --repo . --run "$work/run" --brief "$HOME/confirmed-brief.txt" --task "$work/task.json" --json
+caffeine delivery start --repo . --run "$work/run" --brief "$HOME/confirmed-brief.txt" \
+  --task "$work/task.json" --checks "$work/checks.json" --json
 caffeine delivery status --run "$work/run" --json
 ```
 
-A fresh Paseo run returns exit 2 and the coordinator's next assignment. The coordinator dispatches workers, runs the project checks and [records decisions](../skills/deliver-task/references/runtime.md#local-delivery). The CLI creates `required-checks.json` and `routes.json` in the run directory. On build or fix, supply the implementer's worker ID and let the controller freeze the files. Later checks and reports must match that tree. Run subsequent commands from the same project root.
+On Paseo, an external `--checks FILE` takes priority over the trusted checks registered for the checkout in host settings. The controller runs those commands and pins the receipts to the frozen tree. Paseo controller jobs use standard speed. Preview and start report the conversion of inherited Fast defaults. Named Blueprints also warn when they normalize Fast on providers without Fast support. For other explicit Fast requests, set `fast: false` before starting. Omit `mode` on Pi controller routes. One reviewer handles the required scopes. Paseo’s timeline exposes no tool-call paths, so the controller uses the report footer and a frozen-tree check to bind the report to the candidate. If a role job waits on permission, status and resume name the role and agent so you can answer the prompt in Paseo and resume the run. Use [agent coordination](../skills/deliver-task/references/runtime.md#paseo-agent-coordination) when a separate coordinator needs to dispatch workers and record decisions.
 
-For either runtime, add `--checkpoints FILE` with an ordered JSON array of goals. The default is one checkpoint covering the brief. Each checkpoint defaults to 20 implementation attempts unless policy or `--max-attempts` limits it. Inspect `checkpoint`, `goal`, `stage`, `checks` and `recovery` in the JSON response. Exit 0 means a pass, 1 requests changes, 2 means pending work or incomplete evidence, and 3 reports a refusal or error.
+Add `--checkpoints FILE` with an ordered JSON array of goals. The default is one checkpoint covering the brief, with up to 20 implementation attempts unless policy or `--max-attempts` limits it. Inspect `checkpoint`, `goal`, `stage`, `checks` and `recovery` in the JSON response. Exit 0 means a pass, 1 requests changes, 2 means pending work or incomplete evidence, and 3 reports a refusal or error. Local evidence leaves a reviewed diff for the operator.
 
 ## Deliver a local change with Herdr
 
@@ -307,7 +307,7 @@ Native turns run one process per prompt. Herdr pane actions use their exit statu
 | Codex | Herdr | Standard speed with a warning if fast is requested. The rollout and turn context must match the pinned model and effort. The Herdr integration has fixture coverage and an opt-in live probe. |
 | Claude Code or Codex | Orca | The same fast and effort rules apply. Both harnesses have CLI double coverage. Orca is pending live verification. |
 | Pi | Herdr or Orca | Mixed delivery verifies the pinned model and thinking level through the Pi socket. A fast request warns and uses standard speed. |
-| Claude Code, Codex, or Pi | Paseo | Existing delivery routes use the Paseo catalog and route policy. Hosted advisory passes the selected Claude effort as Paseo thinking in plan mode. Fast requests warn and use standard speed. |
+| Claude Code, Codex, or Pi | Paseo | Local controller routes follow the [standard-speed policy](#local-delivery-on-paseo-and-herdr). Hosted advisory passes the selected Claude effort as Paseo thinking in plan mode. |
 
 Named review or triage uses the Blueprint's resolved runtime. A linked runtime or an explicit `--runtime paseo|herdr|orca` also selects hosted advisory for a built-in preset. `--hosted` selects a hosted turn even on a host without a linked runtime. When a native route needs billing approval, the run reports the exact candidate and the `caffeine route pick` command for approval. Repeat the original Blueprint command to continue that request. Use plain `caffeine route ls` to inspect a native pin and the run's worker evidence to check its verified route. When delivery ends, Caffeine checks the slots of every native job it started, including any advisory reviewer from a saved run. Later acquisition can release a slot after evidence settles or inventory becomes available. Active and uncertain turns retain their slots. `--direct` or `--model` uses the tool-free Claude judge and requires its own run directory. Hosted advisory produces a standalone report. An unselected built-in still uses the direct judge.
 

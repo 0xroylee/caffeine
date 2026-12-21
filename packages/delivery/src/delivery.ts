@@ -42,7 +42,7 @@ import {
   type Workflow,
 } from "@caffeine/core/workflow/engine";
 
-type Settings = ReturnType<typeof resolveLocalConfig>;
+type Settings = ReturnType<typeof resolveLocalConfig> & { coordination?: Workflow["coordination"] };
 export type Delivery = Candidate &
   WorkerPlan & {
     settings: Settings;
@@ -50,8 +50,9 @@ export type Delivery = Candidate &
     publicationProgress?: import("./host-publication.ts").PublicationProgress;
     nativeRoleIds?: Partial<Record<"implementer" | "reviewer" | "plan" | "fix", import("@caffeine/core/routes/resolve").RoleId>>;
     nativeRoutesSha256?: string;
+    routesSha256?: string;
     planningRetries?: number;
-    stageWorkers?: Partial<Record<"plan" | "fix", { profile: WorkerPlan["profile"]; pane: string }>>;
+    stageWorkers?: Partial<Record<"plan" | "fix", { profile: WorkerPlan["profile"]; pane?: string }>>;
     stageActors?: Partial<Record<"plan" | "fix", Actor>>;
     nativeRecoveryExhausted?: true;
     nativeFooterRetried?: string[];
@@ -187,6 +188,11 @@ function save(s: Delivery, name: string, data: unknown) {
   writeFileSync(join(folder(s), name), JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
 }
 
+function reviewerSeats(s: Delivery) {
+  const panes = s.reviewerPanes ?? (s.panes ? [s.panes.reviewer] : []);
+  return { panes, count: s.profile.backend === "paseo" ? 1 : panes.length };
+}
+
 function eligibleReviewers(s: Delivery) {
   const reviewers = s.reviewers ?? (s.reviewer ? [s.reviewer] : []);
   const optional = s.advisoryReviewer;
@@ -251,18 +257,20 @@ export function recordProgress(s: Delivery) {
     : undefined;
   const actorRoles = [
     ["plan", s.stageWorkers?.plan?.profile, s.stageActors?.plan],
-    ["implementer", s.nativeProfiles?.implementer, s.implementer],
+    ["implementer", s.nativeProfiles?.implementer ?? s.roleProfiles?.implementer, s.implementer],
     ["fix", s.stageWorkers?.fix?.profile, s.stageActors?.fix],
-    ["reviewer", s.nativeProfiles?.reviewer, s.reviewer],
+    ["reviewer", s.nativeProfiles?.reviewer ?? s.roleProfiles?.reviewer, s.reviewer],
   ] as const;
   const roles = actorRoles.flatMap(([role, profile, actor]) => {
-    if (!profile) return [];
+    if (!profile?.model) return [];
     const primary = pinned?.[s.nativeRoleIds?.[role] ?? ""]?.route;
     const route = (value: { provider: string; model: string; effort?: string; fast?: boolean }) =>
       ({ provider: value.provider, model: value.model, ...(value.effort ? { effort: value.effort } : {}),
         ...(value.fast !== undefined ? { fast: value.fast } : {}) });
     return [{ role, ...(primary ? { requested: route(primary) } : {}),
-      effective: route({ ...profile, provider: profile.harness ?? "pi" }),
+      effective: route(profile.backend === "paseo"
+        ? { model: profile.model, provider: profile.provider, effort: profile.thinking ?? "none" }
+        : { ...profile, provider: profile.harness ?? "pi" }),
       ...(actor?.session ? { session: actor.session } : {}) }];
   });
   const blueprint = s.settings.blueprint_selection;
@@ -686,18 +694,19 @@ export async function advance(
   mkdirSync(folder(s), { recursive: true, mode: 0o700 });
   const review = reviewPolicy(s.profile.backend, !!s.nativeProfiles);
   if (s.phase === "preflight") {
-    const panes = s.reviewerPanes ?? [s.panes.reviewer];
+    const { panes, count } = reviewerSeats(s);
     const reviewers = eligibleReviewers(s);
     // A provisioned advisory slot stays reserved even if this host must skip it.
-    const selected = scopes(s.settings, panes.length, s.nativeProfiles ? review : undefined);
+    const selected = scopes(s.settings, count, s.nativeProfiles ? review : undefined);
     const reserved = selected.advisory.length || (s.nativeProfiles && s.advisoryReviewer) ? 1 : 0;
-    const requiredCount = Math.min(panes.length - reserved, selected.scopes.length);
+    const requiredCount = Math.min(count - reserved, selected.scopes.length);
     const index = reviewers.length;
     const role = index < requiredCount ? "reviewer" : "implementer";
-    const key = s.id + ":" + role + (role === "reviewer" && panes.length > 1 ? ":" + index : "");
-    const plan = role === "reviewer" ? { ...s, attempts: usedAttempts(s), panes: { ...s.panes, reviewer: panes[index]! } } : { ...s, attempts: usedAttempts(s) };
+    const key = s.id + ":" + role + (role === "reviewer" && count > 1 ? ":" + index : "");
+    const plan = { ...s, attempts: usedAttempts(s),
+      ...(role === "reviewer" && s.panes ? { panes: { ...s.panes, reviewer: panes[index]! } } : {}) };
     let optional: Awaited<ReturnType<typeof turn>>;
-    if (review.mode === "concurrent" && reserved && !s.advisoryReviewer) {
+    if (review.mode === "concurrent" && reserved && !s.advisoryReviewer && s.panes) {
       const optionalKey = s.id + ":reviewer:" + requiredCount;
       const optionalPlan = { ...s, panes: { ...s.panes, reviewer: panes[requiredCount]! } };
       void worker(
@@ -731,9 +740,11 @@ export async function advance(
     if (!isReadyReply(ready.reply, key))
       throw new Refused("Missing " + role + " readiness acknowledgement.");
     if (reviewers.some((a) => a.job === ready.actor.job || a.session === ready.actor.session))
-      throw new Refused(s.nativeProfiles
-        ? "Implementation and review need distinct native sessions."
-        : "Implementation and review need distinct Pi sessions.");
+      throw new Refused(s.profile.backend === "paseo"
+        ? "Implementation and review need distinct Paseo agents."
+        : s.nativeProfiles
+          ? "Implementation and review need distinct native sessions."
+          : "Implementation and review need distinct Pi sessions.");
     if (
       s.advisoryReviewer &&
       (s.advisoryReviewer.job === ready.actor.job ||
@@ -756,8 +767,16 @@ export async function advance(
     const action = s.workflow && current(s.workflow).action;
     const stage = action === "plan" || action === "fix" ? action : undefined;
     const slot = stage && s.stageWorkers?.[stage];
-    const plan = slot ? { ...s, attempts: usedAttempts(s), readOnly: stage === "plan", panes: { ...s.panes, implementer: slot.pane },
-      nativeProfiles: { ...s.nativeProfiles!, implementer: slot.profile } } : { ...s, attempts: usedAttempts(s) };
+    const plan = { ...s, attempts: usedAttempts(s) };
+    if (slot) {
+      plan.readOnly = stage === "plan";
+      if (slot.profile.backend === "paseo")
+        plan.roleProfiles = { ...s.roleProfiles!, implementer: slot.profile };
+      else if (s.panes && slot.pane) {
+        plan.panes = { ...s.panes, implementer: slot.pane };
+        plan.nativeProfiles = { ...s.nativeProfiles!, implementer: slot.profile };
+      }
+    }
     const actor = slot && stage ? s.stageActors?.[stage] : s.implementer;
     if (slot && stage && !actor) {
       const key = s.id + ":ready:" + stage;
@@ -773,7 +792,9 @@ export async function advance(
     }
     if (s.workflow && current(s.workflow).action === "plan") {
       const key = s.id + ":plan" + (s.planningRetries ? ":" + s.planningRetries : "");
-      const prompt = [
+      const paseo = s.profile.backend === "paseo";
+      const saved = paseo && actor ? savedPrompt(actor.job, key) : undefined;
+      const prompt = saved ?? boundedPrompt(s, [
         "Plan the confirmed task without editing files.",
         s.brief,
         ...acceptanceBrief(s),
@@ -782,9 +803,10 @@ export async function advance(
           ? [s.planningGuidance, "Return the rationale for the reviewer before the status line."]
           : []),
         current(s.workflow).prompt,
+        ...(paseo ? ["Return the plan as your final message without requesting to leave plan mode."] : []),
         "End with exactly STATUS: SUCCESS " + key,
-      ].join("\n");
-      const planned = await worker(plan, "implementer", actor, key, boundedPrompt(s, prompt));
+      ].join("\n"));
+      const planned = await worker(plan, "implementer", actor, key, prompt);
       if (!planned) return;
       assertFrozen(s, s.inputTree);
       if (planned.interrupted) {
@@ -950,7 +972,7 @@ export async function advance(
     let plan = s.plan!;
     diffFile(s, tree, folder(s), true);
     const reviewers = s.reviewers ?? [s.reviewer!];
-    const panes = s.reviewerPanes ?? [s.panes.reviewer];
+    const { panes } = reviewerSeats(s);
     const reports = s.reports ?? {};
     if (review.mode === "exclusive") {
       const skipped = plan.assignments.filter(
@@ -993,7 +1015,7 @@ export async function advance(
     const dispatch = async (a: ReviewPlan["assignments"][number]) => {
       const index = reviewers.findIndex((r) => r.job === a.reviewerRunId);
       if (index < 0) throw new Refused("Missing assigned reviewer identity.");
-      const workerPlan = { ...s, panes: { ...s.panes, reviewer: panes[index]! } };
+      const workerPlan = s.panes ? { ...s, panes: { ...s.panes, reviewer: panes[index]! } } : s;
       const native = nativeHarness(workerPlan.nativeProfiles?.reviewer ?? workerPlan.profile);
       const savedNative = native ? savedPrompt(a.reviewerRunId, a.attempt) : undefined;
       const nativeFooter = native ? nativeReviewFooter(plan, a) : "";

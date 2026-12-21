@@ -140,13 +140,25 @@ test("nine preset/runtime combinations use the selected execution path with loca
         if(name==="review") writeFileSync(join(f.repo,"code.txt"),"advisory change\n");
         const run = join(f.root,name);
         const result = f.run("blueprint","run",name,"--repo",f.repo,"--runtime",runtime,"--brief",f.brief,"--task",f.task,
-          "--run",run,"--json", ...(name==="delivery"? ["--wait-ms",runtime==="paseo"?"0":"12000"] : []));
-        const expected = name === "delivery" && runtime === "paseo" ? 2 : 0;
-        expect([runtime,name,result.status,result.status===expected ? "" : result.stdout + result.stderr]).toEqual([runtime,name,expected,""]);
-        if(name!=="delivery") {
-          const report=JSON.parse(result.stdout);
+          "--run",run,"--json", ...(name==="delivery"? ["--wait-ms","12000"] : []));
+        expect([runtime,name,result.status,result.status===0 ? "" : result.stdout + result.stderr]).toEqual([runtime,name,0,""]);
+        const report = JSON.parse(result.stdout);
+        if (name !== "delivery") {
           expect(report.report).toBe("Hosted fixture report.");
           expect(report.assignment.profile.backend).toBe(runtime);
+        } else {
+          expect(report).toMatchObject({ runtime, coordination: "controller", verdict: "PASS" });
+          expect(report.workflow.history.map(({ stage }: { stage: string }) => stage))
+            .toEqual(["plan", "build", "checks", "review", "deliver"]);
+          expect(report.reviewer.session).not.toBe(report.implementer.session);
+          if (runtime === "paseo") {
+            const sends = readFileSync(join(f.home, "paseo-sends"), "utf8").trim().split("\n")
+              .map(line => JSON.parse(line) as { kind: string; id: string })
+              .filter(send => send.kind !== "ready");
+            expect(sends.map(send => send.kind)).toEqual(["plan", "build", "review"]);
+            expect(new Set(sends.map(send => send.id)).size).toBe(3);
+            expect(readFileSync(join(run, "route-events.jsonl"), "utf8")).toContain("Using normal speed for the default route.");
+          }
         }
       } finally { f.close(); }
     }

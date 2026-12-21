@@ -366,11 +366,11 @@ function exercise(target: "pr" | "local") {
       ).not.toBe(0);
       json(task, { ...prTask, workflowPolicy: { delivery: { target: "local" } } });
       expect(delivery("start", [...start, "--implementer-pane", "w1:p1"], 3).error).toContain(
-        "Herdr",
+        "pane assignments",
       );
     }
     const named = (...names: string[]) =>
-      spawnSync(caffeine, ["blueprint", "run", ...names, "--run", run, "--json", ...start], {
+      spawnSync(caffeine, ["blueprint", "run", ...names, "--run", run, "--json", "--coordination", "agent", ...start], {
         cwd: repo, env,
         encoding: "utf8",
       });
@@ -399,6 +399,7 @@ function exercise(target: "pr" | "local") {
       expect(delivery("status")).toMatchObject({
         runtime: "paseo",
         target: "local",
+        coordination: "agent",
         checkpoint: "CP1",
         stage: "plan",
         round: 1,
@@ -411,6 +412,25 @@ function exercise(target: "pr" | "local") {
       expect(resumed.runtime).toBe("paseo");
       expect(readFileSync(pin, "utf8")).toBe(originalPin);
       expect(readFileSync(join(run, "routes.json"), "utf8")).toBe(originalRoutes);
+      const journalPath = join(run, "paseo-state.json");
+      const journal = JSON.parse(initialState);
+      const savedPin = JSON.parse(originalPin);
+      expect(savedPin.coordination).toBe("agent");
+      json(pin, { ...savedPin, coordination: "controller" });
+      expect(delivery("status", [], 3).error).toMatch(/coordination/);
+      expect(delivery("resume", [], 3).error).toMatch(/coordination/);
+      delete savedPin.coordination;
+      delete journal.settings.coordination;
+      json(pin, savedPin);
+      json(journalPath, journal);
+      const legacyBytes = readFileSync(pin, "utf8");
+      const legacyJournal = readFileSync(journalPath, "utf8");
+      const { coordination: _coordination, ...expected } = resumed;
+      expect(delivery("resume")).toEqual(expected);
+      expect(delivery("status")).not.toHaveProperty("coordination");
+      expect(readFileSync(pin, "utf8")).toBe(legacyBytes);
+      expect(readFileSync(journalPath, "utf8")).toBe(legacyJournal);
+
 
       // Corrupt the host settings after one run starts. A new explicitly pinned
       // run still starts, while the same request without a choice is refused.
@@ -419,7 +439,7 @@ function exercise(target: "pr" | "local") {
       const damaged = hash();
       expect(delivery("resume").runtime).toBe("paseo");
       const newStart = (name: string) => spawnSync(caffeine, [
-        "delivery", "start", "--json", "--run", join(scratch, name), ...start,
+        "delivery", "start", "--json", "--coordination", "agent", "--run", join(scratch, name), ...start,
       ], { cwd: repo, env, encoding: "utf8" });
       json(task, { runtime: "paseo", requiredChecks: [] });
       const explicit = newStart("explicit");

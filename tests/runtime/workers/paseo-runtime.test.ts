@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
+import { paseoReply, paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
 import type { SavedJob } from "@caffeine/core/jobs/store";
 
 test("Paseo launches a pinned Codex role and rejects a label match with a different mode", async () => {
@@ -137,6 +137,13 @@ if (action === "inspect") {
       output: "final",
     });
     expect(readFileSync(logViews, "utf8")).toBe("text\n");
+    const exact = { type: "assistant_message", messageId: "exact", text: "  Exact reply.\n" };
+    writeFileSync(timeline, JSON.stringify([...entries, exact]));
+    expect(paseoReply(job, target, "exact")).toBe(exact.text);
+    expect(() => paseoReply(job, target, "absent")).toThrow(/verified Paseo reply/);
+    writeFileSync(timeline, JSON.stringify([...entries, exact, exact]));
+    expect(() => paseoReply(job, target, "exact")).toThrow(/verified Paseo reply/);
+    writeFileSync(timeline, JSON.stringify(entries));
     for (const suffix of ["\n", "\r\n", "  \t\n\n"]) {
       expect(await paseoRuntime.receipt(job, target, user.text + suffix)).toEqual({
         input: "input",
@@ -200,7 +207,7 @@ if (action === "ls") {
   const find = (cwd: string) => {
     writeFileSync(listedCwd, cwd);
     const result = spawnSync(process.execPath, ["-e", `
-import { paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
+import { paseoReply, paseoRuntime } from "@caffeine/runtimes/paseo-runtime";
 console.log(JSON.stringify(await paseoRuntime.find(JSON.parse(process.argv[1]))));
 `, JSON.stringify(job)], {
       cwd: import.meta.dirname,

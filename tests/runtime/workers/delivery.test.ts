@@ -11,6 +11,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { localDeliveryPath } from "@caffeine/core/jobs/local-delivery-state";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveLocalConfig, resolveLocalDelivery } from "@caffeine/core/intake-task/repo-config";
@@ -183,7 +185,7 @@ test("Orca preflight skips advisory startup across an interrupted required retry
     _owner,
     key,
   ) => {
-    if (plan.panes[role] === "advisory") throw new Error("advisory terminal must not start");
+    if (plan.panes![role] === "advisory") throw new Error("advisory terminal must not start");
     if (++active !== 1) throw new Error("overlapping Orca starts");
     calls.push(key);
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -192,7 +194,7 @@ test("Orca preflight skips advisory startup across an interrupted required retry
       first = false;
       return;
     }
-    return { actor: { job: key, session: plan.panes[role] }, reply: "READY " + key };
+    return { actor: { job: key, session: plan.panes![role] }, reply: "READY " + key };
   };
   await advance(s, worker);
   expect(s.reviewers).toBeUndefined();
@@ -250,7 +252,7 @@ test("Orca retains both required reviewers while skipping a separate advisory sl
     _owner,
     key,
   ) => {
-    const slot = plan.panes[role];
+    const slot = plan.panes![role];
     slots.push(slot);
     if (slot === "advisory") throw new Error("unexpected advisory terminal");
     return { actor: { job: key, session: slot }, reply: "READY " + key };
@@ -271,7 +273,7 @@ test("Orca retains both required reviewers while skipping a separate advisory sl
   );
   const events: string[] = [];
   await advance(s, async (plan, role, owner, _key, prompt) => {
-    const slot = plan.panes[role];
+    const slot = plan.panes![role];
     events.push("start " + slot);
     await Promise.resolve();
     events.push("end " + slot);
@@ -312,7 +314,7 @@ for (const [suffix, accepted] of [[" ok", false], [".", true]] as const) {
     s.reviewerPanes = ["w2:p1", "w3:p1"];
     const advisory = { job: "advisory", session: "three" };
     await advance(s, async (plan, role, _owner, key) =>
-      plan.panes[role] === "w3:p1"
+      plan.panes![role] === "w3:p1"
         ? { actor: advisory, reply: "READY " + key + suffix }
         : { actor: { job: role, session: "two" }, reply: "READY " + key },
     );
@@ -495,12 +497,22 @@ test("recovery case · parallel assignments keep valid reports and recover only 
   expect(s.result?.verdict).toBe("PASS");
 });
 
-test("engine advances through two checkpoints on separately frozen trees", async () => {
+test.each(["paseo", "herdr", "orca"] as const)("simulated %s controller advances through two separately frozen checkpoints", async runtime => {
   const { s } = setup();
+  s.settings.coordination = "controller";
+  if (runtime === "paseo") {
+    s.profile = { backend: runtime, enabled: true, host: null, provider: "claude" };
+    delete s.panes;
+  } else if (runtime === "orca") {
+    s.profile = { backend: runtime, enabled: true, dedicated: true, userDataPath: s.run,
+      provider: "local", model: "reply", statusExtension: join(s.run, "status.ts"),
+      tools: ["read", "write"], startTimeoutMs: 1000 };
+  }
   s.goals = ["First goal", "Second goal"];
   s.workflow = createWorkflow({
     checkpoints: ["CP1", "CP2"],
-    runtime: "herdr",
+    runtime,
+    coordination: "controller",
     target: "local",
     requiredChecks: s.settings.required_checks,
   });
@@ -530,6 +542,7 @@ test("engine advances through two checkpoints on separately frozen trees", async
     recordProgress(s);
   }
   expect(s.result?.verdict).toBe("PASS");
+  expect(s.workflow!.coordination).toBe("controller");
   expect(s.workflow!.index).toBe(1);
   expect(s.completedReviews && Object.keys(s.completedReviews)).toEqual(["CP1", "CP2"]);
   expect(s.workflow!.stage).toBe("end");
@@ -544,7 +557,7 @@ test("advisory preflight and reports never delay required decisions", async () =
     _owner: unknown,
     key: string,
   ) => {
-    if (role === "reviewer" && plan.panes.reviewer === "w3:p1") return new Promise<never>(() => {});
+    if (role === "reviewer" && plan.panes!.reviewer === "w3:p1") return new Promise<never>(() => {});
     return { actor: { job: role, session: role }, reply: "READY " + key };
   };
   const bounded = async (work: Promise<unknown>) =>
@@ -1469,6 +1482,7 @@ test("recovery case: native footer retry preserves a completed sibling and an al
       scope.id === "style" ? { ...scope, mode: "required" } : scope);
     await build(s);
     await advance(s);
+    if (s.profile.backend === "paseo") throw new Error("Expected native fixture.");
     s.nativeProfiles = {
       implementer: s.profile,
       reviewer: { ...s.profile, harness: "claude", effort: "low" },
@@ -1509,6 +1523,7 @@ test("recovery case: a file-backed native review sends one literal footer on its
   const { s } = setup();
   await build(s);
   await advance(s);
+  if (s.profile.backend === "paseo") throw new Error("Expected native fixture.");
   s.nativeProfiles = {
     implementer: s.profile,
     reviewer: { ...s.profile, harness: "claude", effort: "low" },
@@ -1540,6 +1555,7 @@ test("recovery case: resuming a saved malformed footer uses the same formatting 
     const { s } = setup();
     await build(s);
     await advance(s);
+    if (s.profile.backend === "paseo") throw new Error("Expected native fixture.");
     s.nativeProfiles = {
       implementer: s.profile,
       reviewer: { ...s.profile, harness: "claude", effort: "low" },
@@ -1577,3 +1593,275 @@ test("recovery case: resuming a saved malformed footer uses the same formatting 
     expect(reviewer.attempt).toBe(retry);
   }
 });
+
+function paseoFixture() {
+  const f = nativeFixture(25_000);
+  const run = join(f.root, "paseo-delivery");
+  const model = "fixture-claude";
+  const route = { provider: "claude", model, effort: "none", fast: false };
+  writeFileSync(f.task, JSON.stringify({
+    runtime: "paseo", requiredChecks: ["unit"], routes: { plan: route, build: route, review: route },
+  }));
+  writeFileSync(join(f.home, "paseo-catalog.json"), JSON.stringify([{ id: model }]));
+  const flag = (name: string, value = "") => writeFileSync(join(f.home, "paseo-" + name), value);
+  const invoke = (action: string, status: number, ...args: string[]) => {
+    const result = f.run("delivery", action, "--run", run, "--json", ...args);
+    expect(result.status, result.stdout + result.stderr).toBe(status);
+    return JSON.parse(result.stdout);
+  };
+  const launches = () => readFileSync(join(f.home, "paseo-launches"), "utf8").trim().split("\n");
+  const sends = (): { id: string; kind: string; text: string }[] =>
+    readFileSync(join(f.home, "paseo-sends"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+  const start = (status = 0, wait = "12000", ...args: string[]) =>
+    invoke("start", status, "--repo", f.repo, "--task", f.task, "--brief", f.brief,
+      "--wait-ms", wait, ...args);
+  const resume = (status = 0, wait = "12000") => invoke("resume", status, "--wait-ms", wait);
+  return { ...f, runDir: run, start, resume, flag, invoke, launches, sends };
+}
+
+test("simulated Paseo CLI uses the controller for planning, build, checks and independent review", () => {
+  const f = paseoFixture();
+  try {
+    Object.assign(f.env, { PASEO_AGENT_ID: "invoker", PASEO_AGENT_CWD: f.root, PASEO_WORKSPACE_ID: "invoker-workspace" });
+    const result = f.start(0, "12000", "--checks", f.checks);
+    expect(result).toMatchObject({ coordination: "controller", verdict: "PASS", workflow: { stage: "end" } });
+    expect(result.reviewer.session).not.toBe(result.implementer.session);
+    expect(result.workflow.history.map((e: {stage: string}) => e.stage))
+      .toEqual(["plan", "build", "checks", "review", "deliver"]);
+    expect(f.sends().filter(send => send.kind !== "ready").map(send => send.kind)).toEqual(["plan", "build", "review"]);
+    expect(f.launches()).toHaveLength(3);
+    const starts = readFileSync(join(f.home, "paseo-run-args"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    for (const args of starts) {
+      expect(args.slice(args.indexOf("--new-workspace"), args.indexOf("--new-workspace") + 2))
+        .toEqual(["--new-workspace", "local"]);
+    }
+    const listed = f.run("job", "list", "--checkout", f.repo, "--json");
+    expect(listed.status).toBe(0);
+    const { jobs } = JSON.parse(listed.stdout);
+    expect(jobs).toHaveLength(3);
+    expect(jobs.every((job: { delivery?: { id: string }; checkout: string }) =>
+      job.delivery?.id === result.id && job.checkout === f.repo)).toBe(true);
+    expect(existsSync(localDeliveryPath(f.env.CAFFEINE_WORKER_STATE, f.runDir))).toBe(true);
+    expect(existsSync(join(f.runDir, "paseo-state.json"))).toBe(false);
+    expect(f.invoke("status", 0)).toEqual(result);
+    const pin = join(f.runDir, "routes.json");
+    writeFileSync(pin, readFileSync(pin, "utf8") + "\n");
+    expect(f.resume(3).error).toMatch(/Pinned Paseo routes changed/);
+  } finally { f.close(); }
+}, 30000);
+
+test("simulated Paseo reports a planner permission prompt and resumes the same assignment", () => {
+  const f = paseoFixture();
+  try {
+    f.flag("plan-permission");
+    const paused = f.start(2, "4000");
+    expect(paused.workflow.stage).toBe("plan");
+    const original = f.sends();
+    const assignments = original.filter(send => send.kind === "plan");
+    expect(assignments).toHaveLength(1);
+    expect(assignments[0]!.text).toContain("Return the plan as your final message without requesting to leave plan mode.");
+    const agent = assignments[0]!.id;
+    const permission = {
+      role: "plan", agent, action: "Answer the prompt in Paseo, then run caffeine delivery resume.",
+    };
+    expect(f.invoke("status", 2).permission).toEqual(permission);
+    const status = f.run("delivery", "status", "--run", f.runDir);
+    expect(status.status).toBe(2);
+    expect(status.stdout).toContain(`plan (Paseo agent ${agent}) is waiting on a permission prompt.`);
+    expect(status.stdout).toContain(permission.action);
+    expect(f.resume(2, "0").permission).toEqual(permission);
+    expect(f.sends()).toEqual(original);
+    rmSync(join(f.home, "paseo-plan-permission"));
+    expect(f.invoke("status", 2)).not.toHaveProperty("permission");
+    expect(f.resume().verdict).toBe("PASS");
+    expect(f.sends().filter(send => send.kind === "plan")).toEqual(assignments);
+  } finally { f.close(); }
+}, 30000);
+
+test("recovery case: simulated Paseo refuses a new worker store and binds the original lost launch", () => {
+  const f = paseoFixture();
+  try {
+    f.flag("lose-launch-reply");
+    f.flag("hide-agent");
+    const paused = f.start(2, "0");
+    expect(paused.phase).toBe("preflight");
+    expect(paused.reviewer).toBeUndefined();
+    expect(f.launches()).toHaveLength(1);
+    const launch = JSON.parse(readFileSync(join(f.home, "paseo.json"), "utf8"));
+    expect(readFileSync(join(f.home, "paseo-lookups"), "utf8")).toContain(launch.labels[0]);
+    rmSync(join(f.home, "paseo-lose-launch-reply"));
+    rmSync(join(f.home, "paseo-hide-agent"));
+    const originalStore = f.env.CAFFEINE_WORKER_STATE;
+    expect(f.run("delivery", "start", "--run", f.runDir, "--repo", f.repo, "--task", f.task,
+      "--brief", f.brief, "--wait-ms", "0", "--json").status).toBe(3);
+    const otherStore = join(f.root, "other-worker-state");
+    f.env.CAFFEINE_WORKER_STATE = otherStore;
+    const restart = f.run("delivery", "start", "--run", f.runDir, "--repo", f.repo, "--task", f.task,
+      "--brief", f.brief, "--wait-ms", "0", "--json");
+    const status = f.run("delivery", "status", "--run", f.runDir, "--json");
+    const resumed = f.run("delivery", "resume", "--run", f.runDir, "--wait-ms", "0", "--json");
+    expect({
+      restart: restart.status, status: status.status, resume: resumed.status,
+      record: existsSync(localDeliveryPath(otherStore, f.runDir)), launches: f.launches().length,
+    }).toEqual({ restart: 3, status: 3, resume: 3, record: false, launches: 1 });
+    expect(JSON.parse(restart.stdout).error).toContain("Checkpoint run identity changed.");
+    expect(JSON.parse(status.stdout).error).toContain("No local delivery record");
+    expect(JSON.parse(resumed.stdout).error).toContain("No local delivery record");
+    f.env.CAFFEINE_WORKER_STATE = originalStore;
+    expect(f.invoke("status", 2).id).toBe(paused.id);
+    const first = f.resume().reviewer;
+    expect("caffeine.job=" + first.job).toBe(launch.labels[0]);
+    expect(first.session).toBe(launch.id);
+    expect(f.launches()).toHaveLength(3);
+    expect(f.sends().filter(send => send.id === first.session && send.kind === "ready")).toHaveLength(1);
+  } finally { f.close(); }
+}, 35000);
+
+test("simulated Paseo refuses an explicit Pi mode before launch while a mode-free route passes", () => {
+  const f = nativeFixture();
+  try {
+    const task = { runtime: "paseo", requiredChecks: ["unit"] };
+    writeFileSync(f.task, JSON.stringify({ ...task, routes: { review: { mode: "plan" } } }));
+    const start = (name: string, wait: string) =>
+      f.run("delivery", "start", "--run", join(f.root, name), "--repo", f.repo, "--task", f.task,
+        "--brief", f.brief, "--wait-ms", wait, "--json");
+    const preview = (args: string[]) => {
+      const out = f.run("blueprint", "preview", "delivery", "--repo", f.repo, "--runtime", "paseo", "--task", f.task, "--json", ...args);
+      expect(out.status, out.stdout + out.stderr).toBe(0);
+      return JSON.parse(out.stdout);
+    };
+    for (const args of [[], ["--check"]]) {
+      const result = preview(args);
+      expect(result.roles.build).toMatchObject({ requested: { fast: true }, effective: { fast: false } });
+      expect(result.warnings).toContain("build: Paseo jobs require standard speed. Using normal speed for the default route.");
+      expect(result.roles.review).toMatchObject({
+        requested: { provider: "pi", mode: "plan" }, status: "blocked", effective: null,
+      });
+    }
+    const rejected = start("explicit-pi-mode", "0");
+    expect({ status: rejected.status, launched: existsSync(join(f.home, "paseo-launches")) })
+      .toEqual({ status: 3, launched: false });
+    expect(JSON.parse(rejected.stdout).error).toMatch(/Paseo Pi.*mode/);
+    writeFileSync(f.task, JSON.stringify(task));
+    const good = start("mode-free", "12000");
+    expect(good.status, good.stdout + good.stderr).toBe(0);
+    expect(JSON.parse(good.stdout).verdict).toBe("PASS");
+  } finally { f.close(); }
+}, 30000);
+
+test("recovery case: simulated Paseo reconciles a lost build send without replaying its bytes", () => {
+  const f = paseoFixture();
+  try {
+    f.flag("lose-send-reply", "build");
+    f.flag("hold-send-reply");
+    f.flag("hide-send-input");
+    const paused = f.start(2, "4000");
+    expect(paused.phase).toBe("build");
+    expect(readFileSync(join(f.repo, "code.txt"), "utf8")).toBe("changed\n");
+    const original = f.sends();
+    expect(original.filter(send => send.kind === "build")).toHaveLength(1);
+    const operation = () => JSON.parse(f.run("job", "status", paused.implementer.job, "--json").stdout).operation;
+    expect(operation().state).toBe("submitting");
+    expect(f.resume(2, "0").phase).toBe("build");
+    expect(f.sends()).toEqual(original);
+    rmSync(join(f.home, "paseo-hide-send-input"));
+    expect(f.resume(2, "0").phase).toBe("build");
+    expect(operation().state).toBe("accepted");
+    expect(f.sends()).toEqual(original);
+    rmSync(join(f.home, "paseo-hold-send-reply"));
+    expect(f.resume().verdict).toBe("PASS");
+    expect(f.sends().slice(0, original.length)).toEqual(original);
+    expect(f.sends().filter(send => send.kind === "build")).toHaveLength(1);
+    const settled = f.sends();
+    expect(f.resume().verdict).toBe("PASS");
+    expect(f.sends()).toEqual(settled);
+  } finally { f.close(); }
+}, 30000);
+
+test("recovery case: simulated Paseo refuses a changed frozen tree before accepting review evidence", () => {
+  const f = paseoFixture();
+  try {
+    f.flag("lose-send-reply", "review");
+    f.flag("hold-send-reply");
+    const paused = f.start(2, "4000");
+    expect(paused.phase).toBe("review");
+    const sends = f.sends();
+    expect(f.invoke("status", 2).tree).toBe(paused.tree);
+    writeFileSync(join(f.repo, "code.txt"), "changed after freeze\n");
+    rmSync(join(f.home, "paseo-hold-send-reply"));
+    expect(f.invoke("status", 3).error).toMatch(/tree|candidate/i);
+    expect(f.resume(3).error).toMatch(/tree|candidate/i);
+    expect(f.sends()).toEqual(sends);
+  } finally { f.close(); }
+}, 30000);
+
+test("recovery case: simulated Paseo replaces the missing review footer on the same tree", () => {
+  const f = paseoFixture();
+  try {
+    f.flag("omit-footer");
+    const first = f.start(2);
+    expect(first.verdict).toBe("INSUFFICIENT_EVIDENCE");
+    const second = f.resume();
+    expect(second).toMatchObject({ verdict: "PASS", tree: first.tree, reviewer: first.reviewer });
+    const review = f.sends().filter(send => send.kind === "review");
+    expect(review).toHaveLength(2);
+    expect(review[0]!.text.match(/^Review-attempt: (.*)$/m)?.[1])
+      .not.toBe(review[1]!.text.match(/^Review-attempt: (.*)$/m)?.[1]);
+    expect(review.every(send => send.text.includes("Reviewed-tree: " + first.tree))).toBe(true);
+    expect(f.launches()).toHaveLength(3);
+  } finally { f.close(); }
+}, 30000);
+
+test("simulated Paseo correct reuses the selected workers and reviews the corrected tree", () => {
+  const f = paseoFixture();
+  try {
+    f.flag("reject-review");
+    const first = f.start(1);
+    expect(first.verdict).toBe("NEEDS_CHANGES");
+    const corrected = f.invoke("correct", 0, "--brief", f.brief, "--wait-ms", "12000");
+    expect(corrected).toMatchObject({ implementer: first.implementer, reviewer: first.reviewer, verdict: "PASS" });
+    expect(corrected.tree).not.toBe(first.tree);
+    expect(f.launches()).toHaveLength(3);
+  } finally { f.close(); }
+}, 30000);
+
+test("legacy SQLite status and resume preserve the response and pin without adding coordination", () => {
+  const f = nativeFixture();
+  try {
+    writeFileSync(f.task, JSON.stringify({
+      runtime: "herdr", requiredChecks: ["unit"], routes: {
+        build: { provider: "claude", model: "fixture-claude", effort: "low" },
+        plan: { provider: "claude", model: "fixture-claude", effort: "low" },
+        review: { provider: "claude", model: "fixture-claude", effort: "low" },
+      },
+    }));
+    const run = join(f.root, "legacy");
+    const start = f.run("delivery", "start", "--run", run, "--repo", f.repo, "--brief", f.brief, "--task", f.task,
+      "--checks", f.checks, "--implementer-pane", "w1:p1", "--reviewer-pane", "w1:p2", "--wait-ms", "0", "--json");
+    expect(start.status, start.stdout + start.stderr).toBe(2);
+    const file = localDeliveryPath(f.env.CAFFEINE_WORKER_STATE, run);
+    const db = new DatabaseSync(file);
+    try {
+      const row = JSON.parse(String(db.prepare("SELECT data FROM delivery").get()!.data));
+      delete row.settings.coordination;
+      delete row.workflow.coordination;
+      // A settled legacy record has no pending effects to execute on resume.
+      row.result = { verdict: "INSUFFICIENT_EVIDENCE", reason: "Fixture settled before review." };
+      row.phase = "finished";
+      db.prepare("UPDATE delivery SET data=?").run(JSON.stringify(row));
+      const pin = JSON.stringify(row.settings);
+      const pinPath = join(run, "required-checks.json");
+      writeFileSync(pinPath, pin);
+      const status = f.run("delivery", "status", "--run", run, "--json");
+      const resumed = f.run("delivery", "resume", "--run", run, "--wait-ms", "0", "--json");
+      expect(status.status).toBe(2);
+      expect(resumed.status).toBe(2);
+      expect(JSON.parse(status.stdout)).not.toHaveProperty("coordination");
+      expect(JSON.parse(resumed.stdout)).toEqual(JSON.parse(status.stdout));
+      expect(readFileSync(pinPath, "utf8")).toBe(pin);
+      expect(JSON.parse(String(db.prepare("SELECT data FROM delivery").get()!.data))).toEqual(row);
+      writeFileSync(pinPath, JSON.stringify({ ...row.settings, coordination: "agent" }));
+      expect(f.run("delivery", "status", "--run", run, "--json").status).toBe(3);
+    } finally { db.close(); }
+  } finally { f.close(); }
+}, 30000);

@@ -159,3 +159,28 @@ for (const runtime of ["paseo", "herdr", "orca"] as const) {
     expect(recovery(progressed).reviewRoundsRemaining).toBe(1);
   });
 }
+
+test.each([
+  ["paseo", "controller", "fix"],
+  ["paseo", undefined, "refused"],
+  ["herdr", undefined, "fix"],
+  ["orca", undefined, "fix"],
+] as const)("rejected-tree fix uses %s coordination %s across replay", (runtime, coordination, action) => {
+  let flow = createWorkflow({
+    blueprint, runtime, target: "local", checkpoints: ["CP1"], requiredChecks: ["unit", "greeting"],
+    ...(coordination ? { coordination } : {}),
+  });
+  flow = step(flow, "pass");
+  for (let i = 0; i < 3; i++) flow = step(flow, "pass", one);
+  flow = step(flow, "fail", one);
+  expect(current(flow).action).toBe("fix");
+  if (action === "refused") {
+    // The legacy journal rejects a failed fix outcome rather than consuming it.
+    expect(() => step(flow, "fail", one)).toThrow(/Invalid outcome/);
+  } else {
+    flow = step(flow, "fail", one);
+    expect(current(flow).action).toBe("fix");
+    validateWorkflow(JSON.parse(JSON.stringify(flow)));
+    expect(flow.history.at(-1)).toMatchObject({ tree: one, outcome: "fail" });
+  }
+});

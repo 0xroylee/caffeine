@@ -207,7 +207,7 @@ test("named delivery refuses PR output and resume retains the saved choices afte
 
     f.persist({ ship: { ...delivery, runtime: "herdr", routes: { build: claude } } });
     const directory = join(f.root, "run");
-    const started = json(f.start("personal:ship", directory, "--runtime", "paseo"), 2);
+    const started = json(f.start("personal:ship", directory, "--runtime", "paseo", "--coordination", "agent"), 2);
     const pin = join(directory, "required-checks.json"), routes = join(directory, "routes.json");
     const original = [digest(pin), digest(routes)];
     expect(JSON.parse(readFileSync(pin, "utf8")).blueprint_selection).toMatchObject({
@@ -295,7 +295,7 @@ test("named delivery uses the linked default and named scheduled runs have indep
       "--checks", join(f.root, "checks.json"), "--implementer-pane", "w1:p1", "--reviewer-pane", "w2:p1");
     expect(json(refused, 3).error).toMatch(/herdr is disabled/);
     writeFileSync(host, '{"schemaVersion":1,"runtime":{"default":"paseo","decided":true}}');
-    expect(json(f.start("ship", join(f.root, "linked")), 2).runtime).toBe("paseo");
+    expect(json(f.start("ship", join(f.root, "linked"), "--coordination", "agent"), 2).runtime).toBe("paseo");
 
     const options = { repo: f.repo, run: f.root, schedule: "* * * * *" };
     const now = new Date("2026-12-14T10:05:00Z");
@@ -455,7 +455,7 @@ test("checked preview reports usable fallbacks, blocks unusable routes and write
   try {
     f.commit({
       fallback: { ...delivery, routes: { build: { ...claude, model: "missing", fallback: [{ ...claude, effort: "low", fast: true }] } } },
-      strict: { ...delivery, routes: { build: claude } },
+      strict: { ...delivery, routes: { build: claude, plan: { ...claude, effort: "low", fast: true } } },
       paid: { ...delivery, routes: { build: { provider: "gemini", model: "api-fixture", effort: "low" } } },
     });
     f.tool("paseo", `if [ "$2" = diagnostic ]; then echo '{"available":true}'; else
@@ -464,6 +464,8 @@ test("checked preview reports usable fallbacks, blocks unusable routes and write
     const fallback = json(f.preview("fallback", "--check"));
     const strict = json(f.preview("strict", "--check"));
     const paid = json(f.preview("paid", "--check"));
+    expect(strict.roles.plan).toMatchObject({ requested: { fast: true }, effective: { fast: false } });
+    expect(strict.warnings).toContain("plan: claude does not support fast mode. Using normal speed.");
     expect({
       fallback: fallback.roles.build,
       strict: strict.roles.build,

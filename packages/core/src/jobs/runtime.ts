@@ -10,7 +10,15 @@ import { parse } from "yaml";
 import { selectRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
 import type { SavedJob } from "./store.ts";
 
+const delivery = Schema.optionalKey(
+  Schema.Struct({
+    id: Schema.String,
+    run: Schema.String,
+    role: Schema.Literals(["implementer", "reviewer"]),
+  }),
+);
 const Paseo = Schema.Struct({
+  delivery,
   backend: Schema.Literal("paseo"),
   enabled: Schema.Boolean,
   host: Schema.NullOr(Schema.String),
@@ -21,13 +29,6 @@ const Paseo = Schema.Struct({
   mode: Schema.optionalKey(Schema.String),
   role: Schema.optionalKey(Schema.String),
 });
-const delivery = Schema.optionalKey(
-  Schema.Struct({
-    id: Schema.String,
-    run: Schema.String,
-    role: Schema.Literals(["implementer", "reviewer"]),
-  }),
-);
 const piFields = {
   harness: Schema.optionalKey(Schema.Literals(["pi", "claude", "codex"])),
   effort: Schema.optionalKey(Schema.Literals(["none", "low", "medium", "high", "xhigh", "max"])),
@@ -184,7 +185,7 @@ export function workerSettings(native?: Backend, standalone?: Backend | "default
     throw new Error("Paseo Claude jobs use auto mode.");
   if ([herdrRaw, orcaRaw].some(raw => raw.harness !== undefined || raw.effort !== undefined || raw.fast !== undefined))
     throw new Error("Native harness settings come from delivery routes.");
-  if (herdrRaw.delivery !== undefined)
+  if (paseoRaw.delivery !== undefined || herdrRaw.delivery !== undefined)
     throw new Error("Delivery identities are assigned by caffeine delivery.");
   if (herdrRaw.kinds !== undefined && JSON.stringify(herdrRaw.kinds) !== '["pi"]')
     throw new Error("The Herdr adapter supports Pi.");
