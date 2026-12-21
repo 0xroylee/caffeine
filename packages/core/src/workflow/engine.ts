@@ -10,7 +10,9 @@ import { defaultBlueprint, validateBlueprint, type Blueprint, type Stage } from 
 // Adapters own external effects and verify receipts. The engine consumes their
 // verified outcomes only. A transition can never launch a worker or publish.
 export type Outcome = keyof Stage["next"];
+export type Coordination = "controller" | "agent";
 export type WorkflowInput = {
+  coordination?: Coordination;
   blueprint?: Blueprint | undefined;
   checkpoints: string[];
   requiredChecks: string[];
@@ -18,6 +20,8 @@ export type WorkflowInput = {
   target: "local" | "pr";
   policy?: WorkflowPolicy | undefined;
 };
+const controllerRun = ({ runtime, coordination }: Pick<WorkflowInput, "runtime" | "coordination">) =>
+  coordination === undefined ? runtime !== "paseo" : coordination === "controller";
 type Transition = {
   checkpoint: string;
   round: number;
@@ -47,6 +51,8 @@ function ids(values: string[], pattern: RegExp) {
 export function createWorkflow(input: WorkflowInput): Workflow {
   if (input.target !== "pr" && input.target !== "local")
     throw new Error("Unknown workflow target.");
+  if (input.coordination !== undefined && input.coordination !== "controller" && input.coordination !== "agent")
+    throw new Error("Unknown workflow coordination.");
   const policy =
     input.policy === undefined ? undefined : parseWorkflowPolicy(input.policy, "workflow policy");
   if (policy?.delivery?.target && policy.delivery.target !== input.target)
@@ -57,7 +63,7 @@ export function createWorkflow(input: WorkflowInput): Workflow {
     throw new Error("Supply distinct checkpoint IDs.");
   if (
     !ids(input.requiredChecks, /^\S(?:[\s\S]*\S)?$/) ||
-    (input.runtime !== "paseo" && !input.requiredChecks.length)
+    (controllerRun(input) && !input.requiredChecks.length)
   )
     throw new Error("Invalid or missing required check IDs.");
   const blueprint = structuredClone(
@@ -70,6 +76,7 @@ export function createWorkflow(input: WorkflowInput): Workflow {
     checkpoints: [...input.checkpoints],
     requiredChecks: [...input.requiredChecks],
     runtime: input.runtime,
+    ...(input.coordination === undefined ? {} : { coordination: input.coordination }),
     target: input.target,
     ...(policy ? { policy: structuredClone(policy) } : {}),
     index: 0,
@@ -141,7 +148,7 @@ function apply(flow: Workflow, outcome: Outcome, tree?: string, priorRejection?:
   // A local worker has already used an attempt even if its fix produced
   // a rejected tree. Stay in fix, including when reconstructing the journal.
   const ineffective =
-    flow.runtime !== "paseo" &&
+    controllerRun(flow) &&
     stage.action === "fix" &&
     outcome === "fail" &&
     tree &&
@@ -217,9 +224,15 @@ export function step(
 export function saveWorkflow(run: string, flow: Workflow) {
   validateWorkflow(flow);
   const file = join(run, "workflow.json");
+  const bytes = JSON.stringify(flow, null, 2) + "\n";
+  try {
+    if (readFileSync(file, "utf8") === bytes) return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
   const temp = file + "." + randomUUID();
   try {
-    writeFileSync(temp, JSON.stringify(flow, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+    writeFileSync(temp, bytes, { flag: "wx", mode: 0o600 });
     renameSync(temp, file);
   } finally {
     rmSync(temp, { force: true });

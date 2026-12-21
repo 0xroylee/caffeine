@@ -55,6 +55,7 @@ export const managedMarker = "paseo-workflow.json";
 export type Settings = {
   local?: { repo: string; run: string; brief: string; goals: string[]; routesSha256: string };
   runtime?: string;
+  coordination?: Workflow["coordination"];
   baseline_commit: string;
   required_checks: string[];
   review_scopes?: ScopeSetting[];

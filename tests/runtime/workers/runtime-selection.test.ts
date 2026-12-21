@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "bun:test";
+import { nativeFixture } from "./native-harness-fixture.ts";
 import { runtimeTools } from "../fixtures/runtime-tools.ts";
 import { checkAcceptance } from "@caffeine/core/intake-task/checkpoint-review";
 import { readPrHandoff } from "@caffeine/delivery/host-publication";
@@ -85,7 +86,7 @@ test("one delivery command switches from Paseo to Orca with trusted host checks"
     configure(checks);
     const request = {runtime: "paseo", requiredChecks: ["test"]};
     writeFileSync(task, JSON.stringify(request));
-    assert.equal(start("paseo").runtime, "paseo");
+    assert.equal(start("paseo", "--coordination", "agent").runtime, "paseo");
     const link = spawnSync(caffeine, ["runtime", "link", "orca"], {
       cwd: repo, env: { HOME: home, XDG_CONFIG_HOME: join(home, "config"), PATH: path }, encoding: "utf8",
     });
@@ -100,6 +101,8 @@ test("one delivery command switches from Paseo to Orca with trusted host checks"
       const db = new DatabaseSync(join(state, path), { readOnly: true });
       try {
         const record = JSON.parse(String(db.prepare("SELECT data FROM delivery").get()!.data));
+        assert.equal(record.settings.coordination, "controller");
+        assert.equal(record.workflow.coordination, "controller");
         assert.equal(record.profile.thinking, "minimal");
         assert.deepEqual(record.checks, commands);
         slots.add(record.panes.implementer);
@@ -456,3 +459,25 @@ x-caffeine: {runtime: ${preference}}
     }
   });
 }
+
+test("simulated local strategy refusals leave no run directory or worker launch", () => {
+  const f = nativeFixture();
+  try {
+    rmSync(join(f.host, "host.json"));
+    for (const [runtime, strategy, message] of [
+      ["herdr", ["--coordination", "agent"], /Agent coordination requires Paseo/],
+      ["orca", ["--coordination", "agent"], /Agent coordination requires Paseo/],
+      ["paseo", [], /requires --checks FILE.*--coordination agent/],
+    ] as const) {
+      writeFileSync(f.task, JSON.stringify({ runtime, requiredChecks: ["unit"] }));
+      const run = join(f.root, runtime);
+      const result = f.run("delivery", "start", "--run", run, "--repo", f.repo,
+        "--brief", f.brief, "--task", f.task, "--json", ...strategy);
+      assert.equal(result.status, 3, result.stdout + result.stderr);
+      assert.match(JSON.parse(result.stdout).error, message);
+      assert.equal(existsSync(run), false);
+    }
+    assert.equal(existsSync(join(f.home, "paseo-launches")), false);
+    assert.deepEqual(f.calls(), []);
+  } finally { f.close(); }
+});

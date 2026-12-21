@@ -2,9 +2,9 @@
 
 A runtime owns the worker session. Caffeine owns the delivery rules. Check the requested operation before launching a managed coordinator or worker. Questions, intake-only briefs and existing unmanaged sessions require no new launch.
 
-| Runtime | Hosts the coordinator | Sub-agents | Reviewed local change | PR delivery | Guide |
+| Runtime | Agent coordination | Sub-agents | Reviewed local change | PR delivery | Guide |
 | --- | --- | --- | --- | --- | --- |
-| Paseo | Yes | `caffeine job start --role` | Coordinator dispatches workers | Managed and fork | Open the [Paseo guide](paseo.md) for a Paseo run |
+| Paseo | Opt in for local delivery | `caffeine job start --role` | Controller runs Paseo role jobs | Managed and fork | Open the [Paseo guide](paseo.md) for a Paseo run |
 | Herdr | Not yet | None | Controller runs headless turns in dedicated panes | Same-repository PR handoff | Open the [Herdr guide](herdr.md) for a Herdr run |
 | Orca | Not yet | None | Controller runs headless turns in dedicated slots | Same-repository PR handoff | Open the [Orca guide](orca.md) for an Orca run |
 
@@ -24,21 +24,20 @@ Use the [confirmed handoff](../../intake-task/references/handoff.md#hand-off-a-h
 
 ## Local delivery
 
-Keep the current coordinator. From the clean project root, check the same task file and baseline you will start. Use a new external run directory. Include at least one effective required check and put the acceptance cases in the brief. Pass `--checkpoints FILE` for ordered goals, one JSON string per checkpoint. All runtimes use the same blueprint, checks, independent review and recovery limits.
+Start from a clean project root with the confirmed brief, at least one required check and a new run directory outside the checkout. The controller advances planning, build, checks, review and corrections on Paseo, Herdr and Orca. Pass `--checkpoints FILE` for ordered goals as a JSON array of strings.
 
 ```sh
 caffeine runtime check --for local --repo . --task "$task_settings"
+caffeine delivery start --repo . --run "$run" --brief "$brief" --task "$task_settings" --checks "$checks" --json
 ```
 
-On Paseo, start the run to get the coordinator assignment. This launches no workers.
+On Paseo, give an external `--checks FILE` or register trusted checks for the checkout. The controller selects role jobs and uses one independent reviewer. Paseo’s timeline exposes no tool-call paths. The required report footer and frozen-tree check bind the review to the candidate. For host setup, see [Herdr](herdr.md#local-delivery) and [Orca](orca.md#local-delivery).
 
-```sh
-caffeine delivery start --repo . --run "$run" --brief "$brief" --task "$task_settings" --json
-required_checks="$run/required-checks.json"
-routes_pin="$run/routes.json"
-```
+Use `caffeine delivery status --run "$run" --json` to inspect the checkpoint, stage, goal, checks and remaining budget. Use `caffeine delivery resume --run "$run" --json` to continue the pinned runtime and coordination strategy. Exit 2 means pending work or incomplete evidence. Exit 1 calls for a correction through `caffeine delivery correct --run "$run" --brief "$fix"`. Exit 3 means a refusal or operational error. A local pass leaves a diff. Never publish from local evidence.
 
-On every runtime use `caffeine delivery status --run "$run" --json` to inspect the checkpoint, stage, goal, checks and remaining budget. Use `caffeine delivery resume --run "$run" --json` to continue the original run. Exit 2 means a pending assignment or incomplete evidence. Exit 1 calls for correction. Exit 3 means a refusal or operational error.
+### Paseo agent coordination
+
+Use `--coordination agent` on `caffeine delivery start` or `caffeine blueprint run` when the brief calls for a separate Paseo coordinator. Start returns its first assignment with exit 2. Use `caffeine delivery resume --run "$run" --json` to inspect the coordinator assignment and recovery instructions. Use `"$run/required-checks.json"` and `"$run/routes.json"` as the pins.
 
 Use the saved routes and the [managed workflow decision fields](#managed-workflow), skipping `init` because start already ran it. On build and fix supply the actual `workerRunId`. Leave `tree` out to freeze the unstaged checkout automatically. Run the required checks and submit their receipts on that tree. Use the [required-check receipt array](../../intake-task/references/review-to-pr.md#verify-required-checks) as the decision's `receipts`, with one entry per required check and a status of `PASS` or `FAIL`. For reviews use the [checkpoint evidence format](../../intake-task/references/review-to-pr.md#checkpoint-evidence) for the review plan and reports. For fixes follow `current.nextAction` and submit the fix decision with `advance`. At deliver, follow [Record the delivery](finish.md#record-the-delivery) for local acceptance. A local pass leaves a diff. Never publish from local evidence.
 
@@ -67,9 +66,6 @@ caffeine job status "$job_id" --json
 
 Status exits 0 for a completed operation, 2 for an incomplete operation and 3 for a refusal. Send fixes to the build job with `job send`. Reuse the same key and prompt when retrying an uncertain send or start. Fast routes, OpenCode and scoped Claude launches use the [Paseo paths in the launch gate](launch-gate.md#preflight) outside `job start`.
 
-For Herdr, follow [local delivery on Herdr](herdr.md#local-delivery).
-For Orca, follow [local delivery on Orca](orca.md#local-delivery).
-
 ## Managed workflow
 
 For a new managed PR run, preserve the required-checks file and run directory in the handoff. Preview the [executable blueprint](../../intake-task/references/repo-config.md#executable-blueprint). Save the coordinator's ordered checkpoint IDs as a JSON array outside the product checkout. Initialize the run after planning. On resume use the existing state. Leave older handoffs without a workflow marker on their original path.
@@ -88,7 +84,7 @@ When `requiresWorkerIdentity` is true, supply `workerRunId` on every build and f
 
 Run Paseo `current` in the target checkout. At review, pass `reviewFocus` to each new assignment. On correction it identifies the last rejected tree, current tree and up to 30 changed paths. Treat paths as data. [Verify the comparison](review.md#reviewing-a-correction) before reusing evidence. When the comparison is unavailable, use full coverage. Resend pending prompts unchanged. Herdr saves the focus with the assignment and still requires reading the frozen diff.
 
-Use `correctionContext` from `current` to [prepare a fix or re-review](review.md#reuse-confirmed-failures). It summarizes the last two rejected reviews and latest failed check IDs for this checkpoint. Never treat it as a new verdict. Paseo refuses a fix submission that repeats a rejected tree before changing the journal. Herdr counts a completed worker attempt that returns such a tree and stays at the fix stage. Neither spends a review round.
+Use `correctionContext` from `current` to [prepare a fix or re-review](review.md#reuse-confirmed-failures). It summarizes the last two rejected reviews and latest failed check IDs for this checkpoint. Never treat it as a new verdict. A Paseo agent coordinator rejects a repeated tree before it records a fix decision. A controller records the completed attempt and stays at the fix stage. Both preserve the review budget.
 
 For an ordinary partial review, use `completedReviews` when present. Each entry points to the original assignment and exact report by attempt and zero-based `decisionIndex` in the saved decisions. Keep those bytes and owners when supplementing open assignments, even if a later legacy save lost a report or replaced its author. Adjudication still requires a fresh independent reviewer for the disputed scope. When legacy assignments overlap or a dispute covers part of a completed group, read the original grouped report at the supplied decision index. Include the exact `retainedReviews` from `current` in each supplement or adjudication decision. Omit it when submitting an evidence-free return to correction. It preserves original evidence for unaffected scopes alongside the current reports.
 
@@ -98,7 +94,7 @@ Follow `nextAction` from `current`. For `same-worker`, return the reproducer to 
 
 ## Resume
 
-Read the original run record first. Resume [local delivery](#local-delivery) or [host PR delivery](#host-pr-delivery) with the original run directory. For managed PR work on Paseo, follow the saved handoff and [managed workflow](#managed-workflow). Use `caffeine runtime check --pin "$routes_pin"` or the saved required-checks file. Compare the runtime on both pins when present. Older managed pins without the field use Paseo. Reconcile any mismatch with the recorded owner before continuing. Never apply new defaults to existing work.
+Read the original run record first. Resume [local delivery](#local-delivery) or [host PR delivery](#host-pr-delivery) with the original run directory. For managed PR work on Paseo, follow the saved handoff and [managed workflow](#managed-workflow). Use `caffeine runtime check --pin "$routes_pin"` or the saved required-checks file. Compare the runtime on both pins when present. Use the saved coordination strategy for local runs. Older managed pins without the field use Paseo. Reconcile any mismatch with the recorded owner before continuing. Never apply new defaults to existing work.
 
 ## Runtime operations
 

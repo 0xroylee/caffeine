@@ -10,7 +10,15 @@ import { parse } from "yaml";
 import { selectRuntime, type RuntimeName } from "../shared/runtime-selection.ts";
 import type { SavedJob } from "./store.ts";
 
+const delivery = Schema.optionalKey(
+  Schema.Struct({
+    id: Schema.String,
+    run: Schema.String,
+    role: Schema.Literals(["implementer", "reviewer"]),
+  }),
+);
 const Paseo = Schema.Struct({
+  delivery,
   backend: Schema.Literal("paseo"),
   enabled: Schema.Boolean,
   host: Schema.NullOr(Schema.String),
@@ -21,13 +29,6 @@ const Paseo = Schema.Struct({
   mode: Schema.optionalKey(Schema.String),
   role: Schema.optionalKey(Schema.String),
 });
-const delivery = Schema.optionalKey(
-  Schema.Struct({
-    id: Schema.String,
-    run: Schema.String,
-    role: Schema.Literals(["implementer", "reviewer"]),
-  }),
-);
 const piFields = {
   harness: Schema.optionalKey(Schema.Literals(["pi", "claude", "codex"])),
   effort: Schema.optionalKey(Schema.Literals(["none", "low", "medium", "high", "xhigh", "max"])),
@@ -70,6 +71,7 @@ export type Binding = {
   generation: string | null;
   endpoint: string | null;
   processId?: number;
+  workspaceId?: string;
 };
 const adoptedJobPrefix = "j-adopt-";
 
@@ -184,7 +186,7 @@ export function workerSettings(native?: Backend, standalone?: Backend | "default
     throw new Error("Paseo Claude jobs use auto mode.");
   if ([herdrRaw, orcaRaw].some(raw => raw.harness !== undefined || raw.effort !== undefined || raw.fast !== undefined))
     throw new Error("Native harness settings come from delivery routes.");
-  if (herdrRaw.delivery !== undefined)
+  if (paseoRaw.delivery !== undefined || herdrRaw.delivery !== undefined)
     throw new Error("Delivery identities are assigned by caffeine delivery.");
   if (herdrRaw.kinds !== undefined && JSON.stringify(herdrRaw.kinds) !== '["pi"]')
     throw new Error("The Herdr adapter supports Pi.");
@@ -228,11 +230,15 @@ export function workerSettings(native?: Backend, standalone?: Backend | "default
     throw new Error("Specify a valid Herdr session and timeout between 1000 and 60000 ms.");
   if (herdr.enabled && validatePi("herdr") && (!herdr.provider || !herdr.model))
     throw new Error("Set the Herdr Pi provider and model in workers.yaml.");
-  if (paseo.host && !/^(?:127\.0\.0\.1|localhost):[0-9]+$/.test(paseo.host))
+  if (paseo.host && !isPaseoLoopback(paseo.host))
     throw new Error("Paseo jobs require the local daemon or an explicit loopback endpoint.");
   // Check commands belong to the host. Only their resolved argv is saved on a
   // delivery, so changing the default file cannot redirect a resumed run.
   return { selected, paseo, herdr, orca, orcaChecksFile: orcaRaw.checksFile, configPath: path } as const;
+}
+
+export function isPaseoLoopback(host: string) {
+  return /^(?:127\.0\.0\.1|localhost):[0-9]+$/.test(host);
 }
 
 export type PaseoProfile = Extract<Runtime, { backend: "paseo" }>;

@@ -17,10 +17,10 @@ Use `preview` to check a preset before starting work. It reads the committed con
 ```sh
 caffeine blueprint list
 caffeine blueprint preview delivery --repo . --trigger ticket.ready
-caffeine blueprint run delivery --repo . --task /path/to/task.json --brief /path/to/confirmed-brief.txt --run /path/to/new-run --json
+caffeine blueprint run delivery --repo . --task /path/to/task.json --brief /path/to/confirmed-brief.txt --run /path/to/new-run --checks /path/to/checks.json --json
 ```
 
-The manual command starts a [reviewed local delivery](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) from a clean checkout. Supply a task such as `{"runtime":"paseo","requiredChecks":["test"]}` and a new run directory outside the checkout. With [Orca configured on the host](orca.md#switch-a-local-delivery), change only `runtime` to `"orca"` for a new run. On Paseo, exit 2 means the coordinator has an assignment. Use `caffeine delivery status --run DIR` and `caffeine delivery resume --run DIR` to continue it. A local pass leaves the reviewed changes in the checkout.
+The manual command starts a [reviewed local delivery](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) from a clean checkout. Supply a task such as `{"runtime":"paseo","requiredChecks":["test"]}` and a new run directory outside the checkout. With [Orca configured on the host](orca.md#switch-a-local-delivery), change only `runtime` to `"orca"` for a new run. Exit 2 means pending work or incomplete evidence. Use `caffeine delivery status --run DIR` and `caffeine delivery resume --run DIR` to continue it. A local pass leaves the reviewed changes in the checkout.
 
 The `ticket.ready` trigger uses the existing GitHub issue and delivery queue. In a configured Lark thread the requester can reply `確認並開始` on the latest delivery-enabled brief or use `開始實作` after filing the issue separately. The listener checks the issue again before dispatch. Previewing that trigger grants no authority to publish. A ticket preview accepts only the runtime, review scopes and the worker's checks. Its task file must set `requiredChecks` to `[]` or `["confirmed-acceptance"]`. See [chat and ticket plugins](plugins.md) for team preapproval.
 
@@ -54,7 +54,7 @@ caffeine blueprint run project:fast-ship --repo . --runtime paseo --task /path/t
 
 `--runtime` wins over task settings, the named Blueprint, the committed repository preference, the machine default set by `caffeine runtime link NAME`, and the sole installed runtime, in that order. If no preference applies and zero or multiple runtimes are installed, a new run exits 3. Role settings layer host, repository, Blueprint and task in that order. The run saves its effective choices for resume. Older pins without a runtime field resume on Paseo. Use `caffeine route ls --blueprint project:fast-ship --repo .` to inspect the route layers before pinning them.
 
-Preview shows the requested route and effective settings. On Paseo, add `--check` to compare the model and effort with the local catalog. Effort stays strict unless a role opts in with `effortDowngrade: true`. If fast mode is unavailable, the role uses normal speed and records a warning when picked. API-billed routes require approval. Herdr and Orca use per-role Claude Code, Codex or Pi settings when explicitly selected. Legacy local Pi profiles still work. Named or linked review and triage use the selected runtime. `--direct` selects the direct Claude judge.
+Preview shows the requested route and effective settings. On Paseo, add `--check` to compare the model and effort with the local catalog. Effort stays strict unless a role opts in with `effortDowngrade: true`. For local Paseo delivery, preview with `--runtime paseo` or `--check` to see the [controller’s speed policy and warnings](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr). API-billed routes require approval. Herdr and Orca use per-role Claude Code, Codex or Pi settings when explicitly selected. Legacy local Pi profiles still work. Named or linked review and triage use the selected runtime. `--direct` selects the direct Claude judge.
 
 Use `target: local` for a reviewed change in the checkout. For Herdr or Orca, a named delivery Blueprint can use `target: pr` with a [confirmed PR handoff](cli-reference.md#authorize-a-host-pr). The committed repository configuration selects the publication plugin shown in preview. The [Slack and Lark queue](plugins.md#select-the-delivery-host) can select a named Blueprint on a registered Herdr or Orca host. Managed Paseo tickets use built-in `delivery`.
 
@@ -239,7 +239,7 @@ workflowPolicy:
 | Route | Where work happens | Evidence |
 | --- | --- | --- |
 | [Local Herdr](runtime-adapter-plan.md#deliver-a-local-change-with-herdr) | A Pi implementer and one to three independent Pi reviewers. Host-approved commands run locally. | Private controller state, native session receipts and per-checkpoint artifacts |
-| [Local Paseo](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) | The current coordinator dispatches workers and runs the checks. The controller freezes the checkout and validates each decision. | Pinned local settings, routes, check receipts and independent review reports |
+| [Local Paseo](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) | The controller dispatches role jobs, runs trusted checks and verifies review evidence. With `--coordination agent`, a Paseo coordinator records the decisions. | Pinned local settings, routes, check receipts and independent review reports |
 | [Paseo PR](../skills/deliver-task/references/runtime.md#managed-workflow) | The managed coordinator dispatches workers, verifies their results and submits each decision to the shared engine. | Pinned settings, serialized decisions, reviewer reports and the existing PR gate |
 
 Use `caffeine board --run DIR --view blueprint` for the saved graph. The board reads `workflow.json`, a projection of execution. Editing it cannot advance the authoritative state. The separate `caffeine board --blueprint FILE` option still previews a display-only diagram. The run takes precedence.

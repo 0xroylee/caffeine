@@ -38,7 +38,8 @@ cd "$scratch"
 sh scripts/build-runtime.sh "$profile"
 bundles=$(sed '1d; /^profile=/d' .node-runtime)
 set --
-if [ "$profile" = full ]; then set -- runtime/lark; fi
+# In minimal builds archive-docs.mjs links the contributor guide to this revision.
+if [ "$profile" = full ]; then set -- runtime/lark CONTRIBUTING.md; fi
 release="$scratch/caffeine"
 mkdir "$release"
 # Ship installation inputs and runtime resources from the exact revision.
@@ -46,7 +47,7 @@ mkdir "$release"
 # bench/initial-delivery.mjs reads the dispatch fixture when the benchmark runs.
 git -C "$repo" archive "$revision" -- \
     install scripts/caffeine scripts/bean scripts/install-skills.sh scripts/setup-project.mjs scripts/skill-mono \
-    agents skills settings .claude/settings.json README.md CONTRIBUTING.md docs blueprints workers warp-factory-component-exports.yaml \
+    agents skills settings .claude/settings.json README.md docs blueprints workers warp-factory-component-exports.yaml \
     brand/logo/lockup.svg brand/logo/lockup-dark.svg \
     brand/social/core-workflow*.svg brand/social/delivery-loop*.svg brand/social/benchmark-upgrade-loop*.svg \
     examples/benchmarks/build-runner \

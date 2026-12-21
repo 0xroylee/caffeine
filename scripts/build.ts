@@ -171,8 +171,10 @@ if (check) {
   const bytes =
     [...bundles].reduce((n, [path, text]) => n + (aliases.has(path) ? 0 : Buffer.byteLength(text)), 0) +
     assets.reduce((n, path) => n + statSync(resolve(root, path)).size, 0);
+  // A large shared chunk can exceed both limits. Report each violation.
+  const violations: string[] = [];
   if (bytes > limitKiB * 1024)
-    throw new Error(`${profile} runtime is ${bytes} bytes, over ${limitKiB} KiB`);
+    violations.push(`${profile} runtime is ${bytes} bytes, over ${limitKiB} KiB`);
 
   // Measure the performance command with each reachable shared chunk counted once.
   if (!minimal) {
@@ -193,8 +195,9 @@ if (check) {
         else if (shared.has(dep.path)) paths.add("./" + shared.get(dep.path)!.runtime);
       }
     }
-    if (size > 24 * 1024) throw new Error(`Performance CLI is ${size} bytes, over 24 KiB`);
+    if (size > 24 * 1024) violations.push(`Performance CLI is ${size} bytes, over 24 KiB`);
   }
+  if (violations.length) throw new Error(violations.join("\n"));
 }
 
 function sameFile(left: string, right: string) {

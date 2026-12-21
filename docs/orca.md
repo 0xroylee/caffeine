@@ -33,12 +33,12 @@ Save the host configuration and the trusted checks file outside the checkout. Us
 Start with `{"runtime":"paseo","requiredChecks":["test"]}` in the task file. To use the configured Orca profile, change just `runtime` to `"orca"`. Use the same command for either choice from a clean checkout. Choose a fresh external run directory for each start.
 
 ```sh
-caffeine blueprint run delivery --repo . --task "$task" --brief "$brief" --run "$run" --json
+caffeine blueprint run delivery --repo . --task "$task" --brief "$brief" --run "$run" --checks "$checks" --json
 caffeine delivery status --run "$run" --json
 caffeine delivery resume --run "$run" --json
 ```
 
-Paseo returns the next assignment to the coordinator. Orca creates a fresh builder slot and a separate reviewer slot. An explicit `--checks FILE` overrides the Orca host default. To name slots or allocate additional reviewers, supply both `--implementer-pane` and `--reviewer-pane` and repeat the reviewer flag as needed. The run saves its commands, profile and slots. Editing the task or checks file won't change an existing run.
+The controller starts role jobs on Paseo. Orca creates a fresh builder slot and a separate reviewer slot. An explicit `--checks FILE` overrides the Orca host default. To name slots or allocate additional reviewers, supply both `--implementer-pane` and `--reviewer-pane` and repeat the reviewer flag as needed. The run saves its commands, profile and slots. Editing the task or checks file won't change an existing run.
 
 Choose a Pi thinking level supported by your model. Managed Orca delivery defaults to `off` for existing profiles. Some models map that to `minimal`. Set `thinking: minimal` explicitly for those models. Caffeine checks the actual level along with the provider, model and tools before it sends an assignment. On a mismatch, check for an unused terminal as described below and start a fresh run with the corrected profile.
 

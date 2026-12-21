@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,12 +10,12 @@ import {
   operationPrompt,
   operationSubmitted,
 } from "@caffeine/core/jobs/store";
-import type { Binding, Runtime } from "@caffeine/core/jobs/runtime";
+import type { Binding, PaseoProfile, Runtime } from "@caffeine/core/jobs/runtime";
 import { runtimeTools } from "../fixtures/runtime-tools.ts";
 import { nativeFixture } from "./native-harness-fixture.ts";
 import { resolveRoutes } from "@caffeine/core/routes/resolve";
 
-const paseo: Runtime = { backend: "paseo", enabled: true, host: null, provider: "pi" };
+const paseo: PaseoProfile = { backend: "paseo", enabled: true, host: null, provider: "pi" };
 
 test("Pi reservations keep the saved host identity and refuse collisions after restart", () => {
   const state = mkdtempSync(join(tmpdir(), "caffeine-reservations-"));
@@ -394,14 +394,14 @@ test.each([[false, false], [false, true], [true, false]])(
   (sameCheckout, lostReply) => {
     const f = nativeFixture();
     try {
-      const checkout = join(f.home, "project");
+      const checkout = f.home;
       const caller = sameCheckout ? checkout : join(f.home, "caller");
-      mkdirSync(checkout);
       if (!sameCheckout) mkdirSync(caller);
       Object.assign(f.env, {
         PASEO_AGENT_ID: "invoker", PASEO_WORKSPACE_ID: "workspace", PASEO_AGENT_CWD: caller,
       });
       writeFileSync(join(f.home, "paseo-agent-sender"), "");
+      writeFileSync(join(f.home, "paseo-tilde-cwd"), "");
       if (lostReply) writeFileSync(join(f.home, "paseo-lose-launch-reply"), "");
       const build = { provider: "codex", model: "gpt-6.2-sol", effort: "medium", fast: false } as const;
       const pin = join(f.root, "routes.json");
@@ -435,11 +435,229 @@ test.each([[false, false], [false, true], [true, false]])(
       expect(readFileSync(join(f.home, "paseo-launches"), "utf8")).toBe("launch\n");
       const state = JSON.parse(readFileSync(join(f.home, "paseo.json"), "utf8"));
       expect(state.cwd).toBe(checkout);
+      expect(state.labels.includes("caffeine.local-workspace=" + started.id)).toBe(!sameCheckout);
       expect(state.items.filter((item: { name?: string }) => item.name === "agent_message")
         .map((item: { agentMessage: { text: string } }) => item.agentMessage.text.split("\n\n")[1])).toEqual([hold, prompt]);
     } finally { f.close(); }
   },
 );
+
+function workspaceCleanupFixture(role?: "build") {
+  const f = nativeFixture();
+  try {
+    const host = "127.0.0.1:6767";
+    writeFileSync(f.env.CAFFEINE_WORKER_CONFIG, 'schemaVersion: 1\nbackends:\n  paseo: {enabled: true, host: "' + host + '"}\n');
+    Object.assign(f.env, { PASEO_AGENT_ID: "invoker", PASEO_AGENT_CWD: f.home });
+    writeFileSync(join(f.home, "paseo-lose-launch-reply"), "");
+    const start = () => f.run("job", "start", "--key", "cleanup", "--brief", f.brief, "--json");
+    const initial = openJobs(f.env.CAFFEINE_WORKER_STATE);
+    const { id } = initial.start({ checkout: f.repo, key: "cleanup", content: readFileSync(f.brief, "utf8"),
+      runtime: { ...paseo, host, provider: "claude", ...(role ? { role } : {}) }, explicitBackend: "paseo", pane: undefined });
+    initial.close();
+    const check = () => f.run("job", "status", id, "--workspace-cleanup", "--json");
+    const refuse = (reason?: string) => {
+      const result = check();
+      expect(result.status, [reason, result.stdout, result.stderr].join("\n")).toBe(3);
+      expect(JSON.parse(result.stdout)).toEqual({ error: "No verified Paseo workspace cleanup is available for this finished job." });
+    };
+    refuse();
+    const bound = start();
+    expect(bound.status, bound.stdout + bound.stderr).toBe(0);
+    expect(JSON.parse(bound.stdout)).toMatchObject({ id, target: "paseo-1", operation: { state: "completed" } });
+    expect(JSON.parse(start().stdout)).toMatchObject({ id, target: "paseo-1", operation: JSON.parse(bound.stdout).operation });
+    refuse();
+    const agentsFile = join(f.home, "paseo-agents.json");
+    const agents = JSON.parse(readFileSync(agentsFile, "utf8"));
+    const agent = { ...agents["paseo-1"], archivedAt: "2026-12-21T01:00:00Z" };
+    const workspace = { workspaceId: agent.workspaceId, cwd: f.repo, isolation: "local", archivedAt: null };
+    const labels = { "caffeine.local-workspace": id, ...(role ? { "caffeine.job": id, "caffeine.role": role } : {}) };
+    const terminal = { id: "terminal-1", workspaceId: agent.workspaceId, cwd: f.repo, name: "shell" };
+    const terminalsFile = join(f.home, "paseo-terminals.json");
+    writeFileSync(terminalsFile, JSON.stringify([{ ...terminal, workspaceId: "wks_0000000000000002", cwd: f.home }]));
+    const publish = (worker = agent, rows: unknown = [workspace], extra = {}) => {
+      writeFileSync(agentsFile, JSON.stringify({ "paseo-1": worker, ...extra }));
+      writeFileSync(join(f.home, "paseo-workspaces.json"), JSON.stringify(rows));
+    };
+    publish();
+    return { f, host, id, check, refuse, agent, workspace, labels, terminal, terminalsFile, publish };
+  } catch (error) {
+    f.close();
+    throw error;
+  }
+}
+
+test("workspace cleanup requires consistent archived agent evidence", () => {
+  const { f, host, id, check, refuse, agent, workspace, labels, publish } = workspaceCleanupFixture("build");
+  try {
+    const command = "paseo workspace archive " + agent.workspaceId + " --host '" + host + "'";
+    const result = check();
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ archiveCommand: command });
+    expect(f.run("job", "status", id, "--workspace-cleanup").stdout.trim()).toBe(command);
+    const cases = [
+      [{ ...agent, labels: [] }, [workspace], {}],
+      [{ ...agent, filteredLabels: {} }, [workspace], {}],
+      [{ ...agent, fullLabels: {} }, [workspace], {}],
+      [{ ...agent, filteredLabels: { ...labels, "caffeine.job": "other-job" } }, [workspace], {}],
+      [{ ...agent, fullLabels: { ...labels, "caffeine.role": "review" } }, [workspace], {}],
+      [{ ...agent, archivedAt: null }, [workspace], {}],
+      [{ ...agent, archivedAt: 1 }, [workspace], {}],
+      [{ ...agent, archivedAt: "2026-02-31T01:00:00Z" }, [workspace], {}],
+      [{ ...agent, status: "running" }, [workspace], {}],
+      [{ ...agent, inspectOverrides: { Archived: false, ArchivedAt: null, Status: "running" } }, [workspace], {}],
+      [{ ...agent, inspectOverrides: { ArchivedAt: "2026-12-22T01:00:00Z" } }, [workspace], {}],
+      [{ ...agent, inspectId: "other" }, [workspace], {}],
+      [{ ...agent, cwd: f.home }, [workspace], {}],
+      [{ ...agent, workspaceId: "workspace;bad" }, [workspace], {}],
+      [{ ...agent, workspaceId: "moved" }, [{ ...workspace, workspaceId: "moved" }], {}],
+      [agent, [workspace], { background: { ...agent, labels: [], id: "background", archivedAt: null } }],
+      [agent, [workspace], { other: { ...agent, id: "other" } }],
+    ] as const;
+    for (const [worker, rows, extra] of cases) {
+      publish(worker, rows, extra);
+      refuse(JSON.stringify({ worker, rows, extra }));
+    }
+    expect(readFileSync(join(f.home, "paseo-launches"), "utf8")).toBe("launch\n");
+    expect(readFileSync(join(f.home, "paseo-sends"), "utf8").trim().split("\n")).toHaveLength(1);
+    const lookups = readFileSync(join(f.home, "paseo-lookups"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    expect(lookups).toContainEqual(["ls", "--global", "--all", "--label", "caffeine.local-workspace=" + id, "--host", host, "--json"]);
+    expect(lookups).toContainEqual(["terminal", "ls", "--all", "--host", host, "--json"]);
+  } finally { f.close(); }
+});
+
+test("workspace cleanup checks an ordinary launch's labels in both agent inventories", () => {
+  const { f, host, id, check, refuse, agent, workspace, labels, publish } = workspaceCleanupFixture();
+  try {
+    expect(agent.labels).toEqual(["caffeine.local-workspace=" + id]);
+    const unrelatedLabel = { "paseo.parent-agent-id": "invoker" };
+    const worker = { ...agent, filteredLabels: { ...labels, ...unrelatedLabel }, fullLabels: { ...labels, ...unrelatedLabel } };
+    const other = { ...agent, id: "other", cwd: f.home, workspaceId: "wks_0000000000000002", labels: [] };
+    publish(worker, [workspace], { other: { ...other, fullLabels: { "caffeine.job": "other-job" } } });
+    expect(JSON.parse(check().stdout)).toEqual({ archiveCommand: "paseo workspace archive " + workspace.workspaceId + " --host '" + host + "'" });
+    for (const listing of ["filteredLabels", "fullLabels"] as const) {
+      for (const extra of [{ "caffeine.job": "other-job" }, { "caffeine.job": id }, { "caffeine.role": "build" }]) {
+        publish({ ...worker, [listing]: { ...worker[listing], ...extra } });
+        refuse(listing + " " + JSON.stringify(extra));
+      }
+    }
+    for (const claim of [labels, { "caffeine.job": id }]) {
+      publish(worker, [workspace], { other: { ...other, fullLabels: claim } });
+      refuse("another workspace claims " + JSON.stringify(claim));
+    }
+  } finally { f.close(); }
+});
+
+test("workspace cleanup checks physical checkout identity and refuses a replaced target", () => {
+  const { f, check, refuse, agent, workspace, publish } = workspaceCleanupFixture();
+  try {
+    const other = { ...workspace, workspaceId: "wks_0000000000000002" };
+    const stale = { ...workspace, workspaceId: "wks_0000000000000003", cwd: join(f.root, "missing") };
+    for (const rows of [
+      [],
+      [null, workspace],
+      [{ ...workspace, cwd: f.home }],
+      [{ ...workspace, archivedAt: agent.archivedAt }],
+      [{ ...workspace, isolation: "worktree" }],
+      [workspace, other],
+      [workspace, { ...other, archivedAt: "unknown" }],
+      [workspace, workspace],
+    ]) {
+      publish(agent, rows);
+      refuse(JSON.stringify(rows));
+    }
+    publish(agent, [workspace, { ...other, cwd: f.home }, stale]);
+    expect(check().status).toBe(0);
+
+    const alias = join(f.root, "alias");
+    symlinkSync(f.repo, alias, "dir");
+    publish(agent, [workspace, { ...other, cwd: alias }, stale]);
+    refuse("second local workspace reaches the same checkout through a symlink");
+    publish(agent, [{ ...workspace, cwd: alias }]);
+    refuse("bound workspace path differs from the recorded checkout");
+    const loop = join(f.root, "loop");
+    symlinkSync(loop, loop);
+    publish(agent, [workspace, { ...other, cwd: loop }]);
+    refuse("unresolvable workspace path");
+
+    publish();
+    writeFileSync(join(f.home, "paseo-swap-checkout"), "");
+    refuse("checkout replaced during terminal inventory");
+    rmSync(f.repo, { recursive: true });
+    renameSync(f.repo + "-original", f.repo);
+    expect(check().status).toBe(0);
+
+    renameSync(f.repo, f.repo + "-original");
+    symlinkSync(f.home, f.repo, "dir");
+    refuse("saved checkout was replaced by a symlink to another directory");
+  } finally { f.close(); }
+});
+
+test("workspace cleanup refuses occupied or unreadable terminal inventory", () => {
+  const { f, check, refuse, terminal, terminalsFile } = workspaceCleanupFixture();
+  try {
+    for (const inventory of [[terminal], [{ id: terminal.id, workspaceId: terminal.workspaceId }], {}, null]) {
+      writeFileSync(terminalsFile, JSON.stringify(inventory));
+      refuse("terminal inventory " + JSON.stringify(inventory));
+    }
+    rmSync(terminalsFile);
+    refuse("terminal inventory unreadable");
+    writeFileSync(terminalsFile, "[]");
+    expect(check().status).toBe(0);
+  } finally { f.close(); }
+});
+
+test("workspace cleanup requires a standalone job and contiguous complete receipts", () => {
+  const { f, id, check, refuse, agent, workspace, publish } = workspaceCleanupFixture();
+  try {
+    const store = openJobs(f.env.CAFFEINE_WORKER_STATE);
+    const db = new DatabaseSync(join(f.env.CAFFEINE_WORKER_STATE, "jobs.sqlite"));
+    const lookupsFile = join(f.home, "paseo-lookups");
+    try {
+      const job = store.byId(id);
+      const lookupsBefore = readFileSync(lookupsFile, "utf8");
+      const setRuntime = db.prepare("UPDATE jobs SET runtime=? WHERE id=?");
+      for (const options of [
+        { host: "remote.example.org:6767" },
+        { host: "localhost:65536" },
+        { delivery: { id: "delivery", run: "run", role: "implementer" } },
+        { advisory: true },
+      ]) {
+        setRuntime.run(JSON.stringify({ ...job.runtime, ...options }), id);
+        refuse(JSON.stringify(options));
+      }
+      setRuntime.run(JSON.stringify(job.runtime), id);
+      const setBinding = db.prepare("UPDATE jobs SET binding=? WHERE id=?");
+      setBinding.run(JSON.stringify({ ...job.binding, workspaceId: "x" }), id);
+      publish({ ...agent, workspaceId: "x" }, [{ ...workspace, workspaceId: "x" }]);
+      refuse("invalid workspace ID agrees everywhere");
+      setBinding.run(JSON.stringify(job.binding), id);
+      publish();
+      const adopted = store.adopt(job.checkout, job.runtime, job.binding!);
+      const { op: adoptedOp } = store.claimSend(adopted.id, "request", "prompt", job.binding!, () => {});
+      store.receipt(adopted.id, adoptedOp.seq, { input: "input", output: "output" });
+      expect(f.run("job", "status", adopted.id, "--workspace-cleanup").status).toBe(3);
+      expect(readFileSync(lookupsFile, "utf8")).toBe(lookupsBefore);
+      const { op } = store.claimSend(id, "pending", "Still pending", job.binding!, () => {});
+      refuse();
+      store.receipt(id, op.seq, { input: "input", output: " \t\n" });
+      refuse("whitespace-only receipt");
+      db.prepare("UPDATE operations SET output=? WHERE job_id=? AND seq=?").run("output", id, op.seq);
+      expect(check().status).toBe(0);
+      const setSequence = db.prepare("UPDATE operations SET seq=? WHERE job_id=? AND seq=?");
+      setSequence.run(3, id, 1);
+      refuse("missing initial operation");
+      setSequence.run(1, id, 3);
+      setSequence.run(3, id, op.seq);
+      refuse("operation sequence has a gap");
+      setSequence.run(op.seq, id, 3);
+      expect(check().status).toBe(0);
+      setRuntime.run(JSON.stringify({ ...job.runtime, host: null }), id);
+      expect(JSON.parse(check().stdout)).toEqual({ archiveCommand: "paseo workspace archive " + agent.workspaceId });
+      Object.assign(f.env, { PASEO_HOST: "localhost:9999" });
+      refuse("inherited host cannot override the default");
+    } finally { db.close(); store.close(); }
+  } finally { f.close(); }
+});
 
 test.each([false, true])("a Pi role binds and submits once without a launch mode (lost reply %s)", lostReply => {
   const f = nativeFixture();
@@ -536,4 +754,31 @@ test.each([
   } finally {
     fixture.close();
   }
+});
+
+test("simulated Paseo delivery workers refuse public sends and direct job retries", () => {
+  const f = nativeFixture();
+  try {
+    const store = openJobs(f.env.CAFFEINE_WORKER_STATE);
+    let id: string;
+    try {
+      id = store.start({
+        checkout: f.repo, key: "delivery-start", content: readFileSync(f.brief, "utf8").trim(),
+        runtime: { ...paseo, role: "build", delivery: { id: "owner", run: f.root, role: "implementer" } },
+        explicitBackend: "paseo", pane: undefined,
+      }).id;
+    } finally { store.close(); }
+    const status = f.run("job", "status", id, "--json");
+    expect(status.status).toBe(2);
+    expect(JSON.parse(status.stdout)).toMatchObject({
+      delivery: { id: "owner", role: "implementer" },
+      actions: ["status", "caffeine delivery resume"],
+    });
+    const sent = f.run("job", "send", id, "--key", "outside", "Unowned assignment.", "--json");
+    expect(sent.status).toBe(3);
+    expect(JSON.parse(sent.stdout).error).toContain("belongs to a delivery");
+    for (const args of [[], ["--backend", "paseo"]])
+      expect(f.run("job", "start", "--key", "delivery-start", "--brief", f.brief, "--json", ...args).status).toBe(3);
+    expect(existsSync(join(f.home, "paseo-launches"))).toBe(false);
+  } finally { f.close(); }
 });

@@ -5,7 +5,6 @@ import { deliveryHosts } from "@caffeine/runtimes/delivery-hosts";
 import { createTurnRuntime, nativeLaunchAttempts, nativeReply } from "@caffeine/runtimes/turn-harness";
 import {
   DeferredBeforeDispatch,
-  isAdoptedJobId,
   jobPaneKey,
   jobStatePath,
   maxPromptBytes,
@@ -20,7 +19,7 @@ import {
 import { runLegacy } from "@caffeine/core/intake-task/compat";
 import { createTextOnce } from "@caffeine/core/shared/files";
 import type { Backend, Binding, PiProfile, Runtime, RuntimeAdapter } from "@caffeine/core/jobs/runtime";
-import { nativeLaunchInterrupted, nativeTurnInterrupted, openJobs, readJobs } from "@caffeine/core/jobs/store";
+import { nativeLaunchInterrupted, nativeTurnInterrupted, openJobs, readFinishedJob, readListedJobs } from "@caffeine/core/jobs/store";
 import { localDeliveryPath } from "@caffeine/core/jobs/local-delivery-state";
 import type { Operation, SavedJob, Store } from "@caffeine/core/jobs/store";
 
@@ -159,7 +158,6 @@ async function refresh(store: Store, job: SavedJob) {
     // Surface the refusal without losing or resubmitting the pending operation.
     if (
       cause instanceof Refused &&
-      job.runtime.backend !== "paseo" &&
       job.runtime.delivery &&
       (nativeHarness(job.runtime) || deliveryHosts[job.runtime.backend].observationRefusal === "stop")
     )
@@ -218,7 +216,7 @@ export async function startJob(input: {
     const saved = input.backend === undefined && input.managed === undefined
       ? store.byKey(checkout, input.key)?.runtime
       : undefined;
-    if (saved && saved.backend !== "paseo" && saved.delivery)
+    if (saved?.delivery)
       throw new Refused("Start key already belongs to a different job request.");
     const runtime = input.managed ?? saved ?? (() => {
       const settings = workerSettings(undefined, input.backend ?? "default",
@@ -300,7 +298,7 @@ export async function startJob(input: {
 
 function checkOwner(job: SavedJob, owner?: string) {
   if (job.runtime.backend === "paseo" && job.runtime.advisory) throw new Refused("Resume this worker with its original Blueprint command.");
-  const recorded = job.runtime.backend !== "paseo" ? job.runtime.delivery?.id : undefined;
+  const recorded = job.runtime.delivery?.id;
   if (recorded !== owner)
     throw new Refused("This worker belongs to a delivery. Use caffeine delivery resume.");
 }
@@ -464,6 +462,19 @@ export function releaseHeadlessJob(id: string, run: string, exhausted = false) {
 }
 
 export function listJobs() {
-  const { jobs, notices } = readJobs(jobStatePath());
-  return { jobs: jobs.filter((row) => !isAdoptedJobId(row.id)), notices };
+  return readListedJobs(jobStatePath());
+}
+
+export async function jobWorkspaceCleanup(id: string) {
+  try {
+    const job = readFinishedJob(jobStatePath(), id);
+    if (job?.runtime.backend === "paseo" && job.binding) {
+      const { paseoWorkspaceArchiveCommand } = await import("@caffeine/runtimes/paseo-runtime");
+      const archiveCommand = paseoWorkspaceArchiveCommand(job, job.binding);
+      if (archiveCommand) return { archiveCommand };
+    }
+  } catch {
+    // A missing or unreadable inventory cannot establish workspace ownership.
+  }
+  throw new Refused("No verified Paseo workspace cleanup is available for this finished job.");
 }

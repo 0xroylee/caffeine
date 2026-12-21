@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
+import { paseoTurn } from "./paseo-worker.ts";
 import { assertFrozen } from "./delivery-git.ts";
 import { nativeLaunchAttempts, nativeReply, piRuntime, resumeJob, sendJob, startJob, statusJob } from "./jobs.ts";
-import { jobStatePath, localProfile, nativeHarness, Refused, type PiProfile } from "@caffeine/core/jobs/runtime";
+import { jobStatePath, localProfile, nativeHarness, Refused, type PaseoProfile, type PiProfile } from "@caffeine/core/jobs/runtime";
 import { nativeTurnInterrupted, openJobs, operationPrompt, operationSubmitted } from "@caffeine/core/jobs/store";
 
 export type Role = "implementer" | "reviewer";
@@ -15,8 +16,9 @@ export type WorkerPlan = {
   attempts?: number;
   maxAttempts?: number;
   readOnly?: boolean;
-  profile: PiProfile;
-  panes: Record<Role, string>;
+  profile: PiProfile | PaseoProfile;
+  panes?: Record<Role, string>;
+  roleProfiles?: Record<Role, PaseoProfile>;
   nativeProfiles?: Record<Role, PiProfile>;
 };
 export type Actor = { job: string; session: string };
@@ -27,9 +29,9 @@ export function deliveryTools<T extends string>(tools: readonly T[], readOnly: b
   return tools.filter(tool => tool !== "bash" && (!readOnly || (tool !== "edit" && tool !== "write")));
 }
 
-function profile(plan: WorkerPlan, role: Role): PiProfile {
-  const pinned = plan.nativeProfiles?.[role] ?? plan.profile;
-  if (!plan.nativeProfiles && !isDeepStrictEqual(localProfile(plan.profile.backend), plan.profile))
+function profile(plan: WorkerPlan, base: PiProfile, role: Role): PiProfile {
+  const pinned = plan.nativeProfiles?.[role] ?? base;
+  if (!plan.nativeProfiles && !isDeepStrictEqual(localProfile(base.backend), base))
     throw new Refused("Restore the pinned Pi worker settings before resuming.");
   const readOnly = plan.readOnly || role === "reviewer";
   const tools = deliveryTools(pinned.tools, readOnly);
@@ -57,7 +59,10 @@ export async function turn(
     }
   | undefined
 > {
-  const managed = profile(plan, role);
+  if (plan.profile.backend === "paseo") return paseoTurn(plan, role, owner, key, prompt);
+  const pane = plan.panes?.[role];
+  if (!pane) throw new Refused("Missing the pinned worker pane.");
+  const managed = profile(plan, plan.profile, role);
   const native = nativeHarness(managed);
   const beforeSpawn = () => assertFrozen(plan, role === "reviewer" ? plan.tree ?? plan.inputTree : plan.inputTree);
   const runtime = native ? undefined : await piRuntime(managed.backend);
@@ -69,7 +74,7 @@ export async function turn(
       if (
         saved.checkout !== plan.repo ||
         !isDeepStrictEqual(saved.runtime, managed) ||
-        saved.pane !== plan.panes[role] ||
+        saved.pane !== pane ||
         saved.binding?.session !== owner.session
       )
         throw new Refused(native ? "Recorded native worker identity changed." : "Recorded Pi worker identity changed.");
@@ -117,7 +122,7 @@ export async function turn(
             key,
             content: prompt,
             backend: managed.backend,
-            pane: plan.panes[role],
+            pane: pane,
             managed,
             beforeRetry: beforeSpawn,
             initialAttempts: Math.max(1, (plan.maxAttempts ?? 20) - (plan.attempts ?? 1) + 1),
@@ -134,7 +139,7 @@ export async function turn(
     const current = store.byId(view.id);
     if (
       !current.binding?.session ||
-      ((native || runtime?.delivery.fixedTarget) && current.binding.target !== plan.panes[role]) ||
+      ((native || runtime?.delivery.fixedTarget) && current.binding.target !== pane) ||
       (owner && current.binding.session !== owner.session) ||
       !isDeepStrictEqual(current.runtime, managed)
     )

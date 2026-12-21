@@ -140,6 +140,20 @@ The same symptom occurs when a Paseo agent starts `caffeine job start --role bui
 
 The [Paseo runtime fixture](../tests/runtime/workers/paseo-runtime.test.ts) checks the launch arguments inside and outside an agent shell. The [job CLI fixture](../tests/runtime/workers/jobs.test.ts) reproduces the caller's workspace placement with a Paseo double and checks same-checkout placement, cross-checkout binding, and one launch and one delivery of each prompt after a lost launch reply.
 
+When the checkout is `HOME` itself, Paseo 0.21.5 can list it as bare `~`. That exact listing now expands to the absolute home directory, while inspect still has to report the job's absolute checkout. The runtime fixture compares matching and unrelated paths, refuses `~other` and changed inspect evidence, then retries with the original binding. The job CLI fixture covers starting at `HOME` and replaying the start and follow-up after a lost launch reply.
+
+## Why did a local workspace remain after I archived its Paseo worker?
+
+On Paseo 0.21.5, start a job from another agent shell with `--checkout` pointing to a different checkout. It gets its own local workspace. Archiving the worker leaves that workspace active. New cross-checkout launches label the worker as part of the same local-workspace launch, so [the retirement check](runtime-adapter-plan.md#retire-a-cross-checkout-paseo-job) can verify the original job and propose one archive command after the worker is archived. Older workspaces require manual inspection.
+
+The initial cleanup check still proposed an archive command when a terminal remained open or when inspect reported a running worker. It also accepted short workspace IDs, remote hosts, and completed operations on delivery-owned jobs. The [controlled job tests](../tests/runtime/workers/jobs.test.ts) replay a lost launch reply, verify a successful proposal, then vary terminal inventory, provenance labels, archive status and timestamps, workspace identity, saved host, job ownership, and receipt continuity. Paseo may stop terminals during workspace archival, so the check requires a readable terminal inventory with no terminal in the target workspace.
+
+The same tests reproduce two misleading inventories. Add a job or role label to an ordinary worker, or report a second agent in another workspace with the same job or workspace launch label. The check now refuses both cases by comparing the labels the launch wrote with both inventories. Then list a second active local workspace whose path is a symlink to the checkout. The check now compares directory identity, refuses the duplicate or a replaced target, and still accepts unrelated workspaces and stale paths that no longer exist.
+
+## Why did a heartbeat receiver appear in the Workers snapshot?
+
+After #252, register a heartbeat receiver alongside an ordinary local job and run `caffeine board --view workers --snapshot` and `caffeine job list`. The board read the raw store and displayed the adopted receiver that the job list omitted. Both views now use the same [listing filter](../packages/core/src/jobs/store.ts). The [heartbeat regression](../tests/runtime/workflow/heartbeat.test.ts) checks that both surfaces show the ordinary job and that the receiver still records a completed receipt.
+
 ## Why did an agent-sent Paseo job prompt stay pending after a reply?
 
 In Paseo 0.21.5, a prompt sent from another agent reached the worker and got a reply, but the job stayed pending. Paseo recorded the prompt as a completed `agent_message` tool call, which the text view omitted. The [adapter](../packages/runtimes/src/paseo-runtime.ts) now reads the full timeline when the text view lacks a match and checks the operation marker and prompt against the input's exact text.

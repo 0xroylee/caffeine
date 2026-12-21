@@ -6,7 +6,7 @@ import type { HarnessAdapter } from "./pi-harness.ts";
 export type PiRuntimeAdapter = RuntimeAdapter & {
   readonly delivery: {
     title: string;
-    panePattern: RegExp;
+    panePattern?: RegExp;
     fixedTarget: boolean;
     observationRefusal: "record" | "stop";
     review: { mode: "concurrent" } | { mode: "exclusive"; reason: string };

@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import * as Schema from "effect/Schema";
 import {
-  adoptedJobId, decodeRuntime, jobPaneKey, nativeHarness, NativeDispatchDeferred, NativeLaunchExhausted,
+  adoptedJobId, decodeRuntime, isAdoptedJobId, jobPaneKey, nativeHarness, NativeDispatchDeferred, NativeLaunchExhausted,
   operationPrompt as markedPrompt, Refused, workerCommandTimeoutMs,
 } from "./runtime.ts";
 import type { Binding, JobIdentity, Observation, Receipt, Runtime } from "./runtime.ts";
@@ -44,6 +44,7 @@ const decodeBinding = Schema.decodeUnknownSync(
     generation: Schema.NullOr(Schema.String),
     endpoint: Schema.NullOr(Schema.String),
     processId: Schema.optionalKey(Schema.Number),
+    workspaceId: Schema.optionalKey(Schema.String),
   }),
 );
 const decodeObservation = Schema.decodeUnknownSync(
@@ -146,7 +147,7 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
           ...(job.runtime.mode ? { mode: job.runtime.mode } : {}),
         } }
       : {}),
-    ...(job.runtime.backend !== "paseo" && job.runtime.delivery
+    ...(job.runtime.delivery
       ? { delivery: { id: job.runtime.delivery.id, role: job.runtime.delivery.role } }
       : {}),
     ...(job.runtime.backend !== "paseo" && job.runtime.delivery && job.runtime.harness
@@ -162,7 +163,7 @@ function publicView(job: SavedJob, op: Operation | null): JobView {
         ? { status: job.observation.lastStatus, at: job.observation.lastAt }
         : null,
     actions:
-      job.runtime.backend !== "paseo" && job.runtime.delivery
+      job.runtime.delivery
         ? ["status", "caffeine delivery resume"]
         : [
             "status",
@@ -213,11 +214,26 @@ export function operationRefusedBeforeDispatch(state: string, job: string, key: 
   return row?.state === "refused" && row.input === null;
 }
 
-export function readJobs(state: string): { jobs: JobView[]; notices: string[] } {
+function readJobStore<T>(state: string, read: (db: DatabaseSync) => T) {
   const file = join(state, "jobs.sqlite");
-  if (!existsSync(file)) return { jobs: [], notices: [] };
+  if (!existsSync(file)) return;
   const db = new DatabaseSync(file, { readOnly: true, timeout: 1000 });
-  try {
+  try { return read(db); }
+  finally { db.close(); }
+}
+
+export function pendingDeliveryJob(state: string, id: string) {
+  return readJobStore(state, db => {
+    const row = db.prepare(`SELECT jobs.* FROM jobs JOIN operations ON jobs.id = operations.job_id
+      WHERE binding IS NOT NULL AND state NOT IN ('completed','refused')
+        AND CASE WHEN json_valid(runtime) THEN json_extract(runtime, '$.delivery.id') = ? END
+      LIMIT 1`).get(id);
+    if (row) return decodeJob(row);
+  });
+}
+
+export function readJobs(state: string): { jobs: JobView[]; notices: string[] } {
+  return readJobStore(state, db => {
     const notices: string[] = [];
     const jobs = db
       .prepare("SELECT * FROM jobs ORDER BY created DESC")
@@ -232,9 +248,21 @@ export function readJobs(state: string): { jobs: JobView[]; notices: string[] } 
         }
       });
     return { jobs, notices };
-  } finally {
-    db.close();
-  }
+  }) ?? { jobs: [], notices: [] };
+}
+export function readListedJobs(state: string) {
+  const { jobs, notices } = readJobs(state);
+  return { jobs: jobs.filter(job => !isAdoptedJobId(job.id)), notices };
+}
+
+export function readFinishedJob(state: string, id: string) {
+  return readJobStore(state, db => {
+    const rows = db.prepare(`SELECT jobs.*, seq, state, input, output FROM jobs
+      JOIN operations ON job_id=jobs.id WHERE jobs.id=? AND launch='bound' ORDER BY seq`).all(id);
+    if (rows[0] && rows.every((row, index) => row.seq === index + 1 && row.state === "completed" &&
+      typeof row.input === "string" && row.input.trim() && typeof row.output === "string" && row.output.trim()))
+      return decodeJob(rows[0]);
+  });
 }
 function latest(db: DatabaseSync, id: string) {
   const row = db
@@ -460,8 +488,7 @@ export function openJobs(state: string) {
             row.brief_hash !== hash ||
             (input.runtime.backend === "paseo" && input.runtime.role &&
               (existing.runtime.backend !== "paseo" || existing.runtime.role !== input.runtime.role)) ||
-            (((existing.runtime.backend !== "paseo" && existing.runtime.delivery) ||
-              (input.runtime.backend !== "paseo" && input.runtime.delivery)) &&
+            ((existing.runtime.delivery || input.runtime.delivery) &&
               !isDeepStrictEqual(existing.runtime, input.runtime)) ||
             (input.explicitBackend && input.explicitBackend !== existing.runtime.backend) ||
             (input.pane && input.pane !== existing.pane)
