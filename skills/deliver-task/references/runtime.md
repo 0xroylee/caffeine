@@ -4,7 +4,7 @@ A runtime owns the worker session. Caffeine owns the delivery rules. Check the r
 
 | Runtime | Agent coordination | Sub-agents | Reviewed local change | PR delivery | Guide |
 | --- | --- | --- | --- | --- | --- |
-| Paseo | Opt in for local delivery | `caffeine job start --role` | Controller runs Paseo role jobs | Managed and fork | Open the [Paseo guide](paseo.md) for a Paseo run |
+| Paseo | Opt in for local delivery or use a managed handoff | `caffeine job start --role` | Controller runs Paseo role jobs | Same-repository PR handoff, or managed PR including forks | Open the [Paseo guide](paseo.md) for a Paseo run |
 | Herdr | Not yet | None | Controller runs headless turns in dedicated panes | Same-repository PR handoff | Open the [Herdr guide](herdr.md) for a Herdr run |
 | Orca | Not yet | None | Controller runs headless turns in dedicated slots | Same-repository PR handoff | Open the [Orca guide](orca.md) for an Orca run |
 
@@ -20,7 +20,7 @@ If incompatible, report the requested operation and supported options. Leave the
 
 ## Host PR delivery
 
-Use the [confirmed handoff](../../intake-task/references/handoff.md#hand-off-a-host-pr) on Herdr or Orca. Let the controller commit and push the frozen tree and publish it through the selected plugin after the final pass. On interruption, resume the original run and keep its publication receipts. Report a PR only after publication verifies.
+Use the [confirmed handoff](../../intake-task/references/handoff.md#hand-off-a-host-pr) for a manual same-repository PR on Paseo, Herdr or Orca. Start with `caffeine blueprint run delivery --repo . --brief "$brief" --task "$task_settings" --run "$run" --pr-handoff "$handoff"`. The controller runs the registered checks, manages review and publishes the frozen tree after the final pass. On interruption, run `caffeine delivery resume --run "$run"` and keep its publication receipts. Report the PR after verification. Managed Paseo workflow commands require a coordinator-owned run.
 
 ## Local delivery
 

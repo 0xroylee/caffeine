@@ -79,7 +79,7 @@ test("Orca verifies the pinned Pi thinking level and reports drift before submit
   }
 });
 
-test("controlled Orca and Pi reconcile lost response, duplicate inventory and restart", async () => {
+test.each(["1.4.310", "1.4.315"])("Orca %s and Pi run jobs and delivery with recovery", async (orcaVersion) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "orca-double-")));
   const checkout = join(root, "checkout"),
     state = join(root, "state"),
@@ -93,16 +93,16 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
     config,
     `schemaVersion: 1\nbackends:\n  orca: {enabled: true, dedicated: true, userDataPath: ${profile}, statusExtension: ${extension}, provider: test, model: fixture, tools: [read, edit], startTimeoutMs: 1000}\n`,
   );
-  for (const [name, version] of [
-    ["orca", "1.4.310"],
-    ["pi", "1.10.0"],
-  ] as const) {
+  const setVersion = (name: "orca" | "pi", version: string) => {
     const path = join(bin, name);
     writeFileSync(path, `#!/bin/sh\nprintf '%s\\n' '${version}'\n`);
     chmodSync(path, 0o700);
-  }
+  };
+  setVersion("orca", orcaVersion);
+  setVersion("pi", "1.10.0");
   const names = [
     "PATH",
+    "TMPDIR",
     "CAFFEINE_WORKER_STATE",
     "CAFFEINE_WORKER_CONFIG",
     "CAFFEINE_WORKER_ASSETS",
@@ -110,7 +110,8 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
   ] as const;
   const old = Object.fromEntries(names.map((name) => [name, process.env[name]]));
   Object.assign(process.env, {
-    PATH: bin + ":" + old.PATH,
+    PATH: bin,
+    TMPDIR: root,
     CAFFEINE_WORKER_STATE: state,
     CAFFEINE_WORKER_CONFIG: config,
     CAFFEINE_WORKER_ASSETS: join(import.meta.dirname, "../../../runtime/workers"),
@@ -472,19 +473,27 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
     expect(partial.operation?.state).toBe("accepted");
     await expect(resumeJob(partial.id)).rejects.toThrow(/Resolve the last submitted prompt/);
     partialOnSubmit = false;
-    writeFileSync(join(bin, "orca"), "#!/bin/sh\nprintf '9.0.0\\n'\n");
-    const unsupported = await startJob({
-      checkout,
-      key: "unsupported",
-      content: "no launch",
-      backend: "orca",
-      pane: "other",
-    });
-    expect(unsupported.status).toBe("refused");
-    expect(unsupported.reason).toMatch(/1\.4\.310/);
     expect(submissions).toBe(sendsAfterExit + 1);
+    const beforeRefusal = { generation, submissions };
+    const versionRequirement = "Orca jobs require Orca 1.4.310 or 1.4.315, with Pi 1.10.0.";
+    for (const [name, version] of [["orca", "1.4.314"], ["pi", "1.10.1"]] as const) {
+      const key = `unsupported-${name}`;
+      setVersion(name, version);
+      const unsupported = await startJob({
+        checkout,
+        key,
+        content: "no launch",
+        backend: "orca",
+        pane: key,
+      });
+      expect(unsupported).toMatchObject({ status: "refused", reason: versionRequirement });
+      const refusedPlan = { ...plan, panes: { ...plan.panes, reviewer: `review-${key}` } };
+      await expect(turn(refusedPlan, "reviewer", undefined, `review-${key}`, "no launch"))
+        .rejects.toThrow(versionRequirement);
+      expect({ generation, submissions }).toEqual(beforeRefusal);
+      setVersion(name, name === "orca" ? orcaVersion : "1.10.0");
+    }
     rmSync(join(bin, "orca"));
-    process.env.PATH = bin;
     const absent = await startJob({
       checkout,
       key: "missing",
@@ -494,6 +503,7 @@ test("controlled Orca and Pi reconcile lost response, duplicate inventory and re
     });
     expect(absent.status).toBe("refused");
     expect(absent.reason).toMatch(/executable is unavailable/);
+    expect({ generation, submissions }).toEqual(beforeRefusal);
   } finally {
     Object.assign(orcaRuntime, original);
     for (const name of names) {

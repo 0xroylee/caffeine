@@ -148,6 +148,8 @@ function locked<T>(run: string, action: () => T): T {
 }
 function validateSettings(settings: Settings) {
   deliveryRuntime(settings?.runtime);
+  if (settings.coordination === "controller")
+    throw new Error("Use caffeine delivery for controller coordination.");
   if (settings.workflow_policy !== undefined)
     parseWorkflowPolicy(settings.workflow_policy, "workflow_policy");
   if (
@@ -536,8 +538,11 @@ export function initPaseo(
   checkpoints: string[],
   settingsFile?: string,
 ) {
+  validateSettings(settings);
   return locked(run, () => {
-    validateSettings(settings);
+    if (existsSync(join(run, "native-request.json")) ||
+      (existsSync(join(run, "workflow.json")) && !existsSync(stateFile(run))))
+      throw new Error("Use caffeine delivery for controller coordination.");
     const flow = create(settings, checkpoints);
     if (existsSync(stateFile(run))) {
       const old = load(run, settings);

@@ -28,6 +28,7 @@ type PublicationReceipt = { plugin: string; prUrl: string; sha: string; tree: st
 export type PublicationProgress = { state: string; plugin: string; prUrl?: string; reason?: string; repairable?: true };
 
 const repos = /^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i;
+const sameRepoOnly = "Controller delivery requires a same-repository PR. Use a managed Paseo coordinator for a fork.";
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const git = (repo: string, ...args: string[]) => deliveryGit(repo, args).trim();
 
@@ -40,19 +41,21 @@ function registeredRemote(checkout: string, repo: string, fixture: boolean) {
   const sameRepo = matchesGitHubRepo(fetch, repo) && matchesGitHubRepo(push, repo);
   const fixtureRepo = fixture && fetch === push && isAbsolute(push) && !/[\r\n]/.test(push);
   if (!matchesGitHubRepo(origin, repo) || !(sameRepo || fixtureRepo))
-    throw new Refused("The PR handoff repository does not match the checkout's push remote. Herdr and Orca open same-repository pull requests. A fork pull request requires Paseo.");
+    throw new Refused("The PR handoff repository does not match the checkout's push remote. " + sameRepoOnly);
   return push;
 }
 
 export function readPrHandoff(file: string, checkout: string, fixture: boolean): PrHandoff {
   const handoff = JSON.parse(readFileSync(file, "utf8"));
-  const { repo, issueUrl, base, permissions } = handoff ?? {};
+  const { repo, issueUrl, base, permissions, headRepo } = handoff ?? {};
   if (typeof repo !== "string" || !repos.test(repo) || typeof issueUrl !== "string" ||
       !/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/[1-9]\d*$/.test(issueUrl) ||
       !issueUrl.toLowerCase().startsWith(`https://github.com/${repo.toLowerCase()}/issues/`) ||
       typeof base !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9/_.-]*$/.test(base) ||
       permissions?.commit !== true || permissions.push !== true || permissions.publish !== true)
     throw new Refused("Supply a confirmed GitHub issue and explicit commit, push and PR publication permissions.");
+  if (headRepo !== undefined && (typeof headRepo !== "string" || headRepo.toLowerCase() !== repo.toLowerCase()))
+    throw new Refused(sameRepoOnly);
   git(checkout, "check-ref-format", "refs/heads/" + base);
   registeredRemote(checkout, repo, fixture);
   return { repo, issueUrl, base };

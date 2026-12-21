@@ -188,6 +188,49 @@ test("named delivery omits the managed ticket trigger and refuses its preview", 
   } finally { f.cleanup(); }
 });
 
+test("invalid PR handoffs use the delivery exit code and output channels for named Blueprints", () => {
+  const f = fixture();
+  try {
+    f.commit({ ship: { ...delivery, target: "pr" } });
+    f.env.NODE_NO_WARNINGS = "1";
+    f.tool("paseo", 'touch "$HOME/dispatched"\nexit 1\n');
+    const handoff = join(f.root, "handoff.json");
+    writeFileSync(handoff, JSON.stringify({
+      repo: "org/example", issueUrl: "https://github.com/org/example/issues/1", base: "main",
+      permissions: { commit: true, push: true, publish: true },
+    }));
+    const run = join(f.root, "reject");
+    const invoke = (name: string, options: string[], output: string[]) => f.run(
+      "blueprint", "run", name, "--repo", f.repo, "--run", run,
+      "--brief", f.brief, "--task", f.task, ...options, ...output,
+    );
+    for (const options of [
+      ["--schedule", "* * * * *", "--pr-handoff", handoff],
+      ["--schedule", "0 0 31 2 *", "--pr-handoff", handoff],
+      ["--event-id", "event-1", "--pr-handoff", handoff],
+      ["--trigger", "ticket.ready", "--event-id", "event-1", "--pr-handoff", handoff],
+      ["--pr-handoff", ""],
+    ]) {
+      for (const output of [["--json"], []]) {
+        const builtin = invoke("delivery", options, output);
+        const named = invoke("ship", options, output);
+        expect(builtin.status).toBe(3);
+        expect([named.status, named.stdout, named.stderr]).toEqual([3, builtin.stdout, builtin.stderr]);
+        if (output.length) {
+          expect(JSON.parse(named.stdout)).toEqual({ error: expect.any(String) });
+          expect(named.stderr).toBe("");
+        } else {
+          expect(named.stdout).toBe("");
+          expect(named.stderr.trim()).not.toBe("");
+        }
+      }
+    }
+    expect(existsSync(run)).toBe(false);
+    expect(existsSync(join(f.root, "dispatched"))).toBe(false);
+    expect(readdirSync(f.env.CAFFEINE_WORKER_STATE!)).toEqual([]);
+  } finally { f.cleanup(); }
+});
+
 test("named delivery refuses PR output and resume retains the saved choices after personal settings change", () => {
   const f = fixture();
   try {
