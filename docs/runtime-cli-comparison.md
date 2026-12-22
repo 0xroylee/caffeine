@@ -8,7 +8,7 @@ Paseo, Herdr and Orca each start an agent, send it a prompt, report its status a
 | --- | --- | --- | --- |
 | Version read for this page | 0.21.5 | 0.9.0 | 1.4.315 |
 | How it was read | Help text of the installed CLI | Help text of the installed CLI. Cells marked "docs" come from the 0.9.5 docs | Help text of the installed CLI, then a [live probe](#orca-live-probe) |
-| Version Caffeine has tested | 0.20.3 | 0.9.0 | 1.4.310 |
+| Version Caffeine has tested | 0.20.3 | 0.9.0 | 1.4.310 and 1.4.315 for local Pi delivery |
 
 The tested versions come from the [V1 support targets](runtime-adapter-plan.md#v1-support-targets). The Paseo and Herdr columns were not run against a live agent. The Orca column was.
 

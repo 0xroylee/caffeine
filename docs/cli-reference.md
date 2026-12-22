@@ -42,7 +42,7 @@ caffeine --help
 
 Expect the full path to your Caffeine folder, then a list of commands starting with `Usage: caffeine update`. If the shell can't find `caffeine`, [add it to your PATH](#troubleshooting).
 
-For PR delivery, continue with [Paseo host setup](delivery-handbook.md#set-up-a-paseo-host) or the [Herdr and Orca handoff](#authorize-a-host-pr). To try Caffeine with one assistant first, use the chat example below.
+For a manual same-repository PR, continue with [Authorize a host PR](#authorize-a-host-pr). For the managed Paseo queue, follow [Paseo host setup](delivery-handbook.md#set-up-a-paseo-host). To try Caffeine with one assistant first, use the chat example below.
 
 ### 3. Try a brief in chat
 
@@ -104,7 +104,7 @@ Coffee Bean Factory is now Caffeine. For a Git installation, run `bean update` o
 
 On a fresh interactive install, choose Paseo, Herdr, Orca or Set up later. Set `CAFFEINE_RUNTIME` to `paseo`, `herdr`, `orca` or `later` to answer in an unattended install. Without an answer or terminal, setup is deferred until you link a runtime. Updates preserve your choice.
 
-A new delivery started with `caffeine blueprint run delivery` checks the command line first, followed by the task, selected Blueprint, committed repository preference, linked machine default and sole installed runtime. With multiple runtimes installed and no choice, the command exits 3, lists them and points to `caffeine runtime link NAME`. With none installed and no choice, it exits 3 and reports that none were found. Local runs default to the controller. On Paseo, pass an external `--checks FILE` or register trusted checks for the checkout. Pass `--coordination agent` to `caffeine blueprint run` or `caffeine delivery start` to use a separate Paseo coordinator. Saved runs use their original pins. Paseo handles existing managed handoffs and forks. Herdr and Orca accept a [confirmed handoff](#authorize-a-host-pr) for a fresh same-repository branch.
+A new delivery started with `caffeine blueprint run delivery` checks the command line first, followed by the task, selected Blueprint, committed repository preference, linked machine default and sole installed runtime. With multiple runtimes installed and no choice, the command exits 3, lists them and points to `caffeine runtime link NAME`. With none installed and no choice, it exits 3 and reports that none were found. Local runs default to the controller. On Paseo, pass an external `--checks FILE` or register trusted checks for the checkout. Pass `--coordination agent` to `caffeine blueprint run` or `caffeine delivery start` to use a separate Paseo coordinator for local delivery. Saved runs use their original pins. All three runtimes accept a [confirmed controller handoff](#authorize-a-host-pr) for a fresh same-repository branch. Ready tickets, forks and existing Paseo coordinator runs use the managed handoff.
 
 Use `CAFFEINE_HOME` and `CAFFEINE_REPO` to customize the installer. The old `COFFEE_BEAN_HOME` and `COFFEE_BEAN_REPO` still work. For runtime settings, replace the `COFFEE_` prefix with `CAFFEINE_`. The new names take precedence.
 
@@ -113,7 +113,7 @@ Caffeine reads existing project settings under `.coffee-bean/` and recognizes `x
 
 ### Authorize a host PR
 
-Use a clean checkout and keep the handoff and run evidence outside it. Register trusted checks and dedicated slots on the host. After the requester confirms the issue, commit, push and PR scope, save the confirmed permissions:
+Use a clean checkout and keep the handoff, trusted checks and run evidence outside it. The checkout boundary includes symlinks and case aliases that resolve into it. Register the checks file for this checkout in the host settings. Herdr and Orca also need dedicated slots. Paseo uses role jobs. After the requester confirms the issue, commit, push and PR scope, save the confirmed permissions.
 
 ```json
 {
@@ -125,10 +125,13 @@ Use a clean checkout and keep the handoff and run evidence outside it. Register 
 ```
 
 ```sh
-caffeine delivery start --repo . --runtime herdr --task "$task" --brief "$brief" --run "$run" --pr-handoff "$handoff" --json
+caffeine blueprint run delivery --repo . --runtime paseo --task "$task" \
+  --brief "$brief" --run "$run" --pr-handoff "$handoff" --json
 ```
 
-Pass the same flag to `caffeine blueprint run` for a delivery Blueprint. The flag selects PR delivery when the task or Blueprint leaves the target open. Explicit local targets and scheduled runs cannot publish. Only the final reviewed tree is committed and pushed. `caffeine delivery resume --run DIR` reconciles the original branch and publication. `caffeine delivery status --run DIR --verify-publication` rechecks an existing receipt without publishing.
+Use the same flag with a named delivery Blueprint or `caffeine delivery start`. The handoff selects PR delivery when the target is open and is required when the target is `pr`. The controller refuses local-only policy, schedules, `ticket.ready`, `--coordination agent` and forks. On Paseo, omit pane flags. If you supply `--checks FILE`, it must resolve to the registered file.
+
+The controller commits and pushes only the final reviewed tree to a fresh branch. `caffeine delivery resume --run "$run" --json` continues with the pinned authorization and reconciles the existing branch and publication. `caffeine delivery status --run "$run" --verify-publication --json` rechecks publication without opening a PR.
 
 ## Commands
 

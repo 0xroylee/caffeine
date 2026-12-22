@@ -121,6 +121,9 @@
   },
   "billing": {
     "subscription": {
+      "antigravity": [
+        "gemini-4-neon"
+      ],
       "claude": [
         "*"
       ],

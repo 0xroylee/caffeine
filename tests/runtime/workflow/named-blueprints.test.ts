@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { machineRuntime } from "@caffeine/core/shared/runtime-selection";
-import { effectiveRuntime } from "@caffeine/core/workflow/named-blueprints";
+import { effectiveRuntime, parseNamedBlueprints } from "@caffeine/core/workflow/named-blueprints";
 import { runtimeTools } from "../fixtures/runtime-tools.ts";
 import { triggeredRun } from "@caffeine/core/workflow/trigger";
 import { escalate } from "@caffeine/core/routes/pick";
@@ -60,7 +60,15 @@ function fixture() {
   return { root, repo, host, env, personal, task, brief, git, commit, run, persist, preview, start, tool, cleanup };
 }
 
-const delivery = { extends: "delivery" };
+const delivery = { extends: "delivery" } as const;
+test("passPlanToBuilder is opt-in and only applies to delivery", () => {
+  const parse = (value: unknown, preset = "delivery") =>
+    parseNamedBlueprints({ ship: { extends: preset, passPlanToBuilder: value } }, "blueprints").ship;
+  expect(parse(false)).toEqual(delivery);
+  expect(parse(true)).toEqual({ ...delivery, passPlanToBuilder: true });
+  expect(() => parse("true")).toThrow("passPlanToBuilder");
+  expect(() => parse(true, "review")).toThrow("passPlanToBuilder");
+});
 const claude = { provider: "claude", model: "claude-haiku-5-5", effort: "high" };
 const digest = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 function json(result: SpawnSyncReturns<string>, status = 0) {
@@ -185,6 +193,49 @@ test("named delivery omits the managed ticket trigger and refuses its preview", 
     expect(json(f.preview("delivery", "--trigger", "ticket.ready")).selection).toEqual({
       name: "delivery", trigger: "ticket.ready",
     });
+  } finally { f.cleanup(); }
+});
+
+test("invalid PR handoffs use the delivery exit code and output channels for named Blueprints", () => {
+  const f = fixture();
+  try {
+    f.commit({ ship: { ...delivery, target: "pr" } });
+    f.env.NODE_NO_WARNINGS = "1";
+    f.tool("paseo", 'touch "$HOME/dispatched"\nexit 1\n');
+    const handoff = join(f.root, "handoff.json");
+    writeFileSync(handoff, JSON.stringify({
+      repo: "org/example", issueUrl: "https://github.com/org/example/issues/1", base: "main",
+      permissions: { commit: true, push: true, publish: true },
+    }));
+    const run = join(f.root, "reject");
+    const invoke = (name: string, options: string[], output: string[]) => f.run(
+      "blueprint", "run", name, "--repo", f.repo, "--run", run,
+      "--brief", f.brief, "--task", f.task, ...options, ...output,
+    );
+    for (const options of [
+      ["--schedule", "* * * * *", "--pr-handoff", handoff],
+      ["--schedule", "0 0 31 2 *", "--pr-handoff", handoff],
+      ["--event-id", "event-1", "--pr-handoff", handoff],
+      ["--trigger", "ticket.ready", "--event-id", "event-1", "--pr-handoff", handoff],
+      ["--pr-handoff", ""],
+    ]) {
+      for (const output of [["--json"], []]) {
+        const builtin = invoke("delivery", options, output);
+        const named = invoke("ship", options, output);
+        expect(builtin.status).toBe(3);
+        expect([named.status, named.stdout, named.stderr]).toEqual([3, builtin.stdout, builtin.stderr]);
+        if (output.length) {
+          expect(JSON.parse(named.stdout)).toEqual({ error: expect.any(String) });
+          expect(named.stderr).toBe("");
+        } else {
+          expect(named.stdout).toBe("");
+          expect(named.stderr.trim()).not.toBe("");
+        }
+      }
+    }
+    expect(existsSync(run)).toBe(false);
+    expect(existsSync(join(f.root, "dispatched"))).toBe(false);
+    expect(readdirSync(f.env.CAFFEINE_WORKER_STATE!)).toEqual([]);
   } finally { f.cleanup(); }
 });
 

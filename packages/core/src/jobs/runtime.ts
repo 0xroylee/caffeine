@@ -22,7 +22,7 @@ const Paseo = Schema.Struct({
   backend: Schema.Literal("paseo"),
   enabled: Schema.Boolean,
   host: Schema.NullOr(Schema.String),
-  provider: Schema.Literals(["claude", "codex", "pi"]),
+  provider: Schema.Literals(["claude", "codex", "pi", "antigravity"]),
   advisory: Schema.optionalKey(Schema.Literal(true)),
   model: Schema.optionalKey(Schema.String),
   thinking: Schema.optionalKey(Schema.String),
@@ -182,6 +182,8 @@ export function workerSettings(native?: Backend, standalone?: Backend | "default
   const orcaRaw = obj(backends.orca ?? {});
   if (paseoRaw.advisory !== undefined) throw new Error("Advisory profiles are assigned by caffeine blueprint.");
   if (paseoRaw.role !== undefined) throw new Error("Paseo job roles are assigned by caffeine job start.");
+  if (paseoRaw.provider === "antigravity")
+    throw new Error("Select Antigravity through a Paseo planner role.");
   if (paseoRaw.mode !== undefined && paseoRaw.mode !== "auto")
     throw new Error("Paseo Claude jobs use auto mode.");
   if ([herdrRaw, orcaRaw].some(raw => raw.harness !== undefined || raw.effort !== undefined || raw.fast !== undefined))

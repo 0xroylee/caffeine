@@ -21,7 +21,7 @@ In the brief, label each limit as the requester's cap or intake's estimate. Do n
 
 ## Hand off a host PR
 
-When the confirmed runtime is Herdr or Orca, use the [host PR handoff format](../../../docs/cli-reference.md#authorize-a-host-pr). Record the confirmed issue and explicit commit, push and publication permissions. Pass the file with `--pr-handoff` and keep both it and the run directory outside the checkout. On repeat requests resume the recorded delivery. For a fork or an existing Paseo run, use the managed coordinator route below.
+For a confirmed same-repository PR on Paseo, Herdr or Orca, use the [host PR handoff format](../../../docs/cli-reference.md#authorize-a-host-pr). Record the confirmed issue and explicit commit, push and publication permissions. Register trusted checks for the checkout and keep the checks, handoff and run directory outside it. Pass `--pr-handoff FILE` to `caffeine blueprint run delivery`, a named delivery Blueprint, or `caffeine delivery start`. On Paseo use controller coordination and omit pane flags. On repeat requests use `caffeine delivery resume --run DIR` and keep the saved publication receipts. Use the coordinator route below for forks, existing coordinator runs and ready tickets on Paseo.
 
 ## Claim a managed coordinator
 

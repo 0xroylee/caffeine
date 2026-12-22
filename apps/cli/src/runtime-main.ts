@@ -22,7 +22,8 @@ const usage = `Usage: caffeine runtime list [--json]
        caffeine runtime check --pin FILE [--json]
 Check Caffeine adapter support and local job settings without contacting a host.
 Use --for local for a reviewed local diff. New runs use the linked default or the sole installed runtime when no runtime is selected.
-Herdr and Orca support same-repository PR delivery with a confirmed handoff. Saved delivery pins take precedence on resume.`;
+Paseo, Herdr and Orca support controller PR delivery with a confirmed same-repository handoff.
+Managed tickets and forks use a Paseo coordinator. Saved delivery pins take precedence on resume.`;
 
 const hint = "Runtime not linked. Run caffeine runtime link.";
 

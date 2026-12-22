@@ -15,13 +15,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 test("switching profiles in place removes stale commands and preserves saved checkpoints", () => {
   const root = resolve(import.meta.dir, "../..");
   const dir = mkdtempSync(join(tmpdir(), "caffeine profiles "));
-  const pkg = dir;
-  const caffeine = join(dir, "scripts/caffeine");
+  const pkg = join(dir, "build");
+  const caffeine = join(pkg, "scripts/caffeine");
   const state = join(dir, "state");
   const env = {
     PATH: process.env.PATH,
@@ -76,7 +76,7 @@ test("switching profiles in place removes stale commands and preserves saved che
       const intake = intakePrefix + runtime.slice(runtimePrefix.length);
       return files.includes(intake) ? [{ runtime, intake }] : [];
     });
-    assert.equal(sharedChunks.length, 3);
+    assert.equal(sharedChunks.length, 4);
     const assertSharedChunks = (directory: string) => {
       for (const { runtime, intake } of sharedChunks) {
         const canonical = statSync(join(directory, runtime));
@@ -95,11 +95,48 @@ test("switching profiles in place removes stale commands and preserves saved che
     execFileSync("tar", ["-xf", archive, "-C", extracted]);
     assertSharedChunks(extracted);
 
+    const transpiler = new Bun.Transpiler({ loader: "js" });
+    const routeChunk = sharedChunks.find(({ runtime }) =>
+      transpiler.scan(readFileSync(join(extracted, runtime))).exports.includes("resolveRoutes"),
+    );
+    assert.ok(routeChunk, "route resolver must be a shared chunk");
+    let lazyRoute: { artifact: string; specifier: string } | undefined;
+    let intakeUsesRouteChunk = false;
+    for (const file of files.filter(path => path.endsWith(".mjs"))) {
+      const artifact = join(extracted, file);
+      for (const binding of transpiler.scanImports(readFileSync(artifact))) {
+        assert.notEqual(binding.path, "@caffeine/core/routes/resolve", file);
+        if (!binding.path.startsWith(".")) continue;
+        const target = resolve(dirname(artifact), binding.path);
+        if (binding.kind === "dynamic-import" && target === join(extracted, routeChunk.runtime))
+          lazyRoute = { artifact, specifier: binding.path };
+        if (binding.kind === "import-statement" && target === join(extracted, routeChunk.intake))
+          intakeUsesRouteChunk = true;
+      }
+    }
+    assert.ok(lazyRoute, "runtime must load the shared route resolver lazily");
+    assert.ok(intakeUsesRouteChunk, "intake must import its local route resolver");
+    const { artifact, specifier } = lazyRoute;
+    const pinnedRoutes = resolveRoutes();
+    const loadedRoutes = execFileSync("node", [
+      "--input-type=module", "-e",
+      "const { resolveRoutes } = await import(process.argv[1]); console.log(JSON.stringify(resolveRoutes()));",
+      specifier,
+    ], { cwd: dirname(artifact), env, encoding: "utf8" });
+    assert.deepEqual(JSON.parse(loadedRoutes), pinnedRoutes);
+
     // The intake skill may be copied on its own, without the runtime tree.
     const standalone = join(dir, "standalone");
     cpSync(join(extracted, "skills/intake-task"), standalone, { recursive: true });
+    const coordinatorModels = execFileSync("node", [
+      "--input-type=module", "-e",
+      'import { coordinatorModel } from "./scripts/coordinator-route.mjs"; console.log(JSON.stringify(["short", "long"].map(coordinatorModel)));',
+    ], { cwd: standalone, env, encoding: "utf8" });
+    assert.deepEqual(JSON.parse(coordinatorModels), [
+      pinnedRoutes["coordinator-short"].route.model,
+      pinnedRoutes["coordinator-long"].route.model,
+    ]);
     const routesPin = join(dir, "routes.json");
-    const pinnedRoutes = resolveRoutes();
     writeFileSync(routesPin, JSON.stringify({ routes: pinnedRoutes }));
     const routes = execFileSync("node", [join(standalone, "scripts/routes.mjs"), "ls", "--pin", routesPin, "--json"], {
       cwd: standalone, env, encoding: "utf8",

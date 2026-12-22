@@ -204,6 +204,12 @@ test("none effort is accepted with empty thinking IDs", () => {
     f.close();
   }
 });
+test("Antigravity subscription matches the exact Gemini Neon model only", () => {
+  const neon = { ...backup, provider: "antigravity", model: "gemini-4-neon" };
+  assert.equal(billingFor(neon), "subscription");
+  assert.equal(billingFor({ ...neon, model: neon.model + "-other" }), "api");
+  assert.equal(billingFor({ ...neon, provider: "gemini" }), "api");
+});
 test("unlisted billing providers use API including prototype names", () => {
   for (const provider of ["constructor", "__proto__", "toString", "other"])
     assert.equal(billingFor({ ...backup, provider }), "api");

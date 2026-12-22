@@ -2,9 +2,11 @@
 
 Caffeine can use Orca as the terminal host for local Pi jobs and reviewed local delivery. The Pi harness supplies the native session, generation, model, tool and transcript evidence; the workflow controller uses the same checkpoint and review rules as Herdr. Orca PR delivery uses a [confirmed handoff](cli-reference.md#authorize-a-host-pr) and a fresh branch in the same repository. Current portable Blueprint evidence for Orca uses controlled doubles. The earlier Pi probe used Orca 1.4.310 on macOS arm64 and Pi 1.10.0 with a deterministic loopback model. It exercised actual Pi file tools, correction, independent review, stale report recovery, and a two-checkpoint run with parallel reviewers. It did not assess model quality or remote execution.
 
+The Orca 1.4.315 compatibility probes passed single and `--multi` isolated local deliveries with Pi 1.10.0, real file tools, a deterministic loopback model, and a temporary version allowance.
+
 ## Configure an isolated profile
 
-Use Orca 1.4.310, Pi 1.10.0, and the matching Orca Pi status extension. Create a dedicated Orca user-data directory and run its local server under that profile. Register the checkout in Orca. The operator must reserve the profile and checkout for Caffeine Pi terminals: any disconnected, unknown, remote or uninstrumented terminal in the checkout prevents dispatch. Set `ORCA_USER_DATA_PATH` to the exact absolute, canonical profile directory for every start, status, send and resume.
+Use Orca 1.4.310 or 1.4.315 with Pi 1.10.0 and the matching Orca Pi status extension. Create a dedicated Orca user-data directory and run its local server under that profile. Register the checkout in Orca. The operator must reserve the profile and checkout for Caffeine Pi terminals: any disconnected, unknown, remote or uninstrumented terminal in the checkout prevents dispatch. Set `ORCA_USER_DATA_PATH` to the exact absolute, canonical profile directory for every start, status, send and resume.
 
 Configure `~/.config/caffeine/workers.yaml` (or `CAFFEINE_WORKER_CONFIG`):
 

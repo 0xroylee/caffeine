@@ -1,6 +1,6 @@
 # Paseo managed runtime
 
-For default local work on Paseo, follow [controller delivery](runtime.md#local-delivery). This guide covers managed handoffs and [explicit agent coordination](runtime.md#paseo-agent-coordination). Use this guide after [runtime selection](runtime.md). `PASEO` denotes the executable resolved on the selected host. Keep its identity in the run record.
+For controller runs on Paseo, follow [local delivery](runtime.md#local-delivery) or [host PR delivery](runtime.md#host-pr-delivery). This guide covers managed handoffs and [explicit agent coordination](runtime.md#paseo-agent-coordination). Use this guide after [runtime selection](runtime.md). `PASEO` denotes the executable resolved on the selected host. Keep its identity in the run record.
 
 ## Setup
 

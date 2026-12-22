@@ -12,10 +12,11 @@ type Definition = Pick<RouteSettings, "routes"> & {
   description?: string;
   runtime?: RuntimeName;
   target?: "local" | "pr";
+  passPlanToBuilder?: boolean;
 };
 export type BlueprintDefinitions = Record<string, Definition>;
 type Origin = "project" | "personal";
-export type BlueprintPin = { name: string; origin: Origin; extends: Preset; sha256: string };
+export type BlueprintPin = { name: string; origin: Origin; extends: Preset; sha256: string; passPlanToBuilder?: true };
 export type NamedBlueprint = Definition & { pin: BlueprintPin };
 type Personal = { entries: BlueprintDefinitions; repair?: { path: string; reason: string } };
 const builtin = (name: unknown): name is Preset => presets.some(entry => entry.name === name);
@@ -33,9 +34,12 @@ export function parseNamedBlueprints(value: unknown, path: string): BlueprintDef
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) throw new Error(`${where}: invalid Blueprint name.`);
     const entry = mapping(value, where);
     for (const key of Object.keys(entry))
-      if (!["extends", "description", "runtime", "target", "routes"].includes(key))
+      if (!["extends", "description", "runtime", "target", "routes", "passPlanToBuilder"].includes(key))
         throw new Error(`${where}: unknown field ${key}.`);
     if (!builtin(entry.extends)) throw new Error(`${where}.extends: choose delivery, review or triage.`);
+    if (entry.passPlanToBuilder !== undefined &&
+        (typeof entry.passPlanToBuilder !== "boolean" || entry.extends !== "delivery"))
+      throw new Error(`${where}.passPlanToBuilder: expected a boolean on a delivery Blueprint.`);
     if (entry.description !== undefined && (typeof entry.description !== "string" || !entry.description.trim()))
       throw new Error(`${where}.description: expected non-empty text.`);
     if (entry.target !== undefined && entry.target !== "local" && entry.target !== "pr")
@@ -65,6 +69,7 @@ export function parseNamedBlueprints(value: unknown, path: string): BlueprintDef
     }
     return [name, {
       extends: entry.extends,
+      ...(entry.passPlanToBuilder ? { passPlanToBuilder: true } : {}),
       ...(entry.description === undefined ? {} : { description: entry.description }),
       ...(runtime === undefined ? {} : { runtime }),
       ...(entry.target === undefined ? {} : { target: entry.target }),
@@ -114,6 +119,7 @@ export function selectBlueprint(name: string, project: BlueprintDefinitions, per
     ...definition,
     pin: {
       name: key,
+      ...(definition.passPlanToBuilder ? { passPlanToBuilder: true } : {}),
       origin: fromProject ? "project" : "personal",
       extends: definition.extends,
       sha256: createHash("sha256").update(JSON.stringify(definition)).digest("hex"),

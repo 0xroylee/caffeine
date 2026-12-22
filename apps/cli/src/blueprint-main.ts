@@ -19,10 +19,15 @@ import { namedRunLookup, previewTrigger, triggeredRun } from "@caffeine/core/wor
 import { selectBlueprint } from "@caffeine/core/workflow/named-blueprints";
 import { selectPublisherId } from "@caffeine/publication/selection";
 import { presets, ticketTask } from "@caffeine/core/workflow/presets";
-import { deliveryArgs, workflowArgs } from "./delivery-options.ts";
+import { deliveryArgs, invalidPrHandoffTrigger, workflowArgs } from "./delivery-options.ts";
 
 function previewPublication(repo: string, setting?: { plugin: string }) {
-  const remote = spawnSync("git", ["-C", repo, "remote", "get-url", "origin"], {
+  // The file publisher binds to the configured GitHub repository even when
+  // the fixture rewrites origin to a local bare remote.
+  const originArgs = setting?.plugin === "file-publication"
+    ? ["config", "--get-all", "remote.origin.url"]
+    : ["remote", "get-url", "origin"];
+  const remote = spawnSync("git", ["-C", repo, ...originArgs], {
     encoding: "utf8", env: gitEnv(),
   }).stdout?.trim();
   const identity = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+)$/i
@@ -98,6 +103,14 @@ const advisoryArgs = {
   hosted: { type: "boolean" },
 } as const;
 
+function runDelivery(args: string[]) {
+  const child = spawnSync(process.execPath, [
+    fileURLToPath(new URL("../workers/delivery.mjs", import.meta.url)), "run", ...args,
+  ], { stdio: "inherit" });
+  if (child.error) throw child.error;
+  process.exitCode = child.status ?? 3;
+}
+
 async function run(args: string[]) {
   const { values: v, positionals: n } = parseArgs({
     args,
@@ -112,6 +125,9 @@ async function run(args: string[]) {
       "Usage: caffeine blueprint run review|triage --repo DIR --brief FILE --run DIR [--base REV] [--schedule CRON | --trigger EVENT --event-id ID] [--json]",
     );
   const requested = n[0]!;
+  // Delivery refuses these arguments before it can look up a schedule or dispatch work.
+  if (requested !== "delivery" && (invalidPrHandoffTrigger(v) || (v["pr-handoff"] && v["event-id"] !== undefined)))
+    return runDelivery(args);
   const now = new Date();
   if (v.hosted && (v.direct || v.model)) throw new Error("Choose hosted advisory or the direct Claude judge.");
   const builtin = presets.some(entry => entry.name === requested);
@@ -201,14 +217,7 @@ async function run(args: string[]) {
   const choice = baseline ? chooseBlueprint(baseline.repo, baseline.base, requested) : undefined;
   const preset = choice?.preset ?? requested;
   const named = choice?.named;
-  if (preset === "delivery") {
-    const child = spawnSync(process.execPath, [
-      fileURLToPath(new URL("../workers/delivery.mjs", import.meta.url)), "run", ...args,
-    ], { stdio: "inherit" });
-    if (child.error) throw child.error;
-    process.exitCode = child.status ?? 3;
-    return;
-  }
+  if (preset === "delivery") return runDelivery(args);
   if (deliveryOptions.some(value => value !== undefined) || (!named && (v.task || (v.runtime && !v.direct && !v.model))))
     throw new Error("These options require a delivery or named Blueprint.");
   if (named?.target === "pr") throw new Error("This Blueprint requests PR delivery. A confirmed PR handoff is required.");
@@ -308,7 +317,7 @@ try {
         }
       }
       const controllerRoutes = preset === "delivery" && choice.name === "paseo" &&
-        selection.trigger !== "ticket.ready" && pin.workflow_policy?.delivery?.target !== "pr" && named?.target !== "pr"
+        selection.trigger !== "ticket.ready"
         ? paseoControllerRoutes(routes) : undefined;
       const roles = Object.fromEntries(Object.entries(routes).filter(([id]) =>
         preset === "delivery" ? id !== "grill" : id === "review"
@@ -339,6 +348,8 @@ try {
         }];
         const role = id as RoleId;
         const controllerJob = controllerRoutes && workerRoles.includes(role);
+        if (controllerRoutes && !controllerJob)
+          return [id, { ...choices, status: "unused", effective: null }];
         const routeItem = controllerJob ? controllerRoutes[role] : item;
         if (options.check) {
           try {
@@ -347,7 +358,7 @@ try {
             if (checked.warning) warnings.push(`${id}: ${checked.warning}`);
             if (checked.downgrade) warnings.push(`${id}: effort ${checked.downgrade}.`);
             const route = { ...checked.route, fast: checked.route.fast ?? false };
-            const reason = controllerJob && checked.status === "selected" && paseoJobRouteError(route);
+            const reason = controllerJob && checked.status === "selected" && paseoJobRouteError(route, role);
             if (reason) return [id, { ...choices, status: "blocked", reason, effective: null }];
             return [id, {
               ...choices, status: checked.status, candidate: checked.candidate,
@@ -360,11 +371,11 @@ try {
         const preview = controllerJob && !named ? { route: routeItem.route } : normalSpeed(routeItem.route);
         const warning = preview.warning ?? (controllerJob ? routeItem.candidates?.[0]?.warning : undefined);
         if (warning) warnings.push(`${id}: ${warning}`);
-        const reason = controllerJob && paseoJobRouteError(preview.route);
+        const reason = controllerJob && paseoJobRouteError(preview.route, role);
         return [id, reason ? { ...choices, status: "blocked", reason, effective: null }
           : { ...choices, status: "unchecked", effective: { ...preview.route, fast: preview.route.fast ?? false } }];
       }));
-      if (named?.target === "pr" || (preset !== "delivery" && pin.workflow_policy?.delivery?.target === "pr"))
+      if (selection.trigger !== "ticket.ready" && (named?.target === "pr" || pin.workflow_policy?.delivery?.target === "pr"))
         warnings.push("Run refused: this Blueprint requests PR delivery and requires a confirmed PR handoff.");
       const output = {
         selection: { ...selection, ...(named ? { blueprint: named.pin } : {}) },

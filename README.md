@@ -150,7 +150,7 @@ You can run local deliveries and prompt trials on [Paseo, Herdr, or Orca](#suppo
 
 No. For local delivery, Caffeine starts the workers, runs checks, and keeps track of what finished. If a run stops, `caffeine delivery resume --run DIR` picks up where it left off.
 
-On Paseo, add `--coordination agent` to `caffeine delivery start` or `caffeine blueprint run delivery` if you want an agent to direct the work. Managed Paseo pull requests still use a coordinator agent.
+On Paseo, add `--coordination agent` to `caffeine delivery start` or `caffeine blueprint run delivery` to have an agent direct local work. Tickets from the managed queue and pull requests from forks use a coordinator. For a manual pull request from a branch in the same repository, use the controller with a confirmed `--pr-handoff` file.
 
 <a id="how-it-works"></a>
 <a id="default-delivery-path"></a>
@@ -269,11 +269,13 @@ A **runtime** hosts the workers. Use `caffeine runtime link` to choose a default
 
 | Runtime | Local delivery | PR branches |
 | --- | --- | --- |
-| <img src="https://paseo.sh/favicon.svg" width="24" height="24" alt=""> [Paseo](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) | Agent sessions in a Paseo workspace. Optional [coordinator agent](#do-i-need-a-separate-agent-to-coordinate-the-work) | Same repository or fork |
+| <img src="https://paseo.sh/favicon.svg" width="24" height="24" alt=""> [Paseo](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr) | Agent sessions in a Paseo workspace. Optional [coordinator agent](#do-i-need-a-separate-agent-to-coordinate-the-work) | Same-repository branch via the controller, or fork via a coordinator agent |
 | <img src="https://raw.githubusercontent.com/herdrdev/herdr/fc0f99a5c54e40e60270c4f91c20ebaef03bb924/assets/logo.svg" width="24" height="24" alt=""> [Herdr](docs/runtime-adapter-plan.md#native-claude-code-and-codex-delivery) | Dedicated terminal panes | Fresh branch in the issue's repository |
 | <img src="https://orca.dev/icon.png" width="24" height="24" alt=""> [Orca](docs/orca.md#switch-a-local-delivery) | Reserved terminal slots in a dedicated profile | Fresh branch in the issue's repository |
 
 The local controller needs [trusted check commands](docs/runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr). On Paseo, pass `--checks FILE` with a file outside the checkout or register the commands on the host. Herdr and Orca also need dedicated worker slots.
+
+On all three runtimes, a manual delivery Blueprint can publish a fresh same-repository branch after independent review. Supply `--pr-handoff FILE` with the confirmed issue and permission to commit, push and open a PR. The controller uses the checks registered for the checkout. [Authorize a host PR](docs/cli-reference.md#authorize-a-host-pr)
 
 If you use v0.3.0, [build this checkout](CONTRIBUTING.md#build-from-source) to try the shared controller on Paseo.
 

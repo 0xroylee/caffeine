@@ -1,0 +1,14 @@
+schemaVersion: 1
+blueprints:
+  fast-implement-gemini:
+    extends: delivery
+    description: Plan with Gemini Neon, build and fix with Sol, review independently with Astra
+    runtime: paseo
+    target: local
+    passPlanToBuilder: true
+    routes:
+      plan: {provider: antigravity, model: gemini-4-neon, effort: high, mode: plan, fallback: [], effortDowngrade: false}
+      plan-specialist: {provider: antigravity, model: gemini-4-neon, effort: high, mode: plan, fallback: [], effortDowngrade: false}
+      build: {provider: codex, model: gpt-6.2-sol, effort: medium, mode: auto-review, fast: false, fallback: [], effortDowngrade: false}
+      build-mechanical: {provider: codex, model: gpt-6.2-sol, effort: medium, mode: auto-review, fast: false, fallback: [], effortDowngrade: false}
+      review: {provider: pi, model: openai-codex/gpt-6.3-astra, effort: high, fallback: [], effortDowngrade: false}
