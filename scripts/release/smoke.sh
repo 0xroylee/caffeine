@@ -87,6 +87,8 @@ mkdir -p "$scratch/gemini/caffeine"
 cp blueprints/fast-implement-gemini.yaml "$scratch/gemini/caffeine/blueprints.yaml"
 XDG_CONFIG_HOME="$scratch/gemini" "$caffeine" blueprint list personal:fast-implement-gemini
 if [ "$profile" = minimal ]; then
+    test ! -e docs/plugin-contract.md
+    grep -Fq "https://github.com/0xroylee/caffeine/blob/$(head -n 1 .node-runtime)/docs/plugin-contract.md" README.md
     test ! -e "$pkg/lark"
     test ! -e "$pkg/workflow/board.mjs"
     test ! -e "$pkg/performance/cli.mjs"
@@ -99,6 +101,7 @@ if [ "$profile" = minimal ]; then
     grep -q "full runtime" "$scratch/slack.log"
     exit 0
 fi
+test -f docs/plugin-contract.md
 "$caffeine" board --snapshot
 "$caffeine" board --blueprint blueprints/agent-overbuilding-audit.yaml --view blueprint --snapshot > "$scratch/audit-board.log"
 grep -q 'Inventory tests and instructions' "$scratch/audit-board.log"

@@ -38,8 +38,12 @@ cd "$scratch"
 sh scripts/build-runtime.sh "$profile"
 bundles=$(sed '1d; /^profile=/d' .node-runtime)
 set --
-# In minimal builds archive-docs.mjs links the contributor guide to this revision.
-if [ "$profile" = full ]; then set -- runtime/lark CONTRIBUTING.md; fi
+# Minimal builds link contributor guides to this revision via archive-docs.mjs.
+if [ "$profile" = full ]; then
+    set -- runtime/lark CONTRIBUTING.md
+else
+    set -- ':(exclude)docs/plugin-contract.md'
+fi
 release="$scratch/caffeine"
 mkdir "$release"
 # Ship installation inputs and runtime resources from the exact revision.
