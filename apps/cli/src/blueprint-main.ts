@@ -339,6 +339,8 @@ try {
         }];
         const role = id as RoleId;
         const controllerJob = controllerRoutes && workerRoles.includes(role);
+        if (controllerRoutes && !controllerJob)
+          return [id, { ...choices, status: "unused", effective: null }];
         const routeItem = controllerJob ? controllerRoutes[role] : item;
         if (options.check) {
           try {
@@ -347,7 +349,7 @@ try {
             if (checked.warning) warnings.push(`${id}: ${checked.warning}`);
             if (checked.downgrade) warnings.push(`${id}: effort ${checked.downgrade}.`);
             const route = { ...checked.route, fast: checked.route.fast ?? false };
-            const reason = controllerJob && checked.status === "selected" && paseoJobRouteError(route);
+            const reason = controllerJob && checked.status === "selected" && paseoJobRouteError(route, role);
             if (reason) return [id, { ...choices, status: "blocked", reason, effective: null }];
             return [id, {
               ...choices, status: checked.status, candidate: checked.candidate,
@@ -360,7 +362,7 @@ try {
         const preview = controllerJob && !named ? { route: routeItem.route } : normalSpeed(routeItem.route);
         const warning = preview.warning ?? (controllerJob ? routeItem.candidates?.[0]?.warning : undefined);
         if (warning) warnings.push(`${id}: ${warning}`);
-        const reason = controllerJob && paseoJobRouteError(preview.route);
+        const reason = controllerJob && paseoJobRouteError(preview.route, role);
         return [id, reason ? { ...choices, status: "blocked", reason, effective: null }
           : { ...choices, status: "unchecked", effective: { ...preview.route, fast: preview.route.fast ?? false } }];
       }));

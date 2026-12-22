@@ -58,6 +58,40 @@ Preview shows the requested route and effective settings. On Paseo, add `--check
 
 Use `target: local` for a reviewed change in the checkout. For Herdr or Orca, a named delivery Blueprint can use `target: pr` with a [confirmed PR handoff](cli-reference.md#authorize-a-host-pr). The committed repository configuration selects the publication plugin shown in preview. The [Slack and Lark queue](plugins.md#select-the-delivery-host) can select a named Blueprint on a registered Herdr or Orca host. Managed Paseo tickets use built-in `delivery`.
 
+### Fast Implement Gemini
+
+The [bundled example](../blueprints/fast-implement-gemini.yaml) uses the local Paseo controller. Gemini Neon High plans in Antigravity, Codex Sol Medium builds and fixes at standard speed, and Pi Astra High reviews independently. The controller runs trusted checks. A pass leaves a reviewed local diff. No Claude sign-in or PR handoff is needed.
+
+Sign in to Antigravity with your Google AI Ultra account. Set [AI credit overages](https://support.google.com/googleone/answer/16286513?hl=en) to **Never** to stop at the subscription limit. Caffeine cannot change or verify that account setting. Check `agy usage` and `paseo provider models antigravity --thinking`. Codex and Pi must also be signed in.
+
+From the Caffeine checkout or extracted release, install the example as a personal Blueprint. If you already have a personal file, merge just the new entry under `blueprints` in that file. Keep a single file across the current and legacy config directories.
+
+```sh
+config=${XDG_CONFIG_HOME:-"$HOME/.config"}
+mkdir -p "$config/caffeine"
+if [ ! -e "$config/coffee-bean/blueprints.yaml" ]; then
+  cp -n blueprints/fast-implement-gemini.yaml "$config/caffeine/blueprints.yaml"
+fi
+caffeine blueprint list personal:fast-implement-gemini
+```
+
+From a clean target checkout, prepare the confirmed brief, task and [external checks](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr). For example, use `{"requiredChecks":["test"]}` and `{"test":["node","--test"]}` for a project with a Node test suite. Use the same files for preview and start.
+
+```sh
+work=/absolute/path/to/prepared-inputs
+name=personal:fast-implement-gemini
+caffeine blueprint preview "$name" --repo . --task "$work/task.json" --check --json
+caffeine blueprint run "$name" --repo . --task "$work/task.json" \
+  --brief "$work/brief.txt" --checks "$work/checks.json" --run "$work/run" --wait-ms 30000
+caffeine delivery status --run "$work/run"
+```
+
+Check that preview shows a planning stage, the five selected worker routes and two unused coordinator routes. The example clears inherited fallbacks and effort downgrades. Task overrides still take precedence. A project graph without a planning stage starts at build and has no plan to pass.
+
+`passPlanToBuilder: true` opts a named local controller delivery into sharing the validated planner notes as advisory data on the first build. The brief remains authoritative. Review still receives the rationale. The option defaults to false and stays pinned on resume.
+
+If preview blocks a route, restore the listed provider, model and effort before starting. For a pending run, resolve any permission prompt in Paseo. If the planner reports a quota stop, wait for the reset. Continue with `caffeine delivery resume --run "$work/run" --wait-ms 30000`. A confirmed quota reply consumes an attempt before replanning. Unresolved assignments reconcile against their existing receipts. For a failed check or rejected review, use `caffeine delivery correct --run "$work/run" --brief "$work/fix.txt"` with the confirmed correction.
+
 ### Review and triage
 
 Named or linked advisory runs use the chosen runtime. The direct advisory path uses a signed-in Claude CLI and existing tool-free scorer, with `claude-haiku-5-5` by default. Choose another approved Claude model with `--model`. Named advisory previews accept the same model flag and task overrides. A model-only review override inherits its provider from the route layers. An explicit Claude model or a paired Claude route can resolve the judge without reading the host routes file. Each invocation sends the brief and, for review, the tracked Git diff against the selected base to the model. Review excludes untracked files. Use only material the model is authorized to read.

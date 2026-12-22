@@ -110,6 +110,8 @@ async function start(
   if (requestedCoordination !== "controller" && requestedCoordination !== "agent")
     throw new Refused("Use --coordination controller or agent.");
   const coordination: Coordination = requestedCoordination;
+  if (settings.blueprint_selection?.passPlanToBuilder && (coordination !== "controller" || target !== "local"))
+    throw new Refused("passPlanToBuilder requires local controller delivery.");
   if (coordination === "agent" && runtime !== "paseo")
     throw new Refused("Agent coordination requires Paseo.");
   const handoff = options["pr-handoff"] &&
@@ -207,7 +209,10 @@ async function start(
       ...(handoff ? { prHandoff: handoff } : {}),
       ...workers,
       workflow: workflow!,
-      goals, maxAttempts, attempts: 1, checks, brief: task, planningGuidance, buildGuidance,
+      goals, maxAttempts, attempts: 1, checks, brief: task, buildGuidance,
+      planningGuidance: workers.stageWorkers?.plan?.profile.provider === "antigravity"
+        ? planningGuidance + " Use built-in file reads and search. Avoid shell commands and plan artifacts. Keep the plan and rationale within 180 words."
+        : planningGuidance,
       round: 1, phase: "preflight", receipts: [],
     };
   }
@@ -636,6 +641,15 @@ async function main() {
         } else if (correction) {
           correct(s, correction);
           correction = undefined;
+        } else if (cmd === "resume" && s.plannerQuotaReached) {
+          const limit = correctionLimit(s);
+          if (limit) throw new Refused(limit);
+          assertFrozen(s, s.inputTree);
+          s.attempts = (s.attempts ?? 1) + 1;
+          s.planningRetries = (s.planningRetries ?? 0) + 1;
+          s.phase = "build";
+          delete s.plannerQuotaReached;
+          delete s.result;
         } else if (cmd === "resume" && s.plan && s.result?.verdict === "INSUFFICIENT_EVIDENCE") {
           recoverReview(s);
         } else if (s.prHandoff && s.result?.verdict === "NEEDS_CHANGES" && s.tree && !correctionLimit(s)) {

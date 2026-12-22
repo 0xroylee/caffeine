@@ -76,7 +76,7 @@ test("switching profiles in place removes stale commands and preserves saved che
       const intake = intakePrefix + runtime.slice(runtimePrefix.length);
       return files.includes(intake) ? [{ runtime, intake }] : [];
     });
-    assert.equal(sharedChunks.length, 3);
+    assert.equal(sharedChunks.length, 4);
     const assertSharedChunks = (directory: string) => {
       for (const { runtime, intake } of sharedChunks) {
         const canonical = statSync(join(directory, runtime));

@@ -42,9 +42,12 @@ export function paseoControllerRoutes(routes: Record<RoleId, ResolvedRoute>) {
   return pinned;
 }
 
-export function paseoJobRouteError({ provider, fast, mode }: Route, controller = true) {
-  if (provider !== "claude" && provider !== "codex" && provider !== "pi")
-    return "Paseo jobs require a Claude, Codex or Pi route.";
+export function paseoJobRouteError({ provider, fast, mode, model }: Route, role: RoleId, controller = true) {
+  if (provider === "antigravity") {
+    if ((role !== "plan" && role !== "plan-specialist") || mode !== "plan" || model !== "gemini-4-neon")
+      return "Paseo Antigravity jobs require a Gemini Neon planner in plan mode.";
+  } else if (provider !== "claude" && provider !== "codex" && provider !== "pi")
+    return "Paseo jobs require Claude, Codex, Pi or an Antigravity planner.";
   if (fast) return "Paseo job routes require standard speed. Remove fast: true.";
   if (provider === "pi") {
     if (controller && mode !== undefined) return "Paseo Pi jobs require the mode field to be omitted.";
@@ -52,7 +55,7 @@ export function paseoJobRouteError({ provider, fast, mode }: Route, controller =
 }
 
 export function paseoJobProfile(host: PaseoProfile, route: Route, role: RoleId, controller = false): PaseoProfile {
-  const reason = paseoJobRouteError(route, controller);
+  const reason = paseoJobRouteError(route, role, controller);
   if (reason) throw new Refused(reason);
   const { model, effort } = route;
   const provider = route.provider as PaseoProfile["provider"];

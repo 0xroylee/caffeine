@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { machineRuntime } from "@caffeine/core/shared/runtime-selection";
-import { effectiveRuntime } from "@caffeine/core/workflow/named-blueprints";
+import { effectiveRuntime, parseNamedBlueprints } from "@caffeine/core/workflow/named-blueprints";
 import { runtimeTools } from "../fixtures/runtime-tools.ts";
 import { triggeredRun } from "@caffeine/core/workflow/trigger";
 import { escalate } from "@caffeine/core/routes/pick";
@@ -60,7 +60,15 @@ function fixture() {
   return { root, repo, host, env, personal, task, brief, git, commit, run, persist, preview, start, tool, cleanup };
 }
 
-const delivery = { extends: "delivery" };
+const delivery = { extends: "delivery" } as const;
+test("passPlanToBuilder is opt-in and only applies to delivery", () => {
+  const parse = (value: unknown, preset = "delivery") =>
+    parseNamedBlueprints({ ship: { extends: preset, passPlanToBuilder: value } }, "blueprints").ship;
+  expect(parse(false)).toEqual(delivery);
+  expect(parse(true)).toEqual({ ...delivery, passPlanToBuilder: true });
+  expect(() => parse("true")).toThrow("passPlanToBuilder");
+  expect(() => parse(true, "review")).toThrow("passPlanToBuilder");
+});
 const claude = { provider: "claude", model: "claude-haiku-5-5", effort: "high" };
 const digest = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 function json(result: SpawnSyncReturns<string>, status = 0) {

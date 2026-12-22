@@ -70,7 +70,7 @@ for (const asset of assets)
 // Store shared modules once while keeping a local copy in each layout.
 const yamlExports = 'export { CST, Document, Lexer, Parser, Scalar, isAlias, isMap, isPair, isScalar, isSeq, parse, parseDocument, stringify, visit } from "yaml";';
 const yamlEntry = resolve(root, "bundled-yaml.mjs");
-const coreModules = ["workflow/blueprint", "intake-task/checkpoint-review"];
+const coreModules = ["workflow/blueprint", "intake-task/checkpoint-review", "routes/resolve"];
 const shared = new Map<string, { contents: string; runtime: string; intake: string }>();
 for (const [name, input] of [
   ["yaml", yamlEntry],
@@ -116,7 +116,7 @@ function build(group: readonly (readonly [string, string])[], chunkDir: string) 
     plugins: [{
       name: "shared-core",
       setup(build) {
-        build.onResolve({ filter: /^\..*\/(?:blueprint|checkpoint-review)\.ts$/ }, ({ importer, path }) => {
+        build.onResolve({ filter: /^\..*\/(?:blueprint|checkpoint-review|resolve)\.ts$/ }, ({ importer, path }) => {
           const source = resolve(dirname(importer), path);
           const match = coreModules.find(name => source === resolve(root, "packages/core/src", name + ".ts"));
           if (match) return { path: "@caffeine/core/" + match, external: true };

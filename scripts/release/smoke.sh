@@ -53,6 +53,7 @@ test -f docs/delivery-handbook.md
 test -f blueprints/presets.json
 test -f blueprints/agent-overbuilding-audit.yaml
 test -f blueprints/tla-review.yaml
+test -f blueprints/fast-implement-gemini.yaml
 test -f warp-factory-component-exports.yaml
 test -f workers/coordinator-long/worker.md
 test -f workers/review/worker.md
@@ -82,6 +83,9 @@ node --input-type=module -e '
     import catalog from "./blueprints/presets.json" with { type: "json" };
     assert.deepEqual(JSON.parse(readFileSync(process.argv[1], "utf8")), catalog);
 ' "$scratch/presets.json"
+mkdir -p "$scratch/gemini/caffeine"
+cp blueprints/fast-implement-gemini.yaml "$scratch/gemini/caffeine/blueprints.yaml"
+XDG_CONFIG_HOME="$scratch/gemini" "$caffeine" blueprint list personal:fast-implement-gemini
 if [ "$profile" = minimal ]; then
     test ! -e "$pkg/lark"
     test ! -e "$pkg/workflow/board.mjs"
