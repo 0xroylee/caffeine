@@ -187,6 +187,7 @@ if (name === "paseo") {
   const option=key=>args.includes(key) ? flag(key) : undefined;
   if(args[0]==="provider") {
     fs.appendFileSync(path.join(home,"paseo-route-calls"),"provider\n");
+    fs.appendFileSync(path.join(home,"paseo-providers"),args[2]+"\n");
     const catalog=path.join(home,"paseo-catalog.json");
     if(!fs.existsSync(catalog)) process.exit(99);
     const saved=JSON.parse(fs.readFileSync(catalog,"utf8"));
@@ -269,7 +270,9 @@ if (name === "paseo") {
         : text.includes("Plan the confirmed task") ? "plan" : text.includes("Implement only") ? "build" : "other";
       let response=ready || (success && "Fixture rationale.\n"+success) || "Hosted fixture report.";
       if(kind==="plan") state.awaitingPermission=true;
-      if(kind==="build") fs.writeFileSync(path.join(state.cwd,"code.txt"),text.includes("Correction:") ? "corrected\n" : "changed\n");
+      if(kind==="plan" && fs.existsSync(path.join(home,"paseo-quota"))) response="Baseline model quota reached";
+      if(kind==="build") fs.writeFileSync(path.join(state.cwd,"code.txt"),text.includes("Correction:")
+        ? (text.includes("Investigate the failed assumption") ? "corrected again\n" : "corrected\n") : "changed\n");
       if(kind==="review") {
         const omit=path.join(home,"paseo-omit-footer");
         const reject=path.join(home,"paseo-reject-review");
