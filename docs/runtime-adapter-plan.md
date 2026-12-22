@@ -1,6 +1,6 @@
 # Herdr and Paseo worker backends
 
-**Design and acceptance plan.** The requester confirmed that Herdr and Paseo can each own jobs, with one backend per job. Claude Opus 5.5 High coordinated the design through Paseo at baseline `5d070cd`. Local dispatch, the Workers board and reviewed local diffs are available. The later [Orca adapter](orca.md) has controlled-double evidence and has not been verified live. [Intake](../skills/intake-task/SKILL.md) · [Workflow](../skills/deliver-task/SKILL.md)
+**Design and acceptance plan.** The requester confirmed that Herdr and Paseo can each own jobs, with one backend per job. Claude Opus 5.5 High coordinated the design through Paseo at baseline `5d070cd`. Local dispatch, the Workers board and reviewed local diffs are available. The later Orca adapter has controlled-double coverage and isolated local delivery probes with real Pi processes and a deterministic loopback model. [Orca setup and evidence](orca.md) · [Intake](../skills/intake-task/SKILL.md) · [Workflow](../skills/deliver-task/SKILL.md)
 
 ## Goal and success
 
@@ -21,7 +21,7 @@ The [job store](../packages/core/src/jobs/store.ts) checks replayed requests bef
 
 ## V1 support targets
 
-Start with exact versions on a single macOS arm64 host. These are the versions installed for the design checks. Add a version to the supported release matrix after it passes the adapter acceptance cases on the real runtime.
+Start with the exact versions below on a single macOS arm64 host. Add a version to the supported release matrix after it passes the adapter acceptance cases on the real runtime.
 
 Pi is the first fixture provider because both backends can run it and its native log records distinct user and assistant entries. The common provider isolates routing differences between Herdr and Paseo. The adapter contract accepts evidence from each provider through its own adapter.
 
@@ -29,7 +29,7 @@ Pi is the first fixture provider because both backends can run it and its native
 | --- | --- | --- |
 | Herdr | **0.9.0** with **Pi 1.7.0** (also **1.10.0** for `caffeine delivery`) and Herdr's bundled Pi integration in a dedicated local Herdr session | Start, continuation and prompt receipt recovery passed in the loopback sandbox. Local delivery exercises real Pi file tools and reviewer restart with a loopback model. Live model quality remains unmeasured. |
 | Paseo | **0.20.3** with the local daemon | Start, continuation and prompt receipt recovery passed with a Pi worker in the loopback sandbox. The planned Claude launch profile still needs its own adapter acceptance check. |
-| Orca | Dedicated 1.4.310 profile and Pi 1.10.0 | **1.4.302** was used for the recorded pane attribution benchmark. The duplicate session case reproduced in all three trials. |
+| Orca | Dedicated **1.4.310** or **1.4.315** profile with **Pi 1.10.0** | Isolated local deliveries passed with a deterministic loopback model. **1.4.302** was used for the recorded pane attribution benchmark. The duplicate session case reproduced in all three trials. [Probe details](orca.md) |
 
 The Caffeine package requires Node.js 24 or later and Bun 1.4.4 or later. The design environment uses Node.js 24.7.0 and Bun 1.4.4. V1 acceptance covers the pinned backend versions above. Other versions, platforms, remote hosts and Herdr agent types need their own compatibility runs. [Package requirements](../package.json)
 
@@ -87,9 +87,13 @@ caffeine delivery start --repo . --run "$work/run" --brief "$HOME/confirmed-brie
 caffeine delivery status --run "$work/run" --json
 ```
 
-On Paseo, an external `--checks FILE` takes priority over the trusted checks registered for the checkout in host settings. The controller runs those commands and pins the receipts to the frozen tree. Paseo controller jobs use standard speed. Preview and start report the conversion of inherited Fast defaults. Named Blueprints also warn when they normalize Fast on providers without Fast support. For other explicit Fast requests, set `fast: false` before starting. Omit `mode` on Pi controller routes. One reviewer handles the required scopes. Paseo’s timeline exposes no tool-call paths, so the controller uses the report footer and a frozen-tree check to bind the report to the candidate. If a role job waits on permission, status and resume name the role and agent so you can answer the prompt in Paseo and resume the run. Use [agent coordination](../skills/deliver-task/references/runtime.md#paseo-agent-coordination) when a separate coordinator needs to dispatch workers and record decisions.
+For local delivery on Paseo, an external `--checks FILE` takes priority over the trusted checks registered for the checkout in host settings. The controller runs those commands and pins the receipts to the frozen tree. Paseo controller jobs use standard speed. Preview and start report the conversion of inherited Fast defaults. Named Blueprints also warn when they normalize Fast on providers without Fast support. For other explicit Fast requests, set `fast: false` before starting. Omit `mode` on Pi controller routes. One reviewer handles the required scopes. Paseo’s timeline exposes no tool-call paths, so the controller uses the report footer and a frozen-tree check to bind the report to the candidate. If a role job waits on permission, status and resume name the role and agent so you can answer the prompt in Paseo and resume the run. Use [agent coordination](../skills/deliver-task/references/runtime.md#paseo-agent-coordination) when a separate coordinator needs to dispatch workers and record decisions.
 
 Add `--checkpoints FILE` with an ordered JSON array of goals. The default is one checkpoint covering the brief, with up to 20 implementation attempts unless policy or `--max-attempts` limits it. Inspect `checkpoint`, `goal`, `stage`, `checks` and `recovery` in the JSON response. Exit 0 means a pass, 1 requests changes, 2 means pending work or incomplete evidence, and 3 reports a refusal or error. Local evidence leaves a reviewed diff for the operator.
+
+### Publish a reviewed PR with the controller
+
+Use the [manual PR handoff](cli-reference.md#authorize-a-host-pr) on Paseo, Herdr or Orca. Register the canonical checkout and external checks file under `repos` in the host's `caffeine/host.json`. The entry's `slots` object can be empty for Paseo. The controller runs the registered commands and uses the same commit, push and publication receipts on all three runtimes. Continue with `caffeine delivery resume --run DIR` after an interruption. Managed Paseo workflow initialization takes a separate run directory. The coordinator route remains available for managed Paseo tickets and forks.
 
 ## Deliver a local change with Herdr
 

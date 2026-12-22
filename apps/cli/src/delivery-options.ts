@@ -1,5 +1,15 @@
 const stringOption = { type: "string" } as const;
 
+export function invalidPrHandoffTrigger(options: {
+  "pr-handoff"?: string | undefined;
+  schedule?: string | undefined;
+  trigger?: string | undefined;
+}) {
+  return options["pr-handoff"] !== undefined && (!options["pr-handoff"] ||
+    options.schedule !== undefined ||
+    (options.trigger !== undefined && options.trigger !== "manual"));
+}
+
 export const workflowArgs = {
   repo: stringOption,
   task: stringOption,

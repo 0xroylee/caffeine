@@ -56,7 +56,7 @@ caffeine blueprint run project:fast-ship --repo . --runtime paseo --task /path/t
 
 Preview shows the requested route and effective settings. On Paseo, add `--check` to compare the model and effort with the local catalog. Effort stays strict unless a role opts in with `effortDowngrade: true`. For local Paseo delivery, preview with `--runtime paseo` or `--check` to see the [controller’s speed policy and warnings](runtime-adapter-plan.md#local-delivery-on-paseo-and-herdr). API-billed routes require approval. Herdr and Orca use per-role Claude Code, Codex or Pi settings when explicitly selected. Legacy local Pi profiles still work. Named or linked review and triage use the selected runtime. `--direct` selects the direct Claude judge.
 
-Use `target: local` for a reviewed change in the checkout. For Herdr or Orca, a named delivery Blueprint can use `target: pr` with a [confirmed PR handoff](cli-reference.md#authorize-a-host-pr). The committed repository configuration selects the publication plugin shown in preview. The [Slack and Lark queue](plugins.md#select-the-delivery-host) can select a named Blueprint on a registered Herdr or Orca host. Managed Paseo tickets use built-in `delivery`.
+Use `target: local` for a reviewed change in the checkout. On Paseo, Herdr or Orca, a named delivery Blueprint can use `target: pr` with a [confirmed PR handoff](cli-reference.md#authorize-a-host-pr). The committed repository configuration selects the publication plugin shown in preview. The [Slack and Lark queue](plugins.md#select-the-delivery-host) can select a named Blueprint on a registered Herdr or Orca host. Managed Paseo tickets use built-in `delivery`.
 
 ### Fast Implement Gemini
 
@@ -266,7 +266,7 @@ workflowPolicy:
 - With `adaptive`, the coordinator chooses testable checkpoint goals based on the task. Both local runtimes default to one goal. With `explicit`, supply the goals with `--checkpoints`. Managed PR runs take the coordinator’s ordered checkpoint IDs.
 - Choose one to three reviewers. Keep correctness required. Use [review scopes](../skills/intake-task/references/repo-config.md#review-scopes) for focus and mode. Herdr uses dedicated Pi panes and can group compatible required scopes. Sequential local review prioritizes mandatory work and records skipped advisory scopes. Paseo coordinators follow the pinned parallel setting and reviewer limit.
 - `maxAttempts` sets an optional per-checkpoint implementation limit from 1 to 1000. The local CLI defaults to 20, and its flag can lower a configured limit. Investigate after two failed attempts on a checkpoint, even across different stages, or earlier if the failed-review threshold is reached. See [checkpoint recovery](model-performance.md#recover-a-failed-checkpoint). The coordinator still owns diagnosis, permission, time and token accounting across checkpoints.
-- `local` excludes publication. The `pr` target uses a managed Paseo handoff or an [explicit confirmed host handoff](cli-reference.md#authorize-a-host-pr) on Herdr and Orca. Omit the target to reuse one graph on both routes. Only a separately authorized publication can open a PR.
+- `local` excludes publication. The `pr` target uses an [explicit confirmed host handoff](cli-reference.md#authorize-a-host-pr) on all three runtimes or a managed Paseo coordinator handoff. Omit the target to reuse one graph for local delivery or an authorized PR.
 
 ## Execution and migration
 

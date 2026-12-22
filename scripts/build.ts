@@ -71,6 +71,7 @@ for (const asset of assets)
 const yamlExports = 'export { CST, Document, Lexer, Parser, Scalar, isAlias, isMap, isPair, isScalar, isSeq, parse, parseDocument, stringify, visit } from "yaml";';
 const yamlEntry = resolve(root, "bundled-yaml.mjs");
 const coreModules = ["workflow/blueprint", "intake-task/checkpoint-review", "routes/resolve"];
+const sharedPrefix = "caffeine:shared/";
 const shared = new Map<string, { contents: string; runtime: string; intake: string }>();
 for (const [name, input] of [
   ["yaml", yamlEntry],
@@ -86,7 +87,7 @@ for (const [name, input] of [
   });
   const contents = await result.outputs[0]!.text();
   const filename = "caffeine-" + createHash("sha256").update(contents).digest("hex").slice(0, 8) + ".mjs";
-  shared.set(name, { contents, runtime: runtimeChunks + "/" + filename, intake: skillDir + "/" + filename });
+  shared.set(sharedPrefix + name, { contents, runtime: runtimeChunks + "/" + filename, intake: skillDir + "/" + filename });
 }
 
 // Intake can be copied or symlinked without the rest of Caffeine. Split its
@@ -116,15 +117,21 @@ function build(group: readonly (readonly [string, string])[], chunkDir: string) 
     plugins: [{
       name: "shared-core",
       setup(build) {
-        build.onResolve({ filter: /^\..*\/(?:blueprint|checkpoint-review|resolve)\.ts$/ }, ({ importer, path }) => {
+        // Mark static and dynamic imports before splitting so their paths can be
+        // made relative to the final output without rewriting source literals.
+        build.onResolve({ filter: /^(?:yaml$|@caffeine\/core\/|\..*\/(?:blueprint|checkpoint-review|resolve)\.ts$)/ }, ({ importer, path }) => {
+          if (!path.startsWith(".")) {
+            const specifier = sharedPrefix + path;
+            if (shared.has(specifier)) return { path: specifier, external: true };
+            return;
+          }
           const source = resolve(dirname(importer), path);
           const match = coreModules.find(name => source === resolve(root, "packages/core/src", name + ".ts"));
-          if (match) return { path: "@caffeine/core/" + match, external: true };
+          if (match) return { path: sharedPrefix + "@caffeine/core/" + match, external: true };
         });
       },
     }],
     external: [
-      ...shared.keys(),
       "chat",
       "@chat-adapter/slack",
       "@chat-adapter/state-memory",
@@ -141,19 +148,20 @@ const result = await build(commands, runtimeChunks);
 const skill = await build(intake, skillDir);
 const bundles = new Map<string, string>();
 const aliases = new Map<string, { canonical: string; label: string }>();
-for (const [name, { contents, runtime, intake }] of shared) {
+for (const [specifier, { contents, runtime, intake }] of shared) {
   bundles.set(runtime, contents);
   bundles.set(intake, contents);
+  const name = specifier.slice(sharedPrefix.length);
   aliases.set(intake, { canonical: runtime, label: name === "yaml" ? "YAML" : name });
 }
 for (const [buildResult, layout] of [[result, "runtime"], [skill, "intake"]] as const) {
   for (const output of buildResult.outputs) {
     const destination = relative(root, resolve(root, output.path));
-    const contents = (await output.text()).replace(/\bfrom\s*["']([^"']+)["']/g, (match, name: string) => {
-      const chunk = shared.get(name);
+    const contents = (await output.text()).replace(/(["'])(caffeine:shared\/[^"']+)\1/g, (match, _quote: string, specifier: string) => {
+      const chunk = shared.get(specifier);
       if (!chunk) return match;
-      const specifier = relative(dirname(destination), chunk[layout]);
-      return 'from"' + (specifier.startsWith(".") ? specifier : "./" + specifier) + '"';
+      const path = relative(dirname(destination), chunk[layout]);
+      return JSON.stringify(path.startsWith(".") ? path : "./" + path);
     });
     bundles.set(destination, contents);
   }

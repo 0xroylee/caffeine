@@ -15,6 +15,9 @@ import {
 import { openJobs, type SavedJob } from "@caffeine/core/jobs/store";
 import type { Binding } from "@caffeine/core/jobs/runtime";
 
+const supportedOrcaVersions = ["1.4.310", "1.4.315"];
+const requiredPiVersion = "1.10.0";
+
 const inventorySchema = Schema.decodeUnknownSync(
   Schema.Struct({
     result: Schema.Struct({
@@ -142,10 +145,12 @@ const realIO: OrcaIO = {
   submit: piHarness.request,
 };
 
+type Snapshot = Awaited<ReturnType<typeof snapshot>>;
+
 // Only raised before create/submit. A terminal without a native identity
 // cannot safely be ignored, classified as advisory, or closed by Caffeine.
 export class OrcaInventoryBlocked extends DeferredBeforeDispatch {}
-function requireKnownTerminals(list: OrcaInventory, rows: Awaited<ReturnType<typeof snapshot>>) {
+function requireKnownTerminals(list: OrcaInventory, rows: Snapshot) {
   const known = new Set(rows.map((r) => r.identity!.pane));
   const extra = list.terminals.map((t) => t.tabId + ":" + t.leafId).filter((id) => !known.has(id));
   if (extra.length || list.terminals.length !== rows.length) {
@@ -160,7 +165,7 @@ function requireKnownTerminals(list: OrcaInventory, rows: Awaited<ReturnType<typ
 
 // Every inventory read before a side effect must use the same retry
 // semantics, even if a new terminal appears between the two snapshots.
-function readInventory(job: SavedJob, io: OrcaIO, rows: Awaited<ReturnType<typeof snapshot>>) {
+function readInventory(job: SavedJob, io: OrcaIO, rows: Snapshot) {
   try {
     const result = io.inventory(job);
     requireKnownTerminals(result, rows);
@@ -175,19 +180,21 @@ function readInventory(job: SavedJob, io: OrcaIO, rows: Awaited<ReturnType<typeo
   }
 }
 
-async function current(job: SavedJob, io: OrcaIO) {
-  const rows = await io.snapshot(job);
-  const own = rows.find((row) => row.job.id === job.id)?.identity;
-  if (!own) return null;
+function verifyInventory(
+  job: SavedJob,
+  io: OrcaIO,
+  rows: Snapshot,
+  expected: NonNullable<Snapshot[number]["identity"]>,
+) {
   const identities = new Map<string, PiIdentity>(
     rows.map(({ identity: row }) => [
       row!.pane,
       { pane: row!.pane, cwd: row!.cwd, id: row!.session, file: row!.file },
     ]),
   );
-  await resolveOrcaIdentity(
+  return resolveOrcaIdentity(
     job.checkout,
-    { pane: own.pane, id: own.session, file: own.file },
+    { pane: expected.pane, id: expected.session, file: expected.file },
     async () => readInventory(job, io, rows),
     async (pane) => {
       const found = identities.get(pane);
@@ -195,6 +202,13 @@ async function current(job: SavedJob, io: OrcaIO) {
       return found;
     },
   );
+}
+
+async function current(job: SavedJob, io: OrcaIO) {
+  const rows = await io.snapshot(job);
+  const own = rows.find((row) => row.job.id === job.id)?.identity;
+  if (!own) return null;
+  await verifyInventory(job, io, rows, own);
   return {
     binding: {
       target: own.pane,
@@ -221,8 +235,10 @@ export function createOrcaRuntime(io: OrcaIO = realIO): PiRuntimeAdapter {
       } catch {
         throw new Refused("Orca or Pi executable is unavailable; no worker was started.");
       }
-      if (orcaVersion !== "1.4.310" || piVersion !== "1.10.0")
-        throw new Refused("Orca jobs require Orca 1.4.310 and Pi 1.10.0.");
+      if (!supportedOrcaVersions.includes(orcaVersion) || piVersion !== requiredPiVersion)
+        throw new Refused(
+          `Orca jobs require Orca ${supportedOrcaVersions.join(" or ")}, with Pi ${requiredPiVersion}.`,
+        );
       const extension = join(workerAssets(), "herdr-submit.ts");
       if (!existsSync(extension) || !existsSync(runtime.statusExtension))
         throw new Refused("The Pi worker or Orca status extension is missing.");
@@ -239,20 +255,10 @@ export function createOrcaRuntime(io: OrcaIO = realIO): PiRuntimeAdapter {
       const running = await io.snapshot(job);
       const first = readInventory(job, io, running);
       // Check all existing terminals, including uninstrumented copies, before launch.
-      const map = new Map(running.map(({ identity: row }) => [row!.pane, row!]));
       if (first.terminals.length) {
         const control = running[0]?.identity;
         if (!control) throw new Refused("Orca inventory contains unverified terminals.");
-        await resolveOrcaIdentity(
-          job.checkout,
-          { pane: control.pane, id: control.session, file: control.file },
-          async () => readInventory(job, io, running),
-          async (pane) => {
-            const row = map.get(pane);
-            if (!row) throw new Error("unverified");
-            return { pane: row.pane, cwd: row.cwd, id: row.session, file: row.file };
-          },
-        );
+        await verifyInventory(job, io, running, control);
       } else {
         readInventory(job, io, running);
       }

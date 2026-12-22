@@ -3,7 +3,7 @@ import { activeBlueprint, validateWorkerChanges } from "../upgrade/state.ts";
 import { defaultBlueprint } from "../workflow/blueprint.ts";
 import {selectAdaptive,validateRouting,type Workload,type Routing} from "../routes/adaptive.ts";
 import { mergeWorkflowPolicy, parseWorkflowPolicy, type WorkflowPolicy } from "../workflow/policy.ts";
-import { deliveryRuntime, selectRuntime, type MachineDefault, type RuntimeName } from "../shared/runtime-selection.ts";
+import { deliveryRuntime, IncompatibleRuntime, selectRuntime, type MachineDefault, type RuntimeName } from "../shared/runtime-selection.ts";
 import { loadHostSnapshot } from "../routes/host.ts";
 import { billingFor, normalSpeed } from "../routes/resolve.ts";
 import type { ResolvedRoute, RoleId, RouteSettings } from "../routes/resolve.ts";
@@ -236,6 +236,8 @@ const resolveSettingsEffect = (repo: string, base: string, task: Task, runGit = 
       ),
       catch: invalid,
     });
+    if (selection.prHandoff && (factorySettings?.workflowPolicy?.delivery?.target === "local" || named?.target === "local"))
+      return yield* Effect.fail(invalid(new IncompatibleRuntime("A local-only delivery target cannot use the publish path.")));
     const choice = yield* Effect.try({
       try: () => effectiveRuntime({ explicit: task.runtime, blueprint: named?.runtime, repo: factorySettings?.runtime, linked }),
       catch: invalid,
